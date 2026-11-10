@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+.gradle/
+**/build/
+**/.build/
+**/DerivedData/
+*.keystore
+*.jks
+*.p12
+*.p8
+local.properties
