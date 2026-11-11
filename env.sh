@@ -11,8 +11,11 @@ export ANDROID_SDK_ROOT="/home/arya/android-sdk"
 export SWIFT_HOME="/home/arya/.swift/current"
 export XTOOL_HOME="/home/arya/.xtool/current"
 
-# Shared Library Paths
-export LD_LIBRARY_PATH="/home/arya/.local/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+# Shared Library Paths (required for ~/.local/bin/idevice* and usbmuxd 1.1.1; xtool wrapper filters this out so DT_RUNPATH $ORIGIN/../lib wins)
+case ":${LD_LIBRARY_PATH:-}:" in
+  *":/home/arya/.local/lib/x86_64-linux-gnu:"*) ;;
+  *) export LD_LIBRARY_PATH="/home/arya/.local/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
+esac
 
 # Prepend toolchain and user binaries to PATH
 export PATH="$HOME/.local/bin:$SWIFT_HOME/usr/bin:$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"

@@ -14,7 +14,7 @@ All developer tooling has been installed in isolated user-space directories with
 | **Swift Package Manager** | Swift 6.4.2 | `/home/arya/.swift/current/usr/bin/swift-package` |
 | **Language Server (`sourcekit-lsp`)** | Swift 6.4.2 | `/home/arya/.swift/current/usr/bin/sourcekit-lsp` |
 | **xtool CLI** | 1.24.0 | `/home/arya/.xtool/xtool-1.24.0` (`~/.xtool/current`) |
-| **Binary Symlink** | `xtool` | `/home/arya/.local/bin/xtool` |
+| **CLI Wrapper** | `xtool` | `/home/arya/.local/bin/xtool` (filters `~/.local/lib/x86_64-linux-gnu` from `LD_LIBRARY_PATH` before exec'ing `~/.xtool/current/usr/bin/xtool`) |
 | **Device Utilities (`libimobiledevice`)** | 1.3.0 (`ideviceinfo`, `idevicepair`, etc.) | `/home/arya/.local/bin/` |
 | **USB Multiplexer (`usbmuxd`)** | 1.1.1 | `/home/arya/.local/bin/usbmuxd` |
 
@@ -41,6 +41,8 @@ export ANDROID_SDK_ROOT="/home/arya/android-sdk"
 # Swift & iOS Development Environment
 export SWIFT_HOME="/home/arya/.swift/current"
 export XTOOL_HOME="/home/arya/.xtool/current"
+# Required for ~/.local/bin/idevice* and usbmuxd; note ~/.local/bin/xtool filters this directory out
+# so xtool loads its own bundled libimobiledevice/libusbmuxd-2.0.so.7 via DT_RUNPATH ($ORIGIN/../lib).
 export LD_LIBRARY_PATH="/home/arya/.local/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 
 export PATH="$HOME/.local/bin:$SWIFT_HOME/usr/bin:$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
