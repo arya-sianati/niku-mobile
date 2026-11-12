@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,17 +59,48 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.ViewerItem
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
 private class PdfHandle(
-    val pfd: ParcelFileDescriptor,
-    val renderer: PdfRenderer
+    private val pfd: ParcelFileDescriptor,
+    private val renderer: PdfRenderer
 ) {
-    fun closeSafely() {
+    private val lock = Any()
+    private var closed = false
+
+    val pageCount: Int
+        get() = synchronized(lock) {
+            if (closed) 0 else renderer.pageCount
+        }
+
+    fun renderPage(pageIndex: Int, viewportWidthPx: Float, zoomScale: Float): ImageBitmap? = synchronized(lock) {
+        if (closed) return null
+        val total = renderer.pageCount
+        if (total <= 0) return null
+        val index = pageIndex.coerceIn(0, total - 1)
+        val page = renderer.openPage(index)
+        return try {
+            val targetW = (viewportWidthPx * zoomScale).roundToInt().coerceIn(320, 2048)
+            val aspectRatio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
+            val targetH = (targetW * aspectRatio).roundToInt().coerceIn(320, 2800)
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            Canvas(bmp).drawColor(AndroidColor.WHITE)
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bmp.asImageBitmap()
+        } finally {
+            page.close()
+        }
+    }
+
+    fun closeSafely(): Unit = synchronized(lock) {
+        if (closed) return
+        closed = true
         runCatching { renderer.close() }
         runCatching { pfd.close() }
     }
@@ -88,15 +120,23 @@ fun PdfViewerContent(
     var renderedBitmap by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
     var isRenderingPage by remember(item.id) { mutableStateOf(true) }
 
-    val pageCount = pdfHandle?.renderer?.pageCount ?: item.pdfPages.size.coerceAtLeast(1)
+    val pageCount = (pdfHandle?.pageCount ?: 0).takeIf { it > 0 } ?: item.pdfPages.size.coerceAtLeast(1)
     val safePageIndex = item.pdfPageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
     val verticalScroll = rememberScrollState(initial = item.scrollOffsetPx)
     val horizontalScroll = rememberScrollState()
+    var scrollRestored by remember(item.id, safePageIndex) { mutableStateOf(false) }
 
-    LaunchedEffect(item.id) {
-        if (verticalScroll.value != item.scrollOffsetPx) {
-            verticalScroll.scrollTo(item.scrollOffsetPx)
+    LaunchedEffect(item.id, renderedBitmap != null, safePageIndex) {
+        if (renderedBitmap == null) return@LaunchedEffect
+        if (!scrollRestored) {
+            // Wait one frame so Image lays out and verticalScroll attaches maxValue before restoring offset
+            withFrameNanos { }
+            val saved = item.scrollOffsetPx.coerceAtLeast(0)
+            if (saved > 0 && verticalScroll.value != saved) {
+                verticalScroll.scrollTo(saved)
+            }
+            scrollRestored = true
         }
         snapshotFlow { verticalScroll.value }
             .distinctUntilChanged()
@@ -110,9 +150,12 @@ fun PdfViewerContent(
     LaunchedEffect(item.id, retryNonce) {
         isRenderingPage = true
         loadError = null
+        renderedBitmap = null
         val previous = pdfHandle
         pdfHandle = null
-        previous?.closeSafely()
+        if (previous != null) {
+            withContext(Dispatchers.IO) { previous.closeSafely() }
+        }
 
         val result = withContext(Dispatchers.IO) {
             runCatching {
@@ -132,8 +175,13 @@ fun PdfViewerContent(
 
     DisposableEffect(item.id) {
         onDispose {
-            pdfHandle?.closeSafely()
+            val handleToClose = pdfHandle
             pdfHandle = null
+            if (handleToClose != null) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    handleToClose.closeSafely()
+                }
+            }
         }
     }
 
@@ -284,24 +332,13 @@ fun PdfViewerContent(
                 isRenderingPage = true
                 val bitmapResult = withContext(Dispatchers.IO) {
                     runCatching {
-                        val page = handle.renderer.openPage(safePageIndex)
-                        try {
-                            val targetW = (viewportWidthPx * item.pdfZoomScale)
-                                .roundToInt()
-                                .coerceIn(320, 2048)
-                            val aspectRatio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
-                            val targetH = (targetW * aspectRatio).roundToInt().coerceIn(320, 2800)
-                            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                            Canvas(bmp).drawColor(AndroidColor.WHITE)
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            bmp.asImageBitmap()
-                        } finally {
-                            page.close()
-                        }
+                        handle.renderPage(safePageIndex, viewportWidthPx, item.pdfZoomScale)
                     }
                 }
                 bitmapResult.onSuccess { bmp ->
-                    renderedBitmap = bmp
+                    if (bmp != null) {
+                        renderedBitmap = bmp
+                    }
                     isRenderingPage = false
                 }.onFailure { err ->
                     loadError = err.message ?: "Failed to render PDF page."

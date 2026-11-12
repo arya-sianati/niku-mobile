@@ -92,46 +92,53 @@ fun ViewerOverlay(
         color = MaterialTheme.colorScheme.background
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Draggable Viewer Header + Swipe-down-to-minimize handle
+            // Draggable Viewer Header + Swipe-down-to-minimize handle (disabled on LockDown exams)
+            val dragModifier = if (!viewer.requiresLockDownBrowser) {
+                Modifier.pointerInput(viewer.id) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetPx >= dismissThresholdPx) {
+                                state.viewerManager.minimizeActive()
+                            }
+                            dragOffsetPx = 0f
+                        },
+                        onDragCancel = {
+                            dragOffsetPx = 0f
+                        },
+                        onVerticalDrag = { _, dragAmount ->
+                            val next = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
+                            dragOffsetPx = next
+                        }
+                    )
+                }
+            } else {
+                Modifier
+            }
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .pointerInput(viewer.id) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (dragOffsetPx >= dismissThresholdPx) {
-                                    state.viewerManager.minimizeActive()
-                                }
-                                dragOffsetPx = 0f
-                            },
-                            onDragCancel = {
-                                dragOffsetPx = 0f
-                            },
-                            onVerticalDrag = { _, dragAmount ->
-                                val next = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
-                                dragOffsetPx = next
-                            }
-                        )
-                    }
+                    .then(dragModifier)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Drag pill
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp, bottom = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (!viewer.requiresLockDownBrowser) {
+                        // Drag pill
                         Box(
                             modifier = Modifier
-                                .width(38.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.outlineVariant)
-                        )
+                                .fillMaxWidth()
+                                .padding(top = 8.dp, bottom = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(38.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
+                            )
+                        }
                     }
 
                     Row(
@@ -172,11 +179,13 @@ fun ViewerOverlay(
                             )
                         }
 
-                        IconButton(onClick = { state.viewerManager.minimizeActive() }) {
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = "Minimize viewer to bar"
-                            )
+                        if (!viewer.requiresLockDownBrowser) {
+                            IconButton(onClick = { state.viewerManager.minimizeActive() }) {
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = "Minimize viewer to bar"
+                                )
+                            }
                         }
 
                         IconButton(onClick = { state.viewerManager.requestClose(viewer.id) }) {
@@ -215,6 +224,7 @@ fun ViewerOverlay(
                 )
                 ViewerKind.WEB -> WebViewerContent(
                     item = viewer,
+                    isDark = isDark,
                     onUpdateItem = updater,
                     modifier = Modifier.weight(1f)
                 )
@@ -305,13 +315,13 @@ fun MinimizedViewerBar(
                             Icon(
                                 imageVector = NikuIcons.Layers,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
+                                tint = androidx.compose.ui.graphics.Color.White,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = "${sessions.size} open",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = androidx.compose.ui.graphics.Color.White,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

@@ -162,4 +162,35 @@ class ViewerSessionAndCacheTest {
         assertEquals(0L, state.estimatedDemoCacheBytes())
         assertEquals("1.5 MB", NikuCacheManager.formatByteCount(1_572_864L))
     }
+
+    @Test
+    fun lockdownBrowserViewerCannotBeMinimizedAndQuizSubmitClearsCloseWarning() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(
+            dataProvider = DemoAcademicRepository(timeZone = tz),
+            persistenceStore = store,
+            clock = FixedClock(wednesday1300),
+            timeZone = tz
+        )
+
+        // LockDown Browser exam opens cleanly, refuses minimize, and closes without confirmation
+        val lockdownExam = state.taskById("task-math3010-exam2")!!
+        state.openQuizWebInViewer(lockdownExam)
+        val activeLockdown = state.viewerManager.activeViewer!!
+        assertTrue(activeLockdown.requiresLockDownBrowser)
+        assertFalse(activeLockdown.hasActiveQuizOrForm)
+        state.viewerManager.minimizeActive()
+        assertEquals(activeLockdown.id, state.viewerManager.activeViewer?.id)
+        assertTrue(state.viewerManager.minimizedSessions.isEmpty())
+        assertTrue(state.viewerManager.requestClose(activeLockdown.id))
+
+        // Regular quiz opens with active warning, and once submitted in JS bridge clears warning flag
+        val regularQuiz = state.taskById("task-cs4300-today")!!
+        state.openQuizWebInViewer(regularQuiz)
+        val quizId = state.viewerManager.activeViewer!!.id
+        assertFalse(state.viewerManager.requestClose(quizId))
+        state.viewerManager.dismissClosePending()
+        state.viewerManager.updateSession(quizId) { it.copy(hasActiveQuizOrForm = false) }
+        assertTrue(state.viewerManager.requestClose(quizId))
+    }
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -17,6 +18,7 @@ import com.niku.app.model.ViewerItem
  */
 object WebViewPool {
     private const val MAX_WEB_SESSIONS = 5
+    private const val DEMO_BASE_URL = "https://ucmo.brightspace.demo/"
 
     data class WebSessionState(
         val progressPercent: Int = 100,
@@ -30,23 +32,41 @@ object WebViewPool {
     private class PooledEntry(
         val webView: WebView,
         var state: WebSessionState,
-        var listener: ((WebSessionState) -> Unit)? = null
+        var isDark: Boolean = false,
+        var listener: ((WebSessionState) -> Unit)? = null,
+        var onQuizSubmitted: (() -> Unit)? = null
     )
+
+    private class QuizJsBridge(
+        private val onSubmitted: () -> Unit
+    ) {
+        @JavascriptInterface
+        fun onQuizSubmitted() {
+            onSubmitted()
+        }
+    }
 
     private val entries = LinkedHashMap<String, PooledEntry>(MAX_WEB_SESSIONS, 0.75f, true)
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     fun obtainWebView(
         context: Context,
         item: ViewerItem,
+        isDark: Boolean = false,
+        onQuizSubmitted: () -> Unit = {},
         onStateChanged: (WebSessionState) -> Unit
     ): WebView {
         val existing = entries[item.id]
         if (existing != null) {
             // Detach cleanly from any prior AndroidView wrapper before re-attaching
             (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
+            existing.isDark = isDark
             existing.listener = onStateChanged
-            existing.webView.post { existing.listener?.invoke(existing.state) }
+            existing.onQuizSubmitted = onQuizSubmitted
+            existing.webView.post {
+                syncThemeIfLocal(existing.webView, item.id, isDark)
+                existing.listener?.invoke(existing.state)
+            }
             return existing.webView
         }
 
@@ -63,7 +83,13 @@ object WebViewPool {
         )
 
         val webView = WebView(context.applicationContext)
-        val entry = PooledEntry(webView = webView, state = initialState, listener = onStateChanged)
+        val entry = PooledEntry(
+            webView = webView,
+            state = initialState,
+            isDark = isDark,
+            listener = onStateChanged,
+            onQuizSubmitted = onQuizSubmitted
+        )
         entries[item.id] = entry
 
         with(webView.settings) {
@@ -76,6 +102,15 @@ object WebViewPool {
             displayZoomControls = false
             loadWithOverviewMode = true
             useWideViewPort = true
+        }
+
+        if (!item.quizHtmlPayload.isNullOrBlank()) {
+            webView.addJavascriptInterface(
+                QuizJsBridge {
+                    webView.post { entry.onQuizSubmitted?.invoke() }
+                },
+                "NikuDemoBridge"
+            )
         }
 
         webView.webViewClient = object : WebViewClient() {
@@ -95,6 +130,9 @@ object WebViewPool {
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                if (url?.startsWith(DEMO_BASE_URL) == true) {
+                    applyDarkThemeClass(view, entry.isDark)
+                }
                 entry.state = entry.state.copy(
                     isLoading = false,
                     progressPercent = 100,
@@ -129,7 +167,7 @@ object WebViewPool {
         val htmlPayload = item.quizHtmlPayload
         if (!htmlPayload.isNullOrBlank()) {
             webView.loadDataWithBaseURL(
-                "https://ucmo.brightspace.demo/",
+                DEMO_BASE_URL,
                 htmlPayload,
                 "text/html",
                 "UTF-8",
@@ -140,15 +178,31 @@ object WebViewPool {
             if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
                 webView.loadUrl(targetUrl)
             } else {
+                val safeTitle = escapeHtml(item.title)
+                val safeSummary = escapeHtml(item.summary)
+                val safeRef = escapeHtml(targetUrl)
                 val safeHtml = """
-                    <!doctype html><html><body style="font-family:sans-serif;padding:20px;">
-                    <h3>${item.title}</h3>
-                    <p>${item.summary}</p>
-                    <p style="color:#64748b;font-size:13px;">Reference: $targetUrl</p>
+                    <!doctype html><html><head>
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                    <style>
+                      :root { color-scheme: light dark; }
+                      body { font-family: -apple-system, Roboto, sans-serif; margin: 0; padding: 20px; background: #f8fafc; color: #0f172a; line-height: 1.5; }
+                      .ref { color: #64748b; font-size: 13px; }
+                      @media (prefers-color-scheme: dark) {
+                        body { background: #0f172a; color: #f1f5f9; }
+                        .ref { color: #94a3b8; }
+                      }
+                      html.dark body { background: #0f172a; color: #f1f5f9; }
+                      html.dark .ref { color: #94a3b8; }
+                    </style></head>
+                    <body>
+                    <h3>$safeTitle</h3>
+                    <p>$safeSummary</p>
+                    <p class="ref">Reference: $safeRef</p>
                     </body></html>
                 """.trimIndent()
                 webView.loadDataWithBaseURL(
-                    "https://ucmo.brightspace.demo/",
+                    DEMO_BASE_URL,
                     safeHtml,
                     "text/html",
                     "UTF-8",
@@ -157,9 +211,33 @@ object WebViewPool {
             }
         }
 
-        onStateChanged(entry.state)
+        webView.post { entry.listener?.invoke(entry.state) }
         return webView
     }
+
+    fun syncThemeIfLocal(webView: WebView, sessionId: String, isDark: Boolean) {
+        val entry = entries[sessionId] ?: return
+        entry.isDark = isDark
+        val url = entry.state.currentUrl ?: return
+        if (url.startsWith(DEMO_BASE_URL) || !url.startsWith("http")) {
+            applyDarkThemeClass(webView, isDark)
+        }
+    }
+
+    private fun applyDarkThemeClass(webView: WebView, isDark: Boolean) {
+        val flag = if (isDark) "true" else "false"
+        webView.evaluateJavascript(
+            "(function(){if(document.documentElement){document.documentElement.classList.toggle('dark',$flag);}})();",
+            null
+        )
+    }
+
+    private fun escapeHtml(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
 
     fun releaseSession(sessionId: String) {
         val removed = entries.remove(sessionId) ?: return

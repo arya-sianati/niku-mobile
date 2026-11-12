@@ -174,7 +174,7 @@ fun CourseDetailScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        androidx.compose.ui.graphics.Color.White
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
@@ -630,7 +630,7 @@ fun CourseInfoScreen(
                             text = "Class Statistics",
                             style = MaterialTheme.typography.titleSmall
                         )
-                        val stats = course.classStats
+                        val stats = if (course.classStatsPermitted) course.classStats else null
                         if (stats != null) {
                             Text(
                                 text = "Class Mean: ${stats.classAveragePercent}% • Median: ${stats.classMedianPercent ?: "—"}%",

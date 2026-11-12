@@ -47,6 +47,7 @@ import com.niku.app.ui.theme.NikuIcons
 @Composable
 fun WebViewerContent(
     item: ViewerItem,
+    isDark: Boolean = false,
     onUpdateItem: ((ViewerItem) -> ViewerItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -206,7 +207,14 @@ fun WebViewerContent(
 
         AndroidView(
             factory = { ctx ->
-                val pooled = WebViewPool.obtainWebView(ctx, item) { nextState ->
+                val pooled = WebViewPool.obtainWebView(
+                    context = ctx,
+                    item = item,
+                    isDark = isDark,
+                    onQuizSubmitted = {
+                        onUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
+                    }
+                ) { nextState ->
                     webState = nextState
                     onUpdateItem { current ->
                         current.copy(
@@ -220,6 +228,9 @@ fun WebViewerContent(
                 (pooled.parent as? ViewGroup)?.removeView(pooled)
                 attachedWebView = pooled
                 pooled
+            },
+            update = { view ->
+                WebViewPool.syncThemeIfLocal(view, item.id, isDark)
             },
             modifier = Modifier
                 .weight(1f)

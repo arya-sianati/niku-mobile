@@ -88,7 +88,13 @@ fun NikuApp(
                 activeCourse != null
         ) {
             when {
-                activeViewer != null -> state.viewerManager.minimizeActive()
+                activeViewer != null -> {
+                    if (activeViewer.requiresLockDownBrowser) {
+                        state.viewerManager.requestClose(activeViewer.id)
+                    } else {
+                        state.viewerManager.minimizeActive()
+                    }
+                }
                 activeTask != null -> state.closeTaskDetail()
                 state.showingCourseInfo -> state.closeCourseInfo()
                 state.activeMoreToolKind != null -> state.closeMoreTool()
