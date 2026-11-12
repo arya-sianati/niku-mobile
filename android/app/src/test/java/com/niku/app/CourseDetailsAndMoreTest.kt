@@ -9,6 +9,7 @@ import com.niku.app.model.GradableActivityStatus
 import com.niku.app.model.GradeClassStats
 import com.niku.app.model.TaskKind
 import com.niku.app.state.ActivityFilter
+import com.niku.app.state.CourseGradesSection
 import com.niku.app.state.CourseSection
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.util.DateMath
@@ -221,5 +222,64 @@ class CourseDetailsAndMoreTest {
         assertTrue(state.navigateCourseBack())
         assertNull(state.selectedCourseId)
         assertFalse(state.navigateCourseBack())
+    }
+
+    @Test
+    fun gradesSectionOrderAndAnalysisRespectPrivacyGating() {
+        val repo = DemoAcademicRepository(timeZone = tz)
+        val state = NikuStateHolder(repo, InMemoryPersistenceStore(), FixedClock(wednesday1300), tz)
+
+        assertEquals(
+            listOf(
+                CourseGradesSection.OVERALL_GRADE,
+                CourseGradesSection.GRADABLE_ACTIVITIES,
+                CourseGradesSection.CLASS_STATISTICS,
+                CourseGradesSection.ANALYSIS
+            ),
+            state.gradesSectionOrder()
+        )
+
+        // CS 4120: permitted class statistics and complete category breakdown
+        val csStats = state.permittedCourseClassStats("cs-4120")
+        assertNotNull(csStats)
+        assertEquals(86.5, csStats!!.classAveragePercent, 0.001)
+
+        val csAnalysis = state.gradeAnalysisForCourse("cs-4120")
+        assertEquals(4, csAnalysis.weights.size)
+        assertEquals(70.0, csAnalysis.assessedWeightPercent, 0.001)
+        assertEquals(30.0, csAnalysis.remainingWeightPercent, 0.001)
+        assertEquals(listOf("Capstone Project"), csAnalysis.pendingCategories)
+        assertEquals("Labs & Assignments", csAnalysis.strongestCategory?.categoryName)
+        assertEquals("Quizzes", csAnalysis.lowestCategory?.categoryName)
+        assertEquals(3, csAnalysis.gradedRows.size)
+        assertEquals(86.5, csAnalysis.permittedClassAveragePercent!!, 0.001)
+
+        // MATH 3010 & MATH 2410: restricted class statistics are never exposed or fabricated
+        assertNull(state.permittedCourseClassStats("math-3010"))
+        assertNull(state.permittedCourseClassStats("math-2410"))
+
+        val mathAnalysis = state.gradeAnalysisForCourse("math-3010")
+        assertEquals(4, mathAnalysis.weights.size)
+        assertEquals(75.0, mathAnalysis.assessedWeightPercent, 0.001)
+        assertEquals(25.0, mathAnalysis.remainingWeightPercent, 0.001)
+        assertEquals(listOf("Final Exam"), mathAnalysis.pendingCategories)
+        assertEquals("Problem Sets", mathAnalysis.strongestCategory?.categoryName)
+        assertEquals("Quizzes", mathAnalysis.lowestCategory?.categoryName)
+        assertNull(mathAnalysis.permittedClassAveragePercent)
+
+        // Even if a provider attaches course.classStats while classStatsPermitted == false,
+        // both classStats and analysis must suppress it.
+        val suppressedProvider = object : AcademicDataProvider {
+            override fun loadSnapshot(referenceNowMillis: Long) = repo.loadSnapshot(referenceNowMillis).let { base ->
+                base.copy(
+                    courses = base.courses.map { c ->
+                        if (c.id == "cs-4120") c.copy(classStatsPermitted = false) else c
+                    }
+                )
+            }
+        }
+        val suppressedState = NikuStateHolder(suppressedProvider, InMemoryPersistenceStore(), FixedClock(wednesday1300), tz)
+        assertNull(suppressedState.permittedCourseClassStats("cs-4120"))
+        assertNull(suppressedState.gradeAnalysisForCourse("cs-4120").permittedClassAveragePercent)
     }
 }

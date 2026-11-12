@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -294,7 +295,8 @@ fun CompactTaskRow(
     brightspaceStatus: BrightspaceSubmissionStatus,
     nowMillis: Long,
     greyOutIfFinished: Boolean = true,
-    onToggleManualComplete: () -> Unit,
+    showCompletionToggle: Boolean = true,
+    onToggleManualComplete: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val isFinished = isManuallyCompleted || brightspaceStatus.isSubmittedOrGraded
@@ -319,19 +321,28 @@ fun CompactTaskRow(
                 .clip(RoundedCornerShape(4.dp))
                 .background(accentColor)
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        ManualCheckButton(
-            checked = isManuallyCompleted,
-            accentColor = courseColorToken.accessibleInk(isDark),
-            contentDescriptionText = if (isManuallyCompleted) {
-                "Mark ${task.title} incomplete on personal checklist"
-            } else {
-                "Mark ${task.title} complete on personal checklist"
-            },
-            onToggle = onToggleManualComplete
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        if (showCompletionToggle) {
+            Spacer(modifier = Modifier.width(6.dp))
+            ManualCheckButton(
+                checked = isManuallyCompleted,
+                accentColor = courseColorToken.accessibleInk(isDark),
+                contentDescriptionText = if (isManuallyCompleted) {
+                    "Mark ${task.title} incomplete on personal checklist"
+                } else {
+                    "Mark ${task.title} complete on personal checklist"
+                },
+                onToggle = onToggleManualComplete
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        } else {
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
                 text = task.title,
                 style = MaterialTheme.typography.titleSmall,

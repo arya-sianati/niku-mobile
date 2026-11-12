@@ -30,13 +30,23 @@ class PlannerAndCalendarTest {
         val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
 
         val upcoming = state.homeUpcomingTasks(limit = 5)
-        assertTrue(upcoming.isNotEmpty())
+        assertEquals(5, upcoming.size)
         // First items must be overdue tasks (< wednesday1300)
         assertTrue(upcoming[0].dueAtMillis < wednesday1300)
         assertTrue(upcoming[1].dueAtMillis < wednesday1300)
         // Overdue tasks sorted earliest deadline first, then upcoming tasks sorted earliest first
         val nonOverdue = upcoming.filter { it.dueAtMillis >= wednesday1300 }
         assertEquals(nonOverdue.sortedBy { it.dueAtMillis }, nonOverdue)
+
+        // Opening task detail from Home and toggling completion from Task Detail / Planner updates Home tasks
+        val targetTask = upcoming.first()
+        state.openTaskDetail(targetTask.id)
+        assertEquals(targetTask.id, state.activeTaskId)
+        state.toggleManualTaskCompletion(targetTask.id)
+        assertTrue(state.isManuallyCompleted(targetTask.id))
+        assertFalse(state.homeUpcomingTasks(limit = 5).any { it.id == targetTask.id })
+        state.toggleManualTaskCompletion(targetTask.id)
+        state.closeTaskDetail()
 
         // Favorites first: CS 4120 & CS 4300 are default favorites
         val courses = state.currentTermCourses()
