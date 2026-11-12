@@ -1,11 +1,9 @@
 package com.niku.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -18,16 +16,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.niku.app.state.AppTab
 import com.niku.app.state.NikuStateHolder
+import com.niku.app.ui.components.DemoReminderPreviewDialog
+import com.niku.app.ui.screens.CourseDetailScreen
+import com.niku.app.ui.screens.CoursesScreen
+import com.niku.app.ui.screens.HomeScreen
+import com.niku.app.ui.screens.PlannerScreen
+import com.niku.app.ui.screens.SettingsScreen
+import com.niku.app.ui.screens.TaskDetailScreen
+import com.niku.app.ui.screens.UpdatesScreen
 import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.NikuTheme
 
@@ -40,92 +45,124 @@ fun NikuApp(
         appearanceMode = state.persisted.appearanceMode,
         reducedMotion = reducedMotion
     ) {
-        val unreadCount = state.unreadNotificationCount()
+        val snackbarHostState = remember { SnackbarHostState() }
+        val statusMessage = state.statusBannerMessage
+        LaunchedEffect(statusMessage) {
+            if (statusMessage != null) {
+                snackbarHostState.showSnackbar(statusMessage)
+                state.clearStatusBanner()
+            }
+        }
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    AppTab.entries.forEach { tab ->
-                        val selected = state.selectedTab == tab
-                        val iconVector = when (tab) {
-                            AppTab.HOME -> Icons.Filled.Home
-                            AppTab.COURSES -> NikuIcons.Book
-                            AppTab.PLANNER -> Icons.Filled.DateRange
-                            AppTab.UPDATES -> Icons.Filled.Notifications
-                            AppTab.SETTINGS -> Icons.Filled.Settings
-                        }
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { state.selectTab(tab) },
-                            icon = {
-                                if (tab == AppTab.UPDATES && unreadCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge {
-                                                Text(
-                                                    text = if (unreadCount > 99) "99+" else unreadCount.toString()
-                                                )
+        val activeTask = state.taskById(state.activeTaskId)
+        val activeCourse = if (state.selectedTab == AppTab.COURSES) {
+            state.courseById(state.selectedCourseId)
+        } else {
+            null
+        }
+
+        BackHandler(
+            enabled = activeTask != null || state.showingCourseInfo || activeCourse != null
+        ) {
+            when {
+                activeTask != null -> state.closeTaskDetail()
+                state.showingCourseInfo -> state.closeCourseInfo()
+                activeCourse != null -> state.closeCourse()
+            }
+        }
+
+        if (activeTask != null) {
+            TaskDetailScreen(
+                task = activeTask,
+                state = state,
+                onBack = { state.closeTaskDetail() }
+            )
+        } else {
+            val unreadCount = state.unreadNotificationCount()
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                bottomBar = {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        AppTab.entries.forEach { tab ->
+                            val selected = state.selectedTab == tab
+                            val iconVector = when (tab) {
+                                AppTab.HOME -> Icons.Filled.Home
+                                AppTab.COURSES -> NikuIcons.Book
+                                AppTab.PLANNER -> Icons.Filled.DateRange
+                                AppTab.UPDATES -> Icons.Filled.Notifications
+                                AppTab.SETTINGS -> Icons.Filled.Settings
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (tab == AppTab.COURSES && selected && state.selectedCourseId != null) {
+                                        state.closeCourse()
+                                    } else {
+                                        state.selectTab(tab)
+                                    }
+                                },
+                                icon = {
+                                    if (tab == AppTab.UPDATES && unreadCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge {
+                                                    Text(
+                                                        text = if (unreadCount > 99) "99+" else unreadCount.toString()
+                                                    )
+                                                }
                                             }
+                                        ) {
+                                            Icon(
+                                                imageVector = iconVector,
+                                                contentDescription = "${tab.label}, $unreadCount unread"
+                                            )
                                         }
-                                    ) {
+                                    } else {
                                         Icon(
                                             imageVector = iconVector,
-                                            contentDescription = "${tab.label}, $unreadCount unread"
+                                            contentDescription = tab.label
                                         )
                                     }
-                                } else {
-                                    Icon(
-                                        imageVector = iconVector,
-                                        contentDescription = tab.label
-                                    )
-                                }
-                            },
-                            label = { Text(tab.label, maxLines = 1) }
-                        )
-                    }
-                }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.semantics {
-                            contentDescription = state.institution.demoIndicatorLabel
+                                },
+                                label = { Text(tab.label, maxLines = 1) }
+                            )
                         }
-                    ) {
-                        Text(
-                            text = state.institution.demoIndicatorLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
                     }
-                    Text(
-                        text = state.selectedTab.label,
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                    Text(
-                        text = "${state.institution.shortName} • ${state.institution.demoProfile.name}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    when (state.selectedTab) {
+                        AppTab.HOME -> HomeScreen(state = state)
+                        AppTab.COURSES -> {
+                            val selectedCourse = state.courseById(state.selectedCourseId)
+                            if (selectedCourse != null) {
+                                CourseDetailScreen(course = selectedCourse, state = state)
+                            } else {
+                                CoursesScreen(state = state)
+                            }
+                        }
+                        AppTab.PLANNER -> PlannerScreen(state = state)
+                        AppTab.UPDATES -> UpdatesScreen(state = state)
+                        AppTab.SETTINGS -> SettingsScreen(state = state)
+                    }
                 }
             }
+        }
+
+        val preview = state.activeReminderPreview
+        if (preview != null) {
+            DemoReminderPreviewDialog(
+                preview = preview,
+                onDismiss = { state.dismissReminderPreview() }
+            )
         }
     }
 }
