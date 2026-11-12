@@ -345,6 +345,92 @@ public enum DemoMediaCacheService {
         context.fill(CGRect(x: barRect.minX, y: barRect.minY, width: barRect.width * progress, height: barRect.height))
     }
 
+    private struct QuizPromptContent {
+        let q1Title: String
+        let q1Prompt: String
+        let q1Options: [String]
+        let q2Title: String
+        let q2Prompt: String
+        let q2Placeholder: String
+    }
+
+    private static func quizPromptContent(for resource: ViewerResource) -> QuizPromptContent {
+        let fingerprint = "\(resource.id) \(resource.title) \(resource.subtitle) \(resource.urlString)".lowercased()
+
+        if fingerprint.contains("math3010") || fingerprint.contains("linear") || fingerprint.contains("eigen") {
+            return QuizPromptContent(
+                q1Title: "Question 1 — Rank-Nullity & Subspaces",
+                q1Prompt: "For an m × n matrix A, which identity relates rank(A) and nullity(A)?",
+                q1Options: [
+                    "rank(A) + nullity(A) = n",
+                    "rank(A) × nullity(A) = m",
+                    "rank(A) − nullity(A) = n"
+                ],
+                q2Title: "Question 2 — Eigenvalues & Diagonalization",
+                q2Prompt: "State the sufficient condition for an n × n matrix to be diagonalizable over ℝ:",
+                q2Placeholder: "Explain linear independence of eigenvectors or algebraic/geometric multiplicity..."
+            )
+        }
+
+        if fingerprint.contains("cs4120") || fingerprint.contains("mobile") || fingerprint.contains("swift") {
+            return QuizPromptContent(
+                q1Title: "Question 1 — Offline-First State Safety",
+                q1Prompt: "In Niku's architecture, which distinction prevents accidental academic misrepresentation?",
+                q1Options: [
+                    "Separating local Planner completion from Brightspace LMS submission status",
+                    "Syncing unsubmitted local drafts directly as graded submissions",
+                    "Caching course grades on remote web endpoints before authentication"
+                ],
+                q2Title: "Question 2 — Responsive Layout & Dynamic Type",
+                q2Prompt: "Describe how ViewThatFits and @ScaledMetric prevent clipping at Accessibility text sizes:",
+                q2Placeholder: "Describe adaptive HStack/VStack switching and minimum tap targets..."
+            )
+        }
+
+        if fingerprint.contains("engl2100") || fingerprint.contains("technical") || fingerprint.contains("proposal") {
+            return QuizPromptContent(
+                q1Title: "Question 1 — API Documentation Clarity",
+                q1Prompt: "What makes a technical API reference section immediately actionable for integrators?",
+                q1Options: [
+                    "Runnable request/response schemas alongside explicit error codes",
+                    "Omitting authentication headers to shorten the page",
+                    "Placing all error definitions in a separate unlinked appendix"
+                ],
+                q2Title: "Question 2 — Executive Summary Framing",
+                q2Prompt: "Identify the three key elements decision makers expect on page 1 of a migration proposal:",
+                q2Placeholder: "Summarize scope, timeline/risk trade-offs, and measurable outcome..."
+            )
+        }
+
+        if fingerprint.contains("cs4300") || fingerprint.contains("sql") || fingerprint.contains("mvcc") || fingerprint.contains("isolation") {
+            return QuizPromptContent(
+                q1Title: "Question 1 — Isolation Levels",
+                q1Prompt: "Which SQL isolation phenomenon occurs when a transaction re-reads data modified and committed by another transaction?",
+                q1Options: [
+                    "Non-repeatable read",
+                    "Dirty write only",
+                    "Deadlock starvation"
+                ],
+                q2Title: "Question 2 — MVCC Design Note",
+                q2Prompt: "Briefly summarize how snapshot isolation avoids blocking readers:",
+                q2Placeholder: "Type your response here..."
+            )
+        }
+
+        return QuizPromptContent(
+            q1Title: "Question 1 — Core Concept Check",
+            q1Prompt: "Which study strategy best prepares for \(resource.title) (\(resource.subtitle))?",
+            q1Options: [
+                "Verify key definitions, edge cases, and worked examples before submission",
+                "Skip review notes and rely only on untimed drafts",
+                "Ignore instructor rubric weights when checking accuracy"
+            ],
+            q2Title: "Question 2 — Key Takeaway",
+            q2Prompt: "Summarize the primary concept you are verifying in \(resource.title):",
+            q2Placeholder: "Type your response here..."
+        )
+    }
+
     /// Generates rich HTML5 interactive demo content for Brightspace quizzes or offline fallback web pages.
     public static func demoHTML(for resource: ViewerResource) -> String {
         let escapedTitle = htmlEscape(resource.title)
@@ -353,6 +439,12 @@ public enum DemoMediaCacheService {
         let escapedURL = htmlEscape(resource.urlString)
 
         if resource.isQuizOrFormCandidate {
+            let prompt = quizPromptContent(for: resource)
+            let optionValues = ["a", "b", "c"]
+            let optionsHTML = zip(optionValues, prompt.q1Options).map { value, label in
+                "<label><input type=\"radio\" name=\"q1\" value=\"\(value)\" /> \(htmlEscape(label))</label>"
+            }.joined(separator: "\n                  ")
+
             return """
             <!doctype html>
             <html lang="en">
@@ -370,7 +462,7 @@ public enum DemoMediaCacheService {
                 .pill {
                   display: inline-block; padding: 4px 10px; border-radius: 999px;
                   font-size: 12px; font-weight: 600;
-                  background: rgba(37,99,235,0.14); color: #2563EB;
+                  background: rgba(37,99,235,0.14); color: #1D4ED8;
                 }
                 .card {
                   border: 1px solid rgba(128,128,128,0.28);
@@ -378,12 +470,12 @@ public enum DemoMediaCacheService {
                 }
                 h1 { font-size: 20px; margin: 10px 0 4px; }
                 h2 { font-size: 15px; margin: 0 0 10px; }
-                label { display: block; padding: 8px 10px; border-radius: 8px; margin: 6px 0; border: 1px solid rgba(128,128,128,0.25); }
-                textarea { width: 100%; box-sizing: border-box; min-height: 70px; padding: 10px; border-radius: 8px; border: 1px solid rgba(128,128,128,0.35); background: Field; color: FieldText; }
+                label { display: block; padding: 10px 12px; border-radius: 8px; margin: 6px 0; border: 1px solid rgba(128,128,128,0.28); }
+                textarea { width: 100%; box-sizing: border-box; min-height: 76px; padding: 10px; border-radius: 8px; border: 1px solid rgba(128,128,128,0.35); background: Field; color: FieldText; }
                 button {
-                  margin-top: 16px; width: 100%; padding: 12px 16px;
+                  margin-top: 16px; width: 100%; min-height: 44px; padding: 12px 16px;
                   border: none; border-radius: 10px; font-size: 15px; font-weight: 600;
-                  background: #2563EB; color: white; cursor: pointer;
+                  background: #1D4ED8; color: white; cursor: pointer;
                 }
                 .notice {
                   margin-top: 14px; padding: 12px; border-radius: 10px;
@@ -393,27 +485,39 @@ public enum DemoMediaCacheService {
                   display: none; margin-top: 14px; padding: 12px; border-radius: 10px;
                   background: rgba(5,150,105,0.16); font-weight: 600;
                 }
+                @media (prefers-color-scheme: dark) {
+                  .pill {
+                    background: rgba(96,165,250,0.22); color: #93C5FD;
+                  }
+                  button {
+                    background: #2563EB; color: #FFFFFF;
+                  }
+                  .notice {
+                    background: rgba(251,191,36,0.16);
+                  }
+                  .done {
+                    background: rgba(52,211,153,0.18);
+                  }
+                }
               </style>
             </head>
             <body>
               <span class="pill">UCM Brightspace Quiz Session (Demo HTML)</span>
               <h1>\(escapedTitle)</h1>
-              <p style="opacity:0.75; margin:0;">\(escapedSubtitle)</p>
+              <p style="opacity:0.78; margin:0;">\(escapedSubtitle)</p>
               <div class="notice">
                 Interactive demo assessment: selecting answers below keeps your form active even if you swipe down to minimize this viewer. Unsaved responses do not survive app termination.
               </div>
               <form id="quizForm">
                 <div class="card">
-                  <h2>Question 1 — Isolation Levels</h2>
-                  <p>Which SQL isolation phenomenon occurs when a transaction re-reads data modified and committed by another transaction?</p>
-                  <label><input type="radio" name="q1" value="a" /> Non-repeatable read</label>
-                  <label><input type="radio" name="q1" value="b" /> Dirty write only</label>
-                  <label><input type="radio" name="q1" value="c" /> Deadlock starvation</label>
+                  <h2>\(htmlEscape(prompt.q1Title))</h2>
+                  <p>\(htmlEscape(prompt.q1Prompt))</p>
+                  \(optionsHTML)
                 </div>
                 <div class="card">
-                  <h2>Question 2 — MVCC Design Note</h2>
-                  <p>Briefly summarize how snapshot isolation avoids blocking readers:</p>
-                  <textarea id="q2" placeholder="Type your response here..."></textarea>
+                  <h2>\(htmlEscape(prompt.q2Title))</h2>
+                  <p>\(htmlEscape(prompt.q2Prompt))</p>
+                  <textarea id="q2" placeholder="\(htmlEscape(prompt.q2Placeholder))"></textarea>
                 </div>
                 <button type="submit">Submit Demo Quiz Attempt</button>
               </form>
@@ -456,7 +560,12 @@ public enum DemoMediaCacheService {
             .pill {
               display: inline-block; padding: 4px 10px; border-radius: 999px;
               font-size: 12px; font-weight: 600;
-              background: rgba(37,99,235,0.14); color: #2563EB;
+              background: rgba(37,99,235,0.14); color: #1D4ED8;
+            }
+            @media (prefers-color-scheme: dark) {
+              .pill {
+                background: rgba(96,165,250,0.22); color: #93C5FD;
+              }
             }
             .card {
               border: 1px solid rgba(128,128,128,0.28);
@@ -468,10 +577,10 @@ public enum DemoMediaCacheService {
         <body>
           <span class="pill">UCM Brightspace Web Reference (Offline Preview)</span>
           <h1 style="font-size:20px; margin-top:12px;">\(escapedTitle)</h1>
-          <p style="opacity:0.75;">\(escapedSubtitle)</p>
+          <p style="opacity:0.78;">\(escapedSubtitle)</p>
           <div class="card">
             <p>\(escapedSummary)</p>
-            <p style="font-size:13px; opacity:0.75;">Target URL: <code>\(escapedURL)</code></p>
+            <p style="font-size:13px; opacity:0.78;">Target URL: <code>\(escapedURL)</code></p>
           </div>
         </body>
         </html>

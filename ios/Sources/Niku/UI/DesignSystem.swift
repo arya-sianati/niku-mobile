@@ -17,6 +17,62 @@ public extension CourseColorToken {
         case .cyan: return Color(red: 0x08 / 255.0, green: 0x91 / 255.0, blue: 0xB2 / 255.0)
         }
     }
+
+    /// Adaptive WCAG AA text/icon foreground color for light and dark surfaces.
+    var textColor: Color {
+        #if canImport(UIKit)
+        return Color(uiColor: UIColor { traits in
+            let dark = traits.userInterfaceStyle == .dark
+            switch self {
+            case .cobalt:
+                return dark
+                    ? UIColor(red: 0x60 / 255.0, green: 0xA5 / 255.0, blue: 0xFA / 255.0, alpha: 1)
+                    : UIColor(red: 0x1D / 255.0, green: 0x4E / 255.0, blue: 0xD8 / 255.0, alpha: 1)
+            case .emerald:
+                return dark
+                    ? UIColor(red: 0x34 / 255.0, green: 0xD3 / 255.0, blue: 0x99 / 255.0, alpha: 1)
+                    : UIColor(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0, alpha: 1)
+            case .violet:
+                return dark
+                    ? UIColor(red: 0xA7 / 255.0, green: 0x8B / 255.0, blue: 0xFA / 255.0, alpha: 1)
+                    : UIColor(red: 0x6D / 255.0, green: 0x28 / 255.0, blue: 0xD9 / 255.0, alpha: 1)
+            case .amber:
+                return dark
+                    ? UIColor(red: 0xFB / 255.0, green: 0xBF / 255.0, blue: 0x24 / 255.0, alpha: 1)
+                    : UIColor(red: 0xB4 / 255.0, green: 0x53 / 255.0, blue: 0x09 / 255.0, alpha: 1)
+            case .teal:
+                return dark
+                    ? UIColor(red: 0x2D / 255.0, green: 0xD4 / 255.0, blue: 0xBF / 255.0, alpha: 1)
+                    : UIColor(red: 0x0F / 255.0, green: 0x76 / 255.0, blue: 0x6E / 255.0, alpha: 1)
+            case .rose:
+                return dark
+                    ? UIColor(red: 0xFB / 255.0, green: 0x71 / 255.0, blue: 0x85 / 255.0, alpha: 1)
+                    : UIColor(red: 0xBE / 255.0, green: 0x12 / 255.0, blue: 0x3C / 255.0, alpha: 1)
+            case .indigo:
+                return dark
+                    ? UIColor(red: 0x81 / 255.0, green: 0x8C / 255.0, blue: 0xF8 / 255.0, alpha: 1)
+                    : UIColor(red: 0x43 / 255.0, green: 0x38 / 255.0, blue: 0xCA / 255.0, alpha: 1)
+            case .cyan:
+                return dark
+                    ? UIColor(red: 0x22 / 255.0, green: 0xD3 / 255.0, blue: 0xEE / 255.0, alpha: 1)
+                    : UIColor(red: 0x0E / 255.0, green: 0x74 / 255.0, blue: 0x90 / 255.0, alpha: 1)
+            }
+        })
+        #else
+        return color
+        #endif
+    }
+
+    /// Filled pill/chip background guaranteeing >= 4.5:1 contrast with white foreground text.
+    var pillBackgroundColor: Color {
+        switch self {
+        case .emerald: return Color(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0)
+        case .amber: return Color(red: 0xB4 / 255.0, green: 0x53 / 255.0, blue: 0x09 / 255.0)
+        case .teal: return Color(red: 0x0F / 255.0, green: 0x76 / 255.0, blue: 0x6E / 255.0)
+        case .cyan: return Color(red: 0x0E / 255.0, green: 0x74 / 255.0, blue: 0x90 / 255.0)
+        case .cobalt, .violet, .rose, .indigo: return color
+        }
+    }
 }
 
 public extension AppearanceMode {
@@ -81,15 +137,23 @@ public extension ActivityType {
         }
     }
 
-    var badgeTint: Color {
+    var badgeToken: CourseColorToken {
         switch self {
-        case .assignment: return CourseColorToken.cobalt.color
-        case .discussion: return CourseColorToken.teal.color
-        case .quiz: return CourseColorToken.violet.color
-        case .exam: return CourseColorToken.rose.color
-        case .project: return CourseColorToken.indigo.color
-        case .personal: return CourseColorToken.amber.color
+        case .assignment: return .cobalt
+        case .discussion: return .teal
+        case .quiz: return .violet
+        case .exam: return .rose
+        case .project: return .indigo
+        case .personal: return .amber
         }
+    }
+
+    var badgeTint: Color {
+        badgeToken.color
+    }
+
+    var badgeTextTint: Color {
+        badgeToken.textColor
     }
 }
 
@@ -171,8 +235,8 @@ public struct ActivityTypeBadge: View {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(type.badgeTint.opacity(0.14))
-            .foregroundStyle(type.badgeTint)
+            .background(type.badgeTint.opacity(0.16))
+            .foregroundStyle(type.badgeTextTint)
             .clipShape(Capsule())
             .accessibilityLabel("Type: \(type.displayName)")
     }

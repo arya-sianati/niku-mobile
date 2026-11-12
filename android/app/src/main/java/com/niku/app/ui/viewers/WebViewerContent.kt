@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +24,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,12 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.niku.app.model.ViewerItem
 import com.niku.app.ui.theme.NikuIcons
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WebViewerContent(
     item: ViewerItem,
@@ -112,14 +118,14 @@ fun WebViewerContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 IconButton(
                     onClick = { attachedWebView?.goBack() },
                     enabled = webState.canGoBack,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -129,7 +135,7 @@ fun WebViewerContent(
                 IconButton(
                     onClick = { attachedWebView?.goForward() },
                     enabled = webState.canGoForward,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -166,8 +172,8 @@ fun WebViewerContent(
                     }
                 }
                 IconButton(
-                    onClick = { attachedWebView?.reload() },
-                    modifier = Modifier.size(36.dp)
+                    onClick = { WebViewPool.reloadSession(item.id) },
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
@@ -183,7 +189,7 @@ fun WebViewerContent(
                                 )
                             }
                         },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = NikuIcons.OpenExternal,
@@ -205,36 +211,110 @@ fun WebViewerContent(
             HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
 
-        AndroidView(
-            factory = { ctx ->
-                val pooled = WebViewPool.obtainWebView(
-                    context = ctx,
-                    item = item,
-                    isDark = isDark,
-                    onQuizSubmitted = {
-                        onUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
-                    }
-                ) { nextState ->
-                    webState = nextState
-                    onUpdateItem { current ->
-                        current.copy(
-                            webCurrentUrl = nextState.currentUrl,
-                            webTitle = nextState.pageTitle,
-                            webCanGoBack = nextState.canGoBack,
-                            webCanGoForward = nextState.canGoForward
-                        )
-                    }
-                }
-                (pooled.parent as? ViewGroup)?.removeView(pooled)
-                attachedWebView = pooled
-                pooled
-            },
-            update = { view ->
-                WebViewPool.syncThemeIfLocal(view, item.id, isDark)
-            },
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-        )
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    val pooled = WebViewPool.obtainWebView(
+                        context = ctx,
+                        item = item,
+                        isDark = isDark,
+                        onQuizSubmitted = {
+                            onUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
+                        }
+                    ) { nextState ->
+                        webState = nextState
+                        onUpdateItem { current ->
+                            current.copy(
+                                webCurrentUrl = nextState.currentUrl,
+                                webTitle = nextState.pageTitle,
+                                webCanGoBack = nextState.canGoBack,
+                                webCanGoForward = nextState.canGoForward
+                            )
+                        }
+                    }
+                    (pooled.parent as? ViewGroup)?.removeView(pooled)
+                    attachedWebView = pooled
+                    pooled
+                },
+                update = { view ->
+                    WebViewPool.syncThemeIfLocal(view, item.id, isDark)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            val offlineError = webState.offlineErrorMessage
+            if (offlineError != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = NikuIcons.Globe,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Text(
+                                    text = "Page Unavailable Offline",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Could not load $currentUrl ($offlineError). Load the cached offline summary or retry once connected.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(onClick = { WebViewPool.loadOfflineFallback(item.id) }) {
+                                        Text("Load Offline Preview")
+                                    }
+                                    OutlinedButton(onClick = { WebViewPool.reloadSession(item.id) }) {
+                                        Text("Retry")
+                                    }
+                                    if (canOpenSystemBrowser) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
+                                                    )
+                                                }
+                                            }
+                                        ) {
+                                            Text("Open Externally")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

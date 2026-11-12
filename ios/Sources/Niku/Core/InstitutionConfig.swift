@@ -78,7 +78,7 @@ public struct InstitutionConfig: Codable, Equatable, Hashable, Sendable {
             fullName: "Jordan Patel",
             initials: "JP",
             degreeProgram: "B.S. Computer Science & Mathematics",
-            email: "j.patel.sample@ucm.demo",
+            email: "jordan.patel@ucmo.edu",
             institutionName: "University of Central Missouri (UCM)",
             isSampleProfile: true
         )

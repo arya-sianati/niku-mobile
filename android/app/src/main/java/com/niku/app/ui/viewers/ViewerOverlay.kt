@@ -10,14 +10,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,8 +69,11 @@ import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.LocalReducedMotion
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
+import com.niku.app.ui.theme.onSolidColor
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.roundToInt
 
 @Composable
@@ -91,7 +102,13 @@ fun ViewerOverlay(
             },
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        ) {
             // Draggable Viewer Header + Swipe-down-to-minimize handle (disabled on LockDown exams)
             val dragModifier = if (!viewer.requiresLockDownBrowser) {
                 Modifier.pointerInput(viewer.id) {
@@ -155,7 +172,7 @@ fun ViewerOverlay(
                             Icon(
                                 imageVector = viewerKindIcon(viewer.kind),
                                 contentDescription = viewer.kind.label,
-                                tint = accent,
+                                tint = viewer.courseColorToken.accessibleInk(isDark),
                                 modifier = Modifier
                                     .padding(7.dp)
                                     .size(18.dp)
@@ -245,7 +262,10 @@ fun MinimizedViewerBar(
     modifier: Modifier = Modifier
 ) {
     val top = sessions.firstOrNull() ?: return
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val accent = top.courseColorToken.toColor()
+    val accentInk = top.courseColorToken.accessibleInk(isDark)
+    val onAccent = top.courseColorToken.onSolidColor()
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -261,7 +281,7 @@ fun MinimizedViewerBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onRestoreTop)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                     .semantics {
                         contentDescription = "Minimized viewer ${top.title}. Tap to restore."
                     },
@@ -270,12 +290,12 @@ fun MinimizedViewerBar(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = accent.copy(alpha = 0.16f)
+                    color = top.courseColorToken.softTint(isDark)
                 ) {
                     Icon(
                         imageVector = viewerKindIcon(top.kind),
                         contentDescription = null,
-                        tint = accent,
+                        tint = accentInk,
                         modifier = Modifier
                             .padding(6.dp)
                             .size(16.dp)
@@ -315,13 +335,13 @@ fun MinimizedViewerBar(
                             Icon(
                                 imageVector = NikuIcons.Layers,
                                 contentDescription = null,
-                                tint = androidx.compose.ui.graphics.Color.White,
+                                tint = onAccent,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = "${sessions.size} open",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = androidx.compose.ui.graphics.Color.White,
+                                color = onAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -330,7 +350,7 @@ fun MinimizedViewerBar(
 
                 IconButton(
                     onClick = onRequestCloseTop,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
@@ -358,9 +378,11 @@ fun MinimizedViewerSwitcherSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -380,10 +402,12 @@ fun MinimizedViewerSwitcherSheet(
             }
 
             LazyColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(sessions, key = { it.id }) { session ->
-                    val accent = session.courseColorToken.toColor()
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -399,12 +423,12 @@ fun MinimizedViewerSwitcherSheet(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = accent.copy(alpha = 0.16f)
+                                color = session.courseColorToken.softTint(isDark)
                             ) {
                                 Icon(
                                     imageVector = viewerKindIcon(session.kind),
                                     contentDescription = null,
-                                    tint = accent,
+                                    tint = session.courseColorToken.accessibleInk(isDark),
                                     modifier = Modifier
                                         .padding(7.dp)
                                         .size(18.dp)
@@ -430,7 +454,7 @@ fun MinimizedViewerSwitcherSheet(
                             }
                             IconButton(
                                 onClick = { onRequestClose(session.id) },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,

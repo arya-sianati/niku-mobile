@@ -8,6 +8,7 @@ public struct TaskDetailView: View {
     public var onOpenQuizWeb: ((Activity, Course?) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: FocusField?
     @State private var draftText: String = ""
     @State private var attachmentLabel: String = ""
     @State private var replyText: String = ""
@@ -16,6 +17,11 @@ public struct TaskDetailView: View {
     @State private var confirmationBanner: String?
     @State private var previewAttachment: ReferenceAttachment?
     @State private var showingPhaseCQuizNotice = false
+
+    private enum FocusField: Hashable {
+        case draft
+        case reply
+    }
 
     private static let sampleAttachmentChoices = [
         "patel_navigation_prototype.zip",
@@ -73,6 +79,15 @@ public struct TaskDetailView: View {
         .navigationTitle("Task Details")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    focusedField = nil
+                }
+            }
+        }
         #endif
         .onAppear {
             if let existingDraft = store.draft(for: taskId) {
@@ -249,7 +264,7 @@ public struct TaskDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(status.statusLabel, systemImage: "graduationcap.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CourseColorToken.emerald.color)
+                        .foregroundStyle(CourseColorToken.emerald.textColor)
                     Text("Submitted \(NikuDateFormatter.shortDateTime(submittedAt))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -261,7 +276,7 @@ public struct TaskDetailView: View {
                 }
             }
 
-            if let linkedGrade {
+            if let linkedGrade, linkedGrade.pointsEarned != nil {
                 if classStatsPermitted, let stats = linkedGrade.classStatistics {
                     Text(String(format: "Class Stats — Avg: %.1f%% • Median: %.1f%% • High: %.0f%% • Low: %.0f%%", stats.meanPercent, stats.medianPercent, stats.highPercent, stats.lowPercent))
                         .font(.caption)
@@ -330,6 +345,7 @@ public struct TaskDetailView: View {
         if !status.isSubmitted {
             Section {
                 TextField("Submission notes or response...", text: $draftText, axis: .vertical)
+                    .focused($focusedField, equals: .draft)
                     .lineLimit(3...6)
 
                 HStack {
@@ -358,26 +374,20 @@ public struct TaskDetailView: View {
                 if let confirmationBanner {
                     Text(confirmationBanner)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(CourseColorToken.emerald.color)
+                        .foregroundStyle(CourseColorToken.emerald.textColor)
                 }
 
-                HStack {
-                    Button("Save Draft") {
-                        store.saveTaskDraft(
-                            activityId: activity.id,
-                            text: draftText,
-                            attachmentLabel: attachmentLabel.isEmpty ? nil : attachmentLabel
-                        )
-                        confirmationBanner = "Draft saved locally."
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        saveDraftButton(for: activity)
+                        Spacer()
+                        submitDemoButton
                     }
-                    .buttonStyle(.bordered)
 
-                    Spacer()
-
-                    Button("Submit (Simulated Demo)") {
-                        showingSubmitConfirm = true
+                    VStack(alignment: .leading, spacing: 10) {
+                        saveDraftButton(for: activity, expand: true)
+                        submitDemoButton(expand: true)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
             } header: {
                 Text("Assignment Submission (Simulated Demo)")
@@ -385,6 +395,37 @@ public struct TaskDetailView: View {
                 Text("Demo submission updates local Niku state only. Official Brightspace submissions require institution API authorization.")
             }
         }
+    }
+
+    private func saveDraftButton(for activity: Activity, expand: Bool = false) -> some View {
+        Button {
+            focusedField = nil
+            store.saveTaskDraft(
+                activityId: activity.id,
+                text: draftText,
+                attachmentLabel: attachmentLabel.isEmpty ? nil : attachmentLabel
+            )
+            confirmationBanner = "Draft saved locally."
+        } label: {
+            Text("Save Draft")
+                .frame(maxWidth: expand ? .infinity : nil)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var submitDemoButton: some View {
+        submitDemoButton(expand: false)
+    }
+
+    private func submitDemoButton(expand: Bool) -> some View {
+        Button {
+            focusedField = nil
+            showingSubmitConfirm = true
+        } label: {
+            Text("Submit (Simulated Demo)")
+                .frame(maxWidth: expand ? .infinity : nil)
+        }
+        .buttonStyle(.borderedProminent)
     }
 
     @ViewBuilder
@@ -454,12 +495,16 @@ public struct TaskDetailView: View {
                 .padding(.vertical, 4)
             }
 
-            HStack {
+            HStack(alignment: .bottom, spacing: 10) {
                 TextField("Write a local demo reply...", text: $replyText, axis: .vertical)
+                    .focused($focusedField, equals: .reply)
+                    .lineLimit(1...4)
                 Button("Post") {
+                    focusedField = nil
                     store.addDiscussionReply(activityId: activity.id, body: replyText)
                     replyText = ""
                 }
+                .buttonStyle(.borderedProminent)
                 .disabled(replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -502,6 +547,7 @@ private struct EditPersonalTaskSheet: View {
     let task: PersonalTask
 
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Bool
     @State private var title: String
     @State private var descriptionText: String
     @State private var dueDate: Date
@@ -518,25 +564,38 @@ private struct EditPersonalTaskSheet: View {
         NavigationStack {
             Form {
                 TextField("Title", text: $title)
+                    .focused($focusedField)
                 TextField("Optional description", text: $descriptionText, axis: .vertical)
+                    .focused($focusedField)
                     .lineLimit(2...4)
                 DatePicker("Due", selection: $dueDate)
             }
             .navigationTitle("Edit Personal Task")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        focusedField = false
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        focusedField = false
                         store.updatePersonalTask(id: task.id, title: title, description: descriptionText, dueDate: dueDate)
                         dismiss()
                     }
                     .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                #if os(iOS)
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focusedField = false }
+                }
+                #endif
             }
         }
     }

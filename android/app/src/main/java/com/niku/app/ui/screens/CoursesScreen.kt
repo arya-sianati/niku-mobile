@@ -6,9 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +45,9 @@ import com.niku.app.model.CourseColorToken
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
+import com.niku.app.ui.theme.softTint
+import com.niku.app.ui.theme.toColor
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 
@@ -123,6 +128,7 @@ private fun CourseFullWidthCard(
     onClick: () -> Unit
 ) {
     val accent = colorToken.toColor()
+    val ink = colorToken.accessibleInk(isDark)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -134,13 +140,15 @@ private fun CourseFullWidthCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Min)
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .width(6.dp)
-                    .height(64.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(accent)
             )
@@ -157,7 +165,7 @@ private fun CourseFullWidthCard(
                         text = course.code,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = accent
+                        color = ink
                     )
                     Text(
                         text = "${course.credits} cr",
@@ -176,7 +184,7 @@ private fun CourseFullWidthCard(
                     text = "${course.instructor} • ${course.meetingSummary}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -193,13 +201,13 @@ private fun CourseFullWidthCard(
                         text = "${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% ${course.letterGrade}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = accent,
+                        color = ink,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
                 IconButton(
                     onClick = onToggleFavorite,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
@@ -208,7 +216,7 @@ private fun CourseFullWidthCard(
                         } else {
                             "Favorite ${course.code}"
                         },
-                        tint = if (isFavorite) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
                 }

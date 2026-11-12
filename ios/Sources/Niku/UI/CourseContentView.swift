@@ -51,6 +51,7 @@ public struct CourseModuleDetailView: View {
     public let store: NikuStore
     public let courseId: String
     public let moduleId: String
+    public let highlightedContentId: String?
     public var onOpenContentItem: ((ContentItem) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -59,11 +60,13 @@ public struct CourseModuleDetailView: View {
         store: NikuStore,
         courseId: String,
         moduleId: String,
+        highlightedContentId: String? = nil,
         onOpenContentItem: ((ContentItem) -> Void)? = nil
     ) {
         self.store = store
         self.courseId = courseId
         self.moduleId = moduleId
+        self.highlightedContentId = highlightedContentId
         self.onOpenContentItem = onOpenContentItem
     }
 
@@ -73,62 +76,72 @@ public struct CourseModuleDetailView: View {
         let items = store.contentItems(forModuleId: moduleId)
         let accent = store.courseColor(for: courseId).color
 
-        List {
-            if let module {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(module.title)
-                            .font(.headline)
-                        Text(module.summary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+        ScrollViewReader { proxy in
+            List {
+                if let module {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(module.title)
+                                .font(.headline)
+                            Text(module.summary)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
                 }
-            }
 
-            if !submodules.isEmpty {
-                Section("Submodules") {
-                    ForEach(submodules) { sub in
-                        let progress = store.moduleCompletionProgress(moduleId: sub.id, courseId: courseId)
-                        NavigationLink(value: AppRoute.courseModule(courseId: courseId, moduleId: sub.id)) {
-                            ModuleFolderRow(module: sub, progress: progress, accent: accent)
+                if !submodules.isEmpty {
+                    Section("Submodules") {
+                        ForEach(submodules) { sub in
+                            let progress = store.moduleCompletionProgress(moduleId: sub.id, courseId: courseId)
+                            NavigationLink(value: AppRoute.courseModule(courseId: courseId, moduleId: sub.id)) {
+                                ModuleFolderRow(module: sub, progress: progress, accent: accent)
+                            }
                         }
                     }
                 }
-            }
 
-            Section {
-                if items.isEmpty {
-                    Text("No direct items in this module.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(items) { item in
-                        ContentItemRow(
-                            item: item,
-                            isCompleted: store.isContentCompleted(item.id),
-                            accent: accent,
-                            onToggleCompleted: {
-                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                    store.toggleContentCompletion(contentId: item.id)
-                                }
-                            },
-                            onOpenItem: onOpenContentItem
-                        )
+                Section {
+                    if items.isEmpty {
+                        Text("No direct items in this module.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(items) { item in
+                            let highlightColor: Color? = item.id == highlightedContentId ? accent.opacity(0.14) : nil
+                            ContentItemRow(
+                                item: item,
+                                isCompleted: store.isContentCompleted(item.id),
+                                accent: accent,
+                                onToggleCompleted: {
+                                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                        store.toggleContentCompletion(contentId: item.id)
+                                    }
+                                },
+                                onOpenItem: onOpenContentItem
+                            )
+                            .id(item.id)
+                            .listRowBackground(highlightColor)
+                        }
                     }
+                } header: {
+                    Text("Items")
+                } footer: {
+                    Text("Saved locally — syncs with Brightspace when authorized.")
                 }
-            } header: {
-                Text("Items")
-            } footer: {
-                Text("Saved locally — syncs with Brightspace when authorized.")
+            }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationTitle(module?.title ?? "Module")
+            .onAppear {
+                if let highlightedContentId {
+                    proxy.scrollTo(highlightedContentId, anchor: .center)
+                }
             }
         }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .navigationTitle(module?.title ?? "Module")
     }
 }
 
@@ -162,7 +175,7 @@ private struct ModuleFolderRow: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(progress.completed == progress.total ? CourseColorToken.emerald.color.opacity(0.15) : NikuTheme.subtleFill)
-                    .foregroundStyle(progress.completed == progress.total ? CourseColorToken.emerald.color : .secondary)
+                    .foregroundStyle(progress.completed == progress.total ? CourseColorToken.emerald.textColor : .secondary)
                     .clipShape(Capsule())
             }
         }

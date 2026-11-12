@@ -59,7 +59,7 @@ public struct ReminderPreviewView: View {
                             case .scheduled(let fireDate, let adjusted, let note):
                                 Text("Reminder: \(NikuDateFormatter.shortDateTime(fireDate))")
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(adjusted ? CourseColorToken.amber.color : CourseColorToken.cobalt.color)
+                                    .foregroundStyle(adjusted ? CourseColorToken.amber.textColor : CourseColorToken.cobalt.textColor)
                                 Text(note)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -132,7 +132,7 @@ public struct ReminderPreviewView: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background((adjusted ? CourseColorToken.amber.color : CourseColorToken.emerald.color).opacity(0.15))
-                .foregroundStyle(adjusted ? CourseColorToken.amber.color : CourseColorToken.emerald.color)
+                .foregroundStyle(adjusted ? CourseColorToken.amber.textColor : CourseColorToken.emerald.textColor)
                 .clipShape(Capsule())
         case .skippedPastDeadline:
             Text("Past Deadline")

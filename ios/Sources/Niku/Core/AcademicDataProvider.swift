@@ -94,7 +94,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 title: "Mobile Application Development",
                 section: "01",
                 instructorName: "Dr. Elena Vance",
-                instructorEmail: "evance.sample@ucm.demo",
+                instructorEmail: "evance.demo@ucmo.edu",
                 officeHours: "Tue/Thu 2:00 PM – 3:30 PM (WCM 204)",
                 credits: 3,
                 meetingSummary: "Mon/Wed/Fri 3:30 PM – 4:45 PM",
@@ -115,7 +115,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 title: "Database Systems",
                 section: "02",
                 instructorName: "Prof. Marcus Sterling",
-                instructorEmail: "msterling.sample@ucm.demo",
+                instructorEmail: "msterling.demo@ucmo.edu",
                 officeHours: "Mon/Wed 10:30 AM – 12:00 PM (WCM 219)",
                 credits: 3,
                 meetingSummary: "Mon/Wed/Fri 8:30 AM – 9:45 AM",
@@ -136,7 +136,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 title: "Linear Algebra",
                 section: "01",
                 instructorName: "Dr. Mei Chen",
-                instructorEmail: "mchen.sample@ucm.demo",
+                instructorEmail: "mchen.demo@ucmo.edu",
                 officeHours: "Tue/Thu 1:00 PM – 2:30 PM (Morris 212)",
                 credits: 3,
                 meetingSummary: "Mon/Wed/Fri 10:30 AM – 11:45 AM",
@@ -147,7 +147,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 defaultColor: .violet,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-FA26-MATH3010-01",
-                classStatsPermitted: true,
+                classStatsPermitted: false,
                 enabledMoreTools: [.checklists, .surveys, .tutoringLab]
             ),
             Course(
@@ -157,7 +157,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 title: "Technical Communication",
                 section: "03",
                 instructorName: "Prof. Hannah Miller",
-                instructorEmail: "hmiller.sample@ucm.demo",
+                instructorEmail: "hmiller.demo@ucmo.edu",
                 officeHours: "Wed 1:00 PM – 3:00 PM (Wood 311)",
                 credits: 3,
                 meetingSummary: "Tue/Thu 1:30 PM – 2:45 PM",
@@ -168,7 +168,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 defaultColor: .amber,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-FA26-ENGL2100-03",
-                classStatsPermitted: false,
+                classStatsPermitted: true,
                 enabledMoreTools: [.groups, .checklists, .surveys, .awards, .people, .writingCenter]
             ),
             // Spring 2026 Archived Courses
@@ -176,38 +176,38 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 id: "cs3500",
                 termId: "term-spring-2026",
                 code: "CS 3500",
-                title: "Data Structures & Algorithms",
+                title: "Software Engineering",
                 section: "01",
-                instructorName: "Dr. Aris Thorne",
-                instructorEmail: "athorne.sample@ucm.demo",
+                instructorName: "Dr. Priya Nair",
+                instructorEmail: "pnair.demo@ucmo.edu",
                 officeHours: "Archived Term",
                 credits: 3,
                 meetingSummary: "Completed Spring 2026",
                 location: "WCM Hall 110",
-                syllabusSummary: "Asymptotic complexity, balanced search trees, graph algorithms, dynamic programming, and amortized analysis.",
-                currentPercentage: 92.5,
+                syllabusSummary: "Software architecture, agile delivery, automated testing, continuous integration, and modular service design.",
+                currentPercentage: 93.5,
                 letterGrade: "A",
                 defaultColor: .teal,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-SP26-CS3500-01",
-                classStatsPermitted: false,
+                classStatsPermitted: true,
                 enabledMoreTools: [.awards, .people]
             ),
             Course(
                 id: "math2410",
                 termId: "term-spring-2026",
                 code: "MATH 2410",
-                title: "Discrete Mathematics",
+                title: "Discrete Structures",
                 section: "02",
-                instructorName: "Dr. Samuel Brooks",
-                instructorEmail: "sbrooks.sample@ucm.demo",
+                instructorName: "Dr. Robert Hayes",
+                instructorEmail: "rhayes.demo@ucmo.edu",
                 officeHours: "Archived Term",
                 credits: 3,
                 meetingSummary: "Completed Spring 2026",
                 location: "Morris Science 201",
                 syllabusSummary: "Propositional logic, mathematical induction, combinatorics, recurrence relations, and graph theory.",
-                currentPercentage: 89.7,
-                letterGrade: "B+",
+                currentPercentage: 90.0,
+                letterGrade: "A-",
                 defaultColor: .rose,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-SP26-MATH2410-02",
@@ -298,7 +298,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 courseId: "cs3500",
                 title: "Final Course Grades Posted (Spring 2026)",
                 body: "Thank you for a strong semester in CS 3500. Final letter grades have been recorded.",
-                authorName: "Dr. Aris Thorne",
+                authorName: "Dr. Priya Nair",
                 publishedAt: date(dayOffset: -180, hour: 14, minute: 0, from: startOfToday),
                 isPinned: false
             ),
@@ -758,17 +758,17 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
             Activity(
                 id: "act-cs3500-final",
                 courseId: "cs3500",
-                title: "Graph Shortest Paths Capstone",
+                title: "Software Architecture & Testing Capstone",
                 type: .project,
                 dueDate: date(dayOffset: -185, hour: 23, minute: 59, from: startOfToday),
-                instructions: "Implement Dijkstra and A* route planners with benchmark analysis.",
+                instructions: "Design modular service boundaries, CI workflows, and automated integration test suites.",
                 pointsPossible: 100,
                 locationOrMode: "Brightspace Archive",
                 brightspaceStatus: .graded(
                     submittedAt: date(dayOffset: -185, hour: 21, minute: 5, from: startOfToday),
                     score: 95,
                     maxScore: 100,
-                    feedback: "Clean priority queue implementation and thorough test suite."
+                    feedback: "Clean modular interfaces and thorough integration test suite."
                 )
             ),
         ]
@@ -798,7 +798,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
             GradeCategoryWeight(id: "wt-engl2100-docs", courseId: "engl2100", name: "Major Technical Documents", weightPercent: 65, earnedPercent: 95.6),
 
             // CS 3500 (Archived Spring 2026)
-            GradeCategoryWeight(id: "wt-cs3500-final", courseId: "cs3500", name: "Capstone & Projects", weightPercent: 100, earnedPercent: 92.5),
+            GradeCategoryWeight(id: "wt-cs3500-final", courseId: "cs3500", name: "Capstone & Projects", weightPercent: 100, earnedPercent: 93.5),
         ]
 
         let items: [GradeItem] = [
@@ -897,6 +897,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 classStatsPermitted: false,
                 linkedActivityId: "act-cs4300-quiz3"
             ),
+            // Intentionally omitted/restricted classStatistics for MATH 3010 so UI & tests verify instructor restriction!
             GradeItem(
                 id: "grd-math3010-1",
                 courseId: "math3010",
@@ -907,8 +908,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 30,
                 gradedAt: date(dayOffset: -12, hour: 16, minute: 30, from: startOfToday),
                 instructorFeedback: "Solid row-reduction accuracy; double-check determinant sign flips.",
-                classStatistics: ClassStatistics(meanPercent: 78.9, medianPercent: 80.5, highPercent: 97.0, lowPercent: 48.0),
-                classStatsPermitted: true
+                classStatistics: nil,
+                classStatsPermitted: false
             ),
             GradeItem(
                 id: "grd-math3010-2",
@@ -924,7 +925,6 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 classStatsPermitted: false,
                 linkedActivityId: "act-math3010-hw6"
             ),
-            // Intentionally omitted/restricted classStatistics for ENGL 2100 so UI & tests never fabricate unavailable stats!
             GradeItem(
                 id: "grd-engl2100-1",
                 courseId: "engl2100",
@@ -935,8 +935,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 25,
                 gradedAt: date(dayOffset: -7, hour: 10, minute: 15, from: startOfToday),
                 instructorFeedback: "Clear endpoint examples and error schema table.",
-                classStatistics: nil,
-                classStatsPermitted: false
+                classStatistics: ClassStatistics(meanPercent: 89.1, medianPercent: 90.0, highPercent: 98.5, lowPercent: 74.0),
+                classStatsPermitted: true
             ),
             GradeItem(
                 id: "grd-engl2100-2",
@@ -948,21 +948,21 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 15,
                 gradedAt: date(dayOffset: -16, hour: 9, minute: 45, from: startOfToday),
                 instructorFeedback: "Concise executive takeaway.",
-                classStatistics: nil,
-                classStatsPermitted: false
+                classStatistics: ClassStatistics(meanPercent: 88.4, medianPercent: 89.5, highPercent: 98.0, lowPercent: 71.0),
+                classStatsPermitted: true
             ),
             GradeItem(
                 id: "grd-cs3500-1",
                 courseId: "cs3500",
                 categoryId: "wt-cs3500-final",
-                title: "Graph Shortest Paths Capstone",
+                title: "Software Architecture & Testing Capstone",
                 pointsEarned: 95,
                 pointsPossible: 100,
                 weightPercent: 30,
                 gradedAt: date(dayOffset: -180, hour: 14, minute: 0, from: startOfToday),
-                instructorFeedback: "Clean priority queue implementation and thorough test suite.",
-                classStatistics: nil,
-                classStatsPermitted: false,
+                instructorFeedback: "Clean modular interfaces and thorough integration test suite.",
+                classStatistics: ClassStatistics(meanPercent: 85.4, medianPercent: 87.0, highPercent: 98.0, lowPercent: 64.0),
+                classStatsPermitted: true,
                 linkedActivityId: "act-cs3500-final"
             ),
         ]
@@ -975,7 +975,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
     private func buildClassSessions(from startOfToday: Date, now: Date) -> [ClassSession] {
         var sessions: [ClassSession] = []
 
-        for dayOffset in -7...14 {
+        for dayOffset in -84...84 {
             let dayStart = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday) ?? startOfToday
             let weekday = calendar.component(.weekday, from: dayStart) // 1 = Sun, 2 = Mon ... 7 = Sat
 
@@ -1312,11 +1312,11 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     CourseAward(id: "awd-cs4120-2", title: "Zero-Regression Tester", criteria: "Pass full prototype milestone suite", earned: false, earnedDateLabel: "In Progress"),
                 ],
                 people: [
-                    CoursePerson(id: "ppl-cs4120-1", name: "Dr. Elena Vance", role: "Instructor", email: "evance.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4120-2", name: "Samir Kulkarni", role: "Graduate TA", email: "skulkarni.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4120-3", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4120-4", name: "Maya Lin", role: "Student", email: "mlin.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4120-5", name: "Devon Brooks", role: "Student", email: "dbrooks.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4120-1", name: "Dr. Elena Vance", role: "Instructor", email: "evance.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4120-2", name: "Samir Kulkarni", role: "Graduate TA", email: "skulkarni.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4120-3", name: "Jordan Patel", role: "Student (You)", email: "jordan.patel@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4120-4", name: "Maya Lin", role: "Student", email: "mlin.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4120-5", name: "Devon Brooks", role: "Student", email: "dbrooks.demo@ucmo.edu"),
                 ],
                 specialtyTools: [
                     CourseToolSpecialtyInfo(
@@ -1338,7 +1338,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                         id: "grp-cs4300-1",
                         groupName: "DB Benchmark Group B",
                         topic: "Composite B+ Tree Selectivity Study",
-                        members: ["Jordan Patel (You)", "Alex Rivera", "Priya Nair"]
+                        members: ["Jordan Patel (You)", "Alex Rivera", "Rohan Mehta"]
                     ),
                 ],
                 surveys: [
@@ -1351,10 +1351,10 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     ),
                 ],
                 people: [
-                    CoursePerson(id: "ppl-cs4300-1", name: "Prof. Marcus Sterling", role: "Instructor", email: "msterling.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4300-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4300-3", name: "Alex Rivera", role: "Student", email: "arivera.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs4300-4", name: "Priya Nair", role: "Student", email: "pnair.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4300-1", name: "Prof. Marcus Sterling", role: "Instructor", email: "msterling.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4300-2", name: "Jordan Patel", role: "Student (You)", email: "jordan.patel@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4300-3", name: "Alex Rivera", role: "Student", email: "arivera.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs4300-4", name: "Rohan Mehta", role: "Student", email: "rmehta.demo@ucmo.edu"),
                 ],
                 specialtyTools: [
                     CourseToolSpecialtyInfo(
@@ -1424,9 +1424,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     CourseAward(id: "awd-engl2100-1", title: "Crystal Clear Brief", criteria: "95%+ on API Reference Documentation Brief", earned: true, earnedDateLabel: "Earned last week"),
                 ],
                 people: [
-                    CoursePerson(id: "ppl-engl2100-1", name: "Prof. Hannah Miller", role: "Instructor", email: "hmiller.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-engl2100-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-engl2100-3", name: "Maya Lin", role: "Peer Partner", email: "mlin.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-engl2100-1", name: "Prof. Hannah Miller", role: "Instructor", email: "hmiller.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-engl2100-2", name: "Jordan Patel", role: "Student (You)", email: "jordan.patel@ucmo.edu"),
+                    CoursePerson(id: "ppl-engl2100-3", name: "Maya Lin", role: "Peer Partner", email: "mlin.demo@ucmo.edu"),
                 ],
                 specialtyTools: [
                     CourseToolSpecialtyInfo(
@@ -1443,20 +1443,20 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
             ),
             "cs3500": CourseMoreData(
                 awards: [
-                    CourseAward(id: "awd-cs3500-1", title: "Graph Algorithms Honors", criteria: "95/100 on Graph Shortest Paths Capstone", earned: true, earnedDateLabel: "Spring 2026"),
+                    CourseAward(id: "awd-cs3500-1", title: "Software Engineering Honors", criteria: "95/100 on Software Architecture & Testing Capstone", earned: true, earnedDateLabel: "Spring 2026"),
                 ],
                 people: [
-                    CoursePerson(id: "ppl-cs3500-1", name: "Dr. Aris Thorne", role: "Instructor", email: "athorne.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-cs3500-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs3500-1", name: "Dr. Priya Nair", role: "Instructor", email: "pnair.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-cs3500-2", name: "Jordan Patel", role: "Student (You)", email: "jordan.patel@ucmo.edu"),
                 ]
             ),
             "math2410": CourseMoreData(
                 awards: [
-                    CourseAward(id: "awd-math2410-1", title: "Proof Foundations Completion", criteria: "Completed Discrete Mathematics", earned: true, earnedDateLabel: "Spring 2026"),
+                    CourseAward(id: "awd-math2410-1", title: "Proof Foundations Completion", criteria: "Completed Discrete Structures", earned: true, earnedDateLabel: "Spring 2026"),
                 ],
                 people: [
-                    CoursePerson(id: "ppl-math2410-1", name: "Dr. Samuel Brooks", role: "Instructor", email: "sbrooks.sample@ucm.demo"),
-                    CoursePerson(id: "ppl-math2410-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-math2410-1", name: "Dr. Robert Hayes", role: "Instructor", email: "rhayes.demo@ucmo.edu"),
+                    CoursePerson(id: "ppl-math2410-2", name: "Jordan Patel", role: "Student (You)", email: "jordan.patel@ucmo.edu"),
                 ]
             ),
         ]

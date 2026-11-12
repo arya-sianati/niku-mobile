@@ -43,6 +43,7 @@ class AcademicDataTest {
         assertEquals("Brightspace", snapshot.institution.lmsName)
         assertEquals("Demo Mode — Official Brightspace API Authorization Pending", snapshot.institution.status)
         assertEquals("Jordan Patel", snapshot.institution.demoProfile.name)
+        assertEquals("jordan.patel@ucmo.edu", snapshot.institution.demoProfile.email)
         assertEquals("B.S. Computer Science & Mathematics", snapshot.institution.demoProfile.degreeProgram)
 
         assertEquals(2, snapshot.terms.size)
@@ -50,6 +51,21 @@ class AcademicDataTest {
         val springCourses = snapshot.courses.filter { it.termId == "term-spring-2026" }
         assertEquals(4, fallCourses.size)
         assertEquals(2, springCourses.size)
+
+        val cs3500 = springCourses.first { it.code == "CS 3500" }
+        assertEquals("Software Engineering", cs3500.title)
+        assertEquals("Dr. Priya Nair", cs3500.instructor)
+        assertEquals(93.5, cs3500.currentGradePercent, 0.001)
+        assertEquals("A", cs3500.letterGrade)
+        assertTrue(cs3500.classStatsPermitted)
+
+        val math2410 = springCourses.first { it.code == "MATH 2410" }
+        assertEquals("Discrete Structures", math2410.title)
+        assertEquals("Dr. Robert Hayes", math2410.instructor)
+        assertEquals(90.0, math2410.currentGradePercent, 0.001)
+        assertEquals("A-", math2410.letterGrade)
+        assertFalse(math2410.classStatsPermitted)
+        assertNull(math2410.classStats)
 
         val cs4120 = fallCourses.first { it.code == "CS 4120" }
         assertEquals("Mobile Application Development", cs4120.title)
@@ -103,6 +119,7 @@ class AcademicDataTest {
             todoGrouping = TodoGrouping.COURSE,
             showCompletedInTodo = true,
             autoHideFinishedClassesToday = false,
+            calendarShowWeekends = false,
             appearanceMode = AppearanceMode.DARK,
             selectedTermId = "term-spring-2026",
             courseColorOverrides = mapOf("cs-4120" to CourseColorToken.ROSE.id),
@@ -185,5 +202,26 @@ class AcademicDataTest {
         state.submitTaskToBrightspace(task.id, "Final submission text", "nav_lab.zip")
         assertEquals(BrightspaceSubmissionStatus.SUBMITTED, state.effectiveBrightspaceStatus(task))
         assertFalse(state.isManuallyCompleted(task.id))
+    }
+
+    @Test
+    fun awardDatesAdaptToReferenceDateAndUnsupportedAttachmentPropagatesFallbackFlag() {
+        val repo = DemoAcademicRepository(timeZone = tz)
+        val baselineAwards = repo.loadSnapshot(wednesdayMidday).moreTools
+            .first { it.courseId == "cs-4120" }.awards.map { it.earnedLabel }
+
+        val shiftedMidday = DateMath.atTimeMillis(DayKey(2026, 12, 1), 13, 0, timeZone = tz)
+        val shiftedAwards = repo.loadSnapshot(shiftedMidday).moreTools
+            .first { it.courseId == "cs-4120" }.awards.map { it.earnedLabel }
+
+        assertFalse(baselineAwards == shiftedAwards)
+
+        val state = NikuStateHolder(repo, InMemoryPersistenceStore(), FixedClock(wednesdayMidday), tz)
+        val navTask = state.taskById("task-cs4120-today")!!
+        val zipAttachment = navTask.attachments.first { it.id == "att-cs4120-nav-starter-archive" }
+        assertTrue(zipAttachment.simulateUnsupportedFormat)
+
+        state.openAttachmentInViewer(navTask, zipAttachment)
+        assertTrue(state.viewerManager.activeViewer?.simulateUnsupportedFormat == true)
     }
 }

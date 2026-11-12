@@ -8,21 +8,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -38,7 +45,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +92,7 @@ import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.LocalReducedMotion
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
@@ -152,22 +160,6 @@ fun PlannerScreen(
             when (state.plannerSegment) {
                 PlannerSegment.TODO -> PlannerTodoBody(state = state)
                 PlannerSegment.CALENDAR -> PlannerCalendarBody(state = state)
-            }
-        }
-
-        if (state.plannerSegment == PlannerSegment.TODO) {
-            FloatingActionButton(
-                onClick = { showAddTaskSheet = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "Add Personal Task"
-                )
             }
         }
     }
@@ -239,7 +231,7 @@ private fun PlannerTodoBody(state: NikuStateHolder) {
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 84.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 groups.forEach { group ->
@@ -340,7 +332,8 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
     LaunchedEffect(pagerState.settledPage) {
         val pageOffset = pagerState.settledPage - WEEK_PAGER_RANGE
         if (pageOffset != state.weekOffsetForSelectedDate()) {
-            val targetDays = state.weekDaysForOffset(pageOffset)
+            val targetDays = state.visibleWeekDaysForOffset(pageOffset)
+                .ifEmpty { state.weekDaysForOffset(pageOffset) }
             val currentDow = DateMath.dayOfWeek(selectedDate, state.timeZone)
             val matchingDay = targetDays.firstOrNull {
                 DateMath.dayOfWeek(it, state.timeZone) == currentDow
@@ -405,13 +398,13 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
             }
         }
 
-        // Horizontal 7-day weekly strip with swipe pager & numeric deadline counts
+        // Horizontal weekly strip with swipe pager & numeric deadline counts
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
             val weekOffset = page - WEEK_PAGER_RANGE
-            val days = state.weekDaysForOffset(weekOffset)
+            val days = state.visibleWeekDaysForOffset(weekOffset)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -607,14 +600,15 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = "${target.session.courseCode} • ${target.session.sessionType}",
                     style = MaterialTheme.typography.labelLarge,
-                    color = token.toColor()
+                    color = token.accessibleInk(isDark)
                 )
                 Text(
                     text = target.session.courseTitle,
@@ -665,8 +659,9 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
@@ -718,6 +713,7 @@ private fun WeekDayCell(
 ) {
     Column(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp)
@@ -853,10 +849,12 @@ private fun CalendarClassRow(
     onClick: () -> Unit
 ) {
     val session = resolved.session
-    val accent = if (greyed) MaterialTheme.colorScheme.onSurfaceVariant else colorToken.toColor()
+    val barColor = if (greyed) MaterialTheme.colorScheme.onSurfaceVariant else colorToken.toColor()
+    val ink = if (greyed) MaterialTheme.colorScheme.onSurfaceVariant else colorToken.accessibleInk(isDark)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .clickable(onClick = onClick)
             .alpha(if (greyed) 0.58f else 1f)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -865,9 +863,10 @@ private fun CalendarClassRow(
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(36.dp)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(accent)
+                .background(barColor)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -878,7 +877,7 @@ private fun CalendarClassRow(
                 Text(
                     text = session.courseCode,
                     style = MaterialTheme.typography.titleSmall,
-                    color = accent
+                    color = ink
                 )
                 if (resolved.isInProgress) {
                     Surface(
@@ -888,7 +887,7 @@ private fun CalendarClassRow(
                         Text(
                             text = "Now",
                             style = MaterialTheme.typography.labelSmall,
-                            color = colorToken.toColor(),
+                            color = colorToken.accessibleInk(isDark),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                         )
                     }
@@ -901,13 +900,21 @@ private fun CalendarClassRow(
                 }
             }
             Text(
-                text = "${session.courseTitle} • ${session.location}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = session.courseTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = "${session.location} • ${session.sessionType}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = DateMath.formatTimeRange(
                 session.startHour,
@@ -976,6 +983,7 @@ private fun QuickPersonalTaskSheet(
     state: NikuStateHolder,
     onDismiss: () -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     val defaultDue = remember { state.defaultNewPersonalTaskDueMillis() }
     var selectedDay by remember { mutableStateOf(DateMath.dayKeyFor(defaultDue, state.timeZone)) }
     var selectedTime by remember { mutableStateOf(DateMath.timeOfDayFor(defaultDue, state.timeZone)) }
@@ -995,8 +1003,11 @@ private fun QuickPersonalTaskSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -1073,6 +1084,7 @@ private fun QuickPersonalTaskSheet(
                         description = description,
                         dueAtMillis = dueMillis
                     )
+                    focusManager.clearFocus()
                     onDismiss()
                 },
                 enabled = title.isNotBlank(),
@@ -1121,7 +1133,11 @@ private fun QuickPersonalTaskSheet(
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
             title = { Text("Select Time") },
-            text = { TimePicker(state = timePickerState) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    TimePicker(state = timePickerState)
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

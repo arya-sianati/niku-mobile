@@ -111,7 +111,8 @@ data class ContentItem(
     val estimatedCacheBytes: Long,
     val bodyText: String = "",
     val pdfPages: List<String> = emptyList(),
-    val linkedTaskId: String? = null
+    val linkedTaskId: String? = null,
+    val simulateUnsupportedFormat: Boolean = false
 )
 
 data class CourseSubmodule(
@@ -165,7 +166,8 @@ data class TaskAttachment(
     val pagesOrDuration: String,
     val summary: String,
     val bodyText: String = "",
-    val pdfPages: List<String> = emptyList()
+    val pdfPages: List<String> = emptyList(),
+    val simulateUnsupportedFormat: Boolean = false
 )
 
 data class RubricCriterion(
@@ -397,6 +399,7 @@ data class ViewerItem(
     val quizHtmlPayload: String? = null,
     val requiresLockDownBrowser: Boolean = false,
     val hasActiveQuizOrForm: Boolean = false,
+    val simulateUnsupportedFormat: Boolean = false,
     val pdfPageIndex: Int = 0,
     val pdfZoomScale: Float = 1.0f,
     val scrollOffsetPx: Int = 0,

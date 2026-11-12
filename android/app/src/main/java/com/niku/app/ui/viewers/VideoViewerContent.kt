@@ -6,9 +6,12 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,6 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,25 +42,45 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.niku.app.model.ViewerItem
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
+import com.niku.app.ui.theme.onSolidColor
+import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 private const val DEMO_VIDEO_DURATION_MS = 18 * 60 * 1000
 
+private data class VideoChapter(
+    val title: String,
+    val startMs: Int
+)
+
+private val DEMO_CHAPTERS = listOf(
+    VideoChapter("Lecture Overview & Goals", 0),
+    VideoChapter("Core Concepts & Walkthrough", 4 * 60 * 1000 + 30_000),
+    VideoChapter("Implementation & Edge Cases", 10 * 60 * 1000 + 15_000),
+    VideoChapter("Recap & Practice Checklist", 15 * 60 * 1000)
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoViewerContent(
     item: ViewerItem,
@@ -62,7 +88,10 @@ fun VideoViewerContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val accent = item.courseColorToken.toColor()
+    val accentInk = item.courseColorToken.accessibleInk(isDark)
+    val onAccent = item.courseColorToken.onSolidColor()
     val isHttpStream = item.sourceReference.startsWith("http://") ||
         item.sourceReference.startsWith("https://")
 
@@ -73,11 +102,13 @@ fun VideoViewerContent(
     // Demo/fallback interactive timeline tracking preserved across minimize/restore
     var positionMs by remember(item.id) { mutableIntStateOf(item.videoPositionMs) }
     var isPlaying by remember(item.id) { mutableStateOf(item.videoWasPlaying) }
+    var playbackSpeed by remember(item.id) { mutableFloatStateOf(1.0f) }
 
-    LaunchedEffect(item.id, useOfflineDemoPlayer, isPlaying) {
-        if (useOfflineDemoPlayer && isPlaying) {
+    LaunchedEffect(item.id, useOfflineDemoPlayer, isPlaying, playbackSpeed) {
+        if (!item.simulateUnsupportedFormat && useOfflineDemoPlayer && isPlaying) {
+            val stepDelayMs = (1000L / playbackSpeed).toLong().coerceAtLeast(250L)
             while (true) {
-                delay(1000L)
+                delay(stepDelayMs)
                 val next = (positionMs + 1000).coerceAtMost(DEMO_VIDEO_DURATION_MS)
                 positionMs = next
                 val reachedEnd = next >= DEMO_VIDEO_DURATION_MS
@@ -107,7 +138,30 @@ fun VideoViewerContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (!useOfflineDemoPlayer) {
+        if (item.simulateUnsupportedFormat) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Video Stream Unavailable Offline",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "This recording uses an external media codec or stream (${item.sourceReference}) that is not cached for offline playback.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (!useOfflineDemoPlayer) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = Color.Black,
@@ -185,13 +239,13 @@ fun VideoViewerContent(
                                     Icon(
                                         imageVector = if (isPlaying) NikuIcons.Pause else Icons.Filled.PlayArrow,
                                         contentDescription = if (isPlaying) "Pause lecture video" else "Play lecture video",
-                                        tint = Color.White,
+                                        tint = onAccent,
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
                             }
                             Text(
-                                text = if (isPlaying) "Playing Lecture Recording (Demo)" else "Paused • Demo Video Player",
+                                text = if (isPlaying) "Playing Lecture Recording (${playbackSpeed}×)" else "Paused • Interactive Lecture Player",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White
                             )
@@ -218,31 +272,126 @@ fun VideoViewerContent(
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val next = (positionMs - 10_000).coerceAtLeast(0)
-                                    positionMs = next
-                                    onUpdateItem { it.copy(videoPositionMs = next) }
-                                }
-                            ) {
-                                Text("-10s", color = Color.White)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val next = (positionMs + 10_000).coerceAtMost(DEMO_VIDEO_DURATION_MS)
-                                    positionMs = next
-                                    onUpdateItem { it.copy(videoPositionMs = next) }
-                                }
-                            ) {
-                                Text("+10s", color = Color.White)
-                            }
-                        }
                         Text(
                             text = formatDurationMs(DEMO_VIDEO_DURATION_MS),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF94A3B8)
+                            color = Color(0xFFCBD5E1)
                         )
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val next = (positionMs - 10_000).coerceAtLeast(0)
+                                positionMs = next
+                                onUpdateItem { it.copy(videoPositionMs = next) }
+                            },
+                            border = BorderStroke(1.dp, Color(0xFF475569))
+                        ) {
+                            Text("-10s", color = Color.White)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val next = (positionMs + 10_000).coerceAtMost(DEMO_VIDEO_DURATION_MS)
+                                positionMs = next
+                                onUpdateItem { it.copy(videoPositionMs = next) }
+                            },
+                            border = BorderStroke(1.dp, Color(0xFF475569))
+                        ) {
+                            Text("+10s", color = Color.White)
+                        }
+                        listOf(1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                            val selected = playbackSpeed == speed
+                            FilterChip(
+                                selected = selected,
+                                onClick = { playbackSpeed = speed },
+                                label = {
+                                    Text(
+                                        text = if (speed == 1.0f) "1×" else "${speed}×",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) onAccent else Color.White
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = accent,
+                                    containerColor = Color(0xFF1E293B)
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = Color(0xFF475569)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Interactive Lecture Chapters
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Lecture Chapters",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    DEMO_CHAPTERS.forEachIndexed { index, chapter ->
+                        val nextStart = DEMO_CHAPTERS.getOrNull(index + 1)?.startMs ?: Int.MAX_VALUE
+                        val isCurrentChapter = positionMs in chapter.startMs until nextStart
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isCurrentChapter) {
+                                        item.courseColorToken.softTint(isDark)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .clickable {
+                                    positionMs = chapter.startMs
+                                    onUpdateItem { it.copy(videoPositionMs = chapter.startMs) }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = chapter.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isCurrentChapter) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isCurrentChapter) accentInk else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = formatDurationMs(chapter.startMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isCurrentChapter) accentInk else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (index < DEMO_CHAPTERS.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        }
                     }
                 }
             }
@@ -275,7 +424,7 @@ fun VideoViewerContent(
                 Text(
                     text = item.subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = accent
+                    color = accentInk
                 )
                 if (item.summary.isNotBlank()) {
                     Text(

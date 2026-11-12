@@ -9,7 +9,7 @@ public struct CourseGradesView: View {
     public let course: Course
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isAnalyzeExpanded = true
+    @State private var isAnalyzeExpanded = false
 
     public init(store: NikuStore, course: Course) {
         self.store = store
@@ -17,7 +17,9 @@ public struct CourseGradesView: View {
     }
 
     public var body: some View {
-        let accent = store.courseColor(for: course.id).color
+        let colorToken = store.courseColor(for: course.id)
+        let accent = colorToken.color
+        let accentText = colorToken.textColor
         let weights = store.gradeWeights(forCourseId: course.id)
         let rows = store.gradableRows(forCourseId: course.id)
         let trendPoints = store.gradeTrendPoints(forCourseId: course.id)
@@ -34,7 +36,7 @@ public struct CourseGradesView: View {
                                 .foregroundStyle(.secondary)
                             Text(String(format: "%.1f%%", course.currentPercentage))
                                 .font(.largeTitle.weight(.bold))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(accentText)
                         }
                         Spacer()
                         Text(course.letterGrade)
@@ -42,7 +44,7 @@ public struct CourseGradesView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
                             .background(accent.opacity(0.15))
-                            .foregroundStyle(accent)
+                            .foregroundStyle(accentText)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
@@ -69,14 +71,14 @@ public struct CourseGradesView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 18) {
                         if !weights.isEmpty {
-                            categoryWeightsBlock(weights: weights, accent: accent)
+                            categoryWeightsBlock(weights: weights, accent: accent, accentText: accentText)
                         }
 
                         if !trendPoints.isEmpty {
-                            gradeTrendBlock(points: trendPoints, accent: accent)
+                            gradeTrendBlock(points: trendPoints, accent: accent, accentText: accentText)
                         }
 
-                        classComparisonBlock(summary: classSummary, accent: accent)
+                        classComparisonBlock(summary: classSummary, accentText: accentText)
                     }
                     .padding(.vertical, 8)
                 } label: {
@@ -94,10 +96,10 @@ public struct CourseGradesView: View {
                     ForEach(rows) { row in
                         if let linkedId = row.linkedActivityId {
                             NavigationLink(value: AppRoute.taskDetail(taskId: linkedId)) {
-                                GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accent: accent)
+                                GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accentText: accentText)
                             }
                         } else {
-                            GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accent: accent)
+                            GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accentText: accentText)
                         }
                     }
                 }
@@ -109,7 +111,7 @@ public struct CourseGradesView: View {
     }
 
     @ViewBuilder
-    private func categoryWeightsBlock(weights: [GradeCategoryWeight], accent: Color) -> some View {
+    private func categoryWeightsBlock(weights: [GradeCategoryWeight], accent: Color, accentText: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Category Weights & Averages")
                 .font(.subheadline.weight(.semibold))
@@ -127,8 +129,21 @@ public struct CourseGradesView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .chartYScale(domain: 0...105)
-            .frame(height: 150)
+            .chartYScale(domain: 0...108)
+            .chartXAxis {
+                AxisMarks { value in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel {
+                        if let name = value.as(String.self) {
+                            Text(shortChartLabel(name))
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .frame(height: 155)
             #endif
 
             ForEach(weights) { weight in
@@ -141,14 +156,14 @@ public struct CourseGradesView: View {
                         .foregroundStyle(.secondary)
                     Text(String(format: "%.1f%%", weight.earnedPercent))
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(accentText)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func gradeTrendBlock(points: [CourseGradeTrendPoint], accent: Color) -> some View {
+    private func gradeTrendBlock(points: [CourseGradeTrendPoint], accent: Color, accentText: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Scored Performance Trend")
                 .font(.subheadline.weight(.semibold))
@@ -179,13 +194,27 @@ public struct CourseGradesView: View {
                 }
             }
             .chartYScale(domain: 50...105)
-            .frame(height: 150)
+            .chartXScale(range: .plotDimension(padding: 18))
+            .chartXAxis {
+                AxisMarks { value in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel {
+                        if let label = value.as(String.self) {
+                            Text(shortChartLabel(label))
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .frame(height: 155)
 
             if points.contains(where: { $0.classAveragePercent != nil }) {
                 HStack(spacing: 14) {
                     Label("Your Score", systemImage: "circle.fill")
                         .font(.caption2)
-                        .foregroundStyle(accent)
+                        .foregroundStyle(accentText)
                     Label("Class Average", systemImage: "diamond.fill")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -195,8 +224,27 @@ public struct CourseGradesView: View {
         }
     }
 
+    private func shortChartLabel(_ raw: String) -> String {
+        let primary = raw
+            .components(separatedBy: ":")
+            .first?
+            .components(separatedBy: "&")
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? raw
+        let words = primary.split(separator: " ")
+        let candidate: String
+        if primary.count <= 10 {
+            candidate = primary
+        } else if let first = words.first, let second = words.dropFirst().first, first.count + second.count + 1 <= 11 {
+            candidate = "\(first) \(second)"
+        } else {
+            candidate = String(primary.prefix(9)) + "…"
+        }
+        return candidate
+    }
+
     @ViewBuilder
-    private func classComparisonBlock(summary: ClassStatistics?, accent: Color) -> some View {
+    private func classComparisonBlock(summary: ClassStatistics?, accentText: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Class Comparison")
                 .font(.subheadline.weight(.semibold))
@@ -205,7 +253,7 @@ public struct CourseGradesView: View {
                 HStack(spacing: 12) {
                     statMetric(label: "Class Avg", value: String(format: "%.1f%%", summary.meanPercent), tint: .secondary)
                     statMetric(label: "Median", value: String(format: "%.1f%%", summary.medianPercent), tint: .secondary)
-                    statMetric(label: "High", value: String(format: "%.0f%%", summary.highPercent), tint: accent)
+                    statMetric(label: "High", value: String(format: "%.0f%%", summary.highPercent), tint: accentText)
                     statMetric(label: "Low", value: String(format: "%.0f%%", summary.lowPercent), tint: .secondary)
                 }
                 .padding(.top, 2)
@@ -236,7 +284,7 @@ public struct CourseGradesView: View {
 private struct GradableRowCard: View {
     let row: GradableActivityRow
     let courseStatsPermitted: Bool
-    let accent: Color
+    let accentText: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -259,14 +307,16 @@ private struct GradableRowCard: View {
                     .foregroundStyle(.secondary)
             }
 
-            if row.classStatsPermitted, let stats = row.classStatistics {
-                Text(String(format: "Class Avg %.1f%% • Median %.1f%% • Range %.0f%%–%.0f%%", stats.meanPercent, stats.medianPercent, stats.lowPercent, stats.highPercent))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else if !courseStatsPermitted || !row.classStatsPermitted {
-                Text("Class stats restricted / unavailable")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+            if row.pointsEarned != nil {
+                if row.classStatsPermitted, let stats = row.classStatistics {
+                    Text(String(format: "Class Avg %.1f%% • Median %.1f%% • Range %.0f%%–%.0f%%", stats.meanPercent, stats.medianPercent, stats.lowPercent, stats.highPercent))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if !courseStatsPermitted || !row.classStatsPermitted {
+                    Text("Class stats restricted / unavailable")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .padding(.vertical, 4)
@@ -281,10 +331,10 @@ private struct GradableRowCard: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(scoreText) / \(maxText)")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(accentText)
                 Text("Graded")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(CourseColorToken.emerald.color)
+                    .foregroundStyle(CourseColorToken.emerald.textColor)
             }
         case .submittedAwaitingGrade:
             Text(row.status.badgeText)
@@ -292,7 +342,7 @@ private struct GradableRowCard: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(CourseColorToken.cobalt.color.opacity(0.14))
-                .foregroundStyle(CourseColorToken.cobalt.color)
+                .foregroundStyle(CourseColorToken.cobalt.textColor)
                 .clipShape(Capsule())
         case .overdue:
             Text("Overdue")

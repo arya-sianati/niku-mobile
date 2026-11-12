@@ -6,12 +6,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,10 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -50,6 +49,7 @@ import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.ManualCheckButton
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 
@@ -60,11 +60,8 @@ fun CourseContentTab(
 ) {
     val modules = state.modulesForCourse(course.id)
     val colorToken = state.courseColor(course.id)
-    val accent = colorToken.toColor()
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
-
-    var activeModuleId by remember(course.id) { mutableStateOf<String?>(null) }
-    var activeSubmoduleId by remember(course.id) { mutableStateOf<String?>(null) }
+    val accent = colorToken.accessibleInk(isDark)
 
     // Deep-link auto drill-down when coming from Updates -> CourseContent
     val highlightedId = state.highlightedContentItemId
@@ -72,24 +69,22 @@ fun CourseContentTab(
         if (highlightedId != null) {
             for (mod in modules) {
                 if (mod.directItems.any { it.id == highlightedId }) {
-                    activeModuleId = mod.id
-                    activeSubmoduleId = null
+                    state.openContentModule(mod.id)
                     break
                 }
                 val matchingSub = mod.submodules.firstOrNull { sub ->
                     sub.items.any { it.id == highlightedId }
                 }
                 if (matchingSub != null) {
-                    activeModuleId = mod.id
-                    activeSubmoduleId = matchingSub.id
+                    state.openContentSubmodule(mod.id, matchingSub.id)
                     break
                 }
             }
         }
     }
 
-    val activeModule = modules.firstOrNull { it.id == activeModuleId }
-    val activeSubmodule = activeModule?.submodules?.firstOrNull { it.id == activeSubmoduleId }
+    val activeModule = modules.firstOrNull { it.id == state.activeContentModuleId }
+    val activeSubmodule = activeModule?.submodules?.firstOrNull { it.id == state.activeContentSubmoduleId }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -144,8 +139,7 @@ fun CourseContentTab(
                         colorToken = colorToken,
                         isDark = isDark,
                         onClick = {
-                            activeModuleId = mod.id
-                            activeSubmoduleId = null
+                            state.openContentModule(mod.id)
                         }
                     )
                 }
@@ -157,8 +151,7 @@ fun CourseContentTab(
                     currentTitle = activeModule.title,
                     accent = accent,
                     onBack = {
-                        activeModuleId = null
-                        activeSubmoduleId = null
+                        state.openContentModule(null)
                     }
                 )
             }
@@ -170,7 +163,7 @@ fun CourseContentTab(
                         completedCount = sub.items.count { state.isContentCompleted(it.id) },
                         colorToken = colorToken,
                         isDark = isDark,
-                        onClick = { activeSubmoduleId = sub.id }
+                        onClick = { state.openContentSubmodule(activeModule.id, sub.id) }
                     )
                 }
             }
@@ -207,7 +200,7 @@ fun CourseContentTab(
                     backLabel = activeModule.title,
                     currentTitle = activeSubmodule.title,
                     accent = accent,
-                    onBack = { activeSubmoduleId = null }
+                    onBack = { state.openContentModule(activeModule.id) }
                 )
             }
 
@@ -249,9 +242,10 @@ private fun FolderBreadcrumbBar(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onBack)
-                .padding(vertical = 4.dp, horizontal = 2.dp),
+                .padding(vertical = 8.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -285,6 +279,7 @@ private fun ModuleFolderCard(
 ) {
     val totalCount = module.items.size
     val accent = colorToken.toColor()
+    val ink = colorToken.accessibleInk(isDark)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -296,13 +291,15 @@ private fun ModuleFolderCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Min)
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(44.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(accent)
             )
@@ -330,7 +327,7 @@ private fun ModuleFolderCard(
                             if (module.submodules.isNotEmpty()) "${module.submodules.size} folders" else "$totalCount items"
                         }",
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent,
+                        color = ink,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
@@ -352,7 +349,7 @@ private fun SubmoduleFolderCard(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
-    val accent = colorToken.toColor()
+    val accent = colorToken.accessibleInk(isDark)
     Surface(
         modifier = Modifier
             .fillMaxWidth()

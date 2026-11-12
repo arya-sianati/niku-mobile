@@ -39,7 +39,7 @@ public struct UpdatesView: View {
 
             if groups.isEmpty {
                 Spacer()
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     Image(systemName: "bell.slash")
                         .font(.largeTitle)
                         .foregroundStyle(.secondary)
@@ -51,6 +51,15 @@ public struct UpdatesView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                    if store.updatesFilter == .unread {
+                        Button("View All Updates") {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                store.setUpdatesFilter(.all)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, 4)
+                    }
                 }
                 .padding(24)
                 Spacer()
@@ -61,6 +70,7 @@ public struct UpdatesView: View {
                             group: group,
                             course: store.course(id: group.courseId),
                             courseColor: store.courseColor(for: group.courseId).color,
+                            readNotificationIds: store.persistedState.readNotificationIds,
                             isExpanded: expandedGroupKeys.contains(group.contentKey),
                             onToggleExpand: {
                                 withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
@@ -76,6 +86,10 @@ public struct UpdatesView: View {
                                 // Mark read ONLY when opened, then deep link to destination
                                 store.markNotificationGroupRead(group)
                                 navigate(to: group.latestItem.target)
+                            },
+                            onOpenItem: { item in
+                                store.markNotificationRead(id: item.id)
+                                navigate(to: item.target)
                             }
                         )
                     }
@@ -130,7 +144,16 @@ public struct UpdatesView: View {
         case .activity(_, let activityId):
             path.append(AppRoute.taskDetail(taskId: activityId))
         case .contentItem(let courseId, let contentItemId):
-            path.append(AppRoute.contentPreview(courseId: courseId, contentId: contentItemId))
+            path.append(AppRoute.course(courseId: courseId, initialCategory: .content))
+            let chain = store.moduleChain(forContentItemId: contentItemId)
+            for (index, module) in chain.enumerated() {
+                let highlightId = (index == chain.count - 1) ? contentItemId : nil
+                path.append(AppRoute.courseModule(
+                    courseId: courseId,
+                    moduleId: module.id,
+                    highlightedContentId: highlightId
+                ))
+            }
         }
     }
 }
@@ -139,9 +162,11 @@ private struct NotificationGroupRow: View {
     let group: NotificationGroup
     let course: Course?
     let courseColor: Color
+    let readNotificationIds: Set<String>
     let isExpanded: Bool
     let onToggleExpand: () -> Void
     let onOpenGroup: () -> Void
+    let onOpenItem: (NotificationItem) -> Void
 
     var body: some View {
         let latest = group.latestItem
@@ -217,15 +242,18 @@ private struct NotificationGroupRow: View {
                 if isExpanded {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(group.items) { item in
-                            Button(action: onOpenGroup) {
+                            let isItemUnread = !readNotificationIds.contains(item.id)
+                            Button {
+                                onOpenItem(item)
+                            } label: {
                                 HStack(alignment: .top, spacing: 8) {
                                     Circle()
-                                        .fill(Color.secondary.opacity(0.4))
-                                        .frame(width: 5, height: 5)
+                                        .fill(isItemUnread ? courseColor : Color.secondary.opacity(0.4))
+                                        .frame(width: 6, height: 6)
                                         .padding(.top, 5)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.title)
-                                            .font(.caption.weight(.semibold))
+                                            .font(.caption.weight(isItemUnread ? .bold : .semibold))
                                             .foregroundStyle(.primary)
                                             .multilineTextAlignment(.leading)
                                         Text(item.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
@@ -233,7 +261,12 @@ private struct NotificationGroupRow: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.top, 4)
                                 }
+                                .padding(.vertical, 4)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

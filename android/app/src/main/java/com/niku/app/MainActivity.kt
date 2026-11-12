@@ -1,15 +1,21 @@
 package com.niku.app
 
 import android.app.Application
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.SharedPreferencesPersistenceStore
+import com.niku.app.model.AppearanceMode
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.NikuApp
 import com.niku.app.ui.theme.isReducedMotionEnabled
@@ -35,6 +41,34 @@ class MainActivity : ComponentActivity() {
         val viewModel = ViewModelProvider(this)[NikuActivityViewModel::class.java]
         setContent {
             val reducedMotion = remember { isReducedMotionEnabled(applicationContext) }
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (viewModel.state.persisted.appearanceMode) {
+                AppearanceMode.SYSTEM -> systemDark
+                AppearanceMode.LIGHT -> false
+                AppearanceMode.DARK -> true
+            }
+            DisposableEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            Color.argb(0xE6, 0xFF, 0xFF, 0xFF),
+                            Color.argb(0x80, 0x1B, 0x1B, 0x1B)
+                        )
+                    }
+                )
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !isDark
+                    isAppearanceLightNavigationBars = !isDark
+                }
+                onDispose {}
+            }
             NikuApp(
                 state = viewModel.state,
                 reducedMotion = reducedMotion

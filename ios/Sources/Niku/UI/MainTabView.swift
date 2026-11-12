@@ -127,12 +127,13 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 CourseDetailView(store: store, courseId: courseId, initialCategory: initialCategory)
             case .courseInfo(let courseId):
                 CourseInfoView(store: store, courseId: courseId)
-            case .courseModule(let courseId, let moduleId):
+            case .courseModule(let courseId, let moduleId, let highlightedContentId):
                 #if os(iOS)
                 CourseModuleDetailView(
                     store: store,
                     courseId: courseId,
                     moduleId: moduleId,
+                    highlightedContentId: highlightedContentId,
                     onOpenContentItem: viewerManager.map { manager in
                         { item in
                             manager.openContentItem(
@@ -144,7 +145,12 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                     }
                 )
                 #else
-                CourseModuleDetailView(store: store, courseId: courseId, moduleId: moduleId)
+                CourseModuleDetailView(
+                    store: store,
+                    courseId: courseId,
+                    moduleId: moduleId,
+                    highlightedContentId: highlightedContentId
+                )
                 #endif
             case .courseMoreTool(let courseId, let tool):
                 CourseMoreToolDetailView(store: store, courseId: courseId, tool: tool)

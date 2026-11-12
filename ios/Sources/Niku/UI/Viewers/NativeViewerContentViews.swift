@@ -467,51 +467,80 @@ struct NativeWebViewer: View {
                 }
 
                 Divider()
-                HStack(spacing: 20) {
-                    Button {
-                        viewerManager.webView(for: session.id)?.goBack()
-                    } label: {
-                        Image(systemName: "chevron.backward")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        webNavButtons
+                        Spacer(minLength: 8)
+                        webStatusAndExternalActions
                     }
-                    .disabled(!webSnapshotState.canGoBack)
-                    .accessibilityLabel("Back")
-
-                    Button {
-                        viewerManager.webView(for: session.id)?.goForward()
-                    } label: {
-                        Image(systemName: "chevron.forward")
-                    }
-                    .disabled(!webSnapshotState.canGoForward)
-                    .accessibilityLabel("Forward")
-
-                    Button {
-                        viewerManager.reloadWebView(for: session)
-                        webSnapshotState.offlineErrorMessage = nil
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .accessibilityLabel("Reload")
-
-                    Spacer()
-
-                    if session.state.hasActiveQuizOrForm {
-                        Label("Form Active", systemImage: "exclamationmark.circle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(CourseColorToken.amber.color)
-                    }
-
-                    if let externalURL = systemBrowserURL(for: session) {
-                        Button {
-                            UIApplication.shared.open(externalURL)
-                        } label: {
-                            Label("System Browser", systemImage: "safari")
-                                .font(.subheadline.weight(.medium))
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 12) {
+                            webNavButtons
+                            Spacer()
                         }
+                        webStatusAndExternalActions
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
                 .background(.bar)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var webNavButtons: some View {
+        HStack(spacing: 4) {
+            Button {
+                viewerManager.webView(for: session.id)?.goBack()
+            } label: {
+                Image(systemName: "chevron.backward")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!webSnapshotState.canGoBack)
+            .accessibilityLabel("Back")
+
+            Button {
+                viewerManager.webView(for: session.id)?.goForward()
+            } label: {
+                Image(systemName: "chevron.forward")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!webSnapshotState.canGoForward)
+            .accessibilityLabel("Forward")
+
+            Button {
+                viewerManager.reloadWebView(for: session)
+                webSnapshotState.offlineErrorMessage = nil
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Reload")
+        }
+    }
+
+    @ViewBuilder
+    private var webStatusAndExternalActions: some View {
+        HStack(spacing: 12) {
+            if session.state.hasActiveQuizOrForm {
+                Label("Form Active", systemImage: "exclamationmark.circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(CourseColorToken.amber.textColor)
+            }
+
+            if let externalURL = systemBrowserURL(for: session) {
+                Button {
+                    UIApplication.shared.open(externalURL)
+                } label: {
+                    Label("System Browser", systemImage: "safari")
+                        .font(.subheadline.weight(.medium))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
             }
         }
     }

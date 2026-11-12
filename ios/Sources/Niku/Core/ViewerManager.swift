@@ -290,10 +290,14 @@ public struct ViewerStackState: Equatable, Sendable {
 
         var evicted: [String] = []
         while sessions.count > Self.maxSessions {
-            // Evict least-recently-accessed session that is not the newly opened active session
-            if let victimIndex = sessions
+            let nonActive = sessions
                 .enumerated()
-                .filter({ $0.element.id != activeSessionId })
+                .filter { $0.element.id != activeSessionId }
+            let nonQuizCandidates = nonActive.filter { !$0.element.state.hasActiveQuizOrForm }
+            let candidatePool = nonQuizCandidates.isEmpty ? nonActive : nonQuizCandidates
+            // Evict least-recently-accessed session that is not the newly opened active session,
+            // preserving minimized active quiz/form sessions ahead of regular viewers.
+            if let victimIndex = candidatePool
                 .min(by: { lhs, rhs in
                     if lhs.element.lastAccessedAt != rhs.element.lastAccessedAt {
                         return lhs.element.lastAccessedAt < rhs.element.lastAccessedAt
@@ -315,6 +319,9 @@ public struct ViewerStackState: Equatable, Sendable {
         guard let activeSessionId,
               let index = sessions.firstIndex(where: { $0.id == activeSessionId }) else {
             self.activeSessionId = nil
+            return
+        }
+        guard !sessions[index].resource.requiresLockDownBrowser else {
             return
         }
         sessions[index].lastAccessedAt = now

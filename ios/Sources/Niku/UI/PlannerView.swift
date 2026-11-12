@@ -6,7 +6,7 @@ public struct PlannerView: View {
     @Binding public var path: NavigationPath
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var weeklyStripHeight: CGFloat = 86
+    @ScaledMetric(relativeTo: .body) private var weeklyStripHeight: CGFloat = 92
     @State private var showingNewPersonalTaskSheet = false
     @State private var selectedClassItem: CalendarClassAgendaItem?
     @State private var selectedEventItem: CalendarEventAgendaItem?
@@ -95,31 +95,23 @@ public struct PlannerView: View {
         let sections = store.toDoSections
 
         return VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Menu {
-                    Picker("Group By", selection: groupingBinding) {
-                        ForEach(ToDoGrouping.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    groupByMenu(groupingBinding: groupingBinding)
+                    Spacer(minLength: 8)
+                    Toggle(isOn: showCompletedBinding) {
+                        Text("Show Completed")
+                            .font(.caption.weight(.medium))
                     }
-                } label: {
-                    Label("Group: \(store.persistedState.toDoGrouping.displayName)", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(NikuTheme.subtleFill)
-                        .clipShape(Capsule())
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
                 }
 
-                Spacer()
-
-                Toggle(isOn: showCompletedBinding) {
-                    Text("Show Completed")
-                        .font(.caption.weight(.medium))
+                VStack(alignment: .leading, spacing: 8) {
+                    groupByMenu(groupingBinding: groupingBinding)
+                    Toggle("Show Completed", isOn: showCompletedBinding)
+                        .font(.subheadline)
                 }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .fixedSize()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -192,41 +184,23 @@ public struct PlannerView: View {
 
         return VStack(spacing: 0) {
             // Selected Month Header + Quick Today + Auto-hide Finished Today Toggle
-            HStack(spacing: 10) {
-                Text(store.calendarSelectedDate.formatted(.dateTime.month(.wide).year()))
-                    .font(.headline)
-
-                if !isViewingToday {
-                    Button("Today") {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            store.jumpCalendarToToday()
-                        }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    calendarMonthAndTodayControls(isViewingToday: isViewingToday)
+                    Spacer(minLength: 8)
+                    if isViewingToday {
+                        autoHideFinishedButton
                     }
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(NikuTheme.accentBlue.opacity(0.14))
-                    .foregroundStyle(NikuTheme.accentBlue)
-                    .clipShape(Capsule())
                 }
 
-                Spacer()
-
-                if isViewingToday {
-                    Button {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            store.setAutoHideFinishedClassesToday(!store.persistedState.autoHideFinishedClassesToday)
-                        }
-                    } label: {
-                        Label(
-                            store.persistedState.autoHideFinishedClassesToday ? "Finished Hidden" : "Showing All",
-                            systemImage: store.persistedState.autoHideFinishedClassesToday ? "eye.slash" : "eye"
-                        )
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        calendarMonthAndTodayControls(isViewingToday: isViewingToday)
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Toggle auto-hide finished classes today")
+                    if isViewingToday {
+                        autoHideFinishedButton
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -457,7 +431,9 @@ private struct ToDoTaskRow: View {
     let onOpenDetail: () -> Void
 
     var body: some View {
-        let accent = item.courseColor?.color ?? CourseColorToken.amber.color
+        let token = item.courseColor ?? .amber
+        let accent = token.color
+        let accentText = token.textColor
         let overdue = item.isOverdue(relativeTo: referenceDate)
         let isSubmitted = item.brightspaceStatus.isSubmitted
         let isDone = item.isCompletedForPlanner
@@ -466,13 +442,13 @@ private struct ToDoTaskRow: View {
             if isSubmitted {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.title3)
-                    .foregroundStyle(CourseColorToken.emerald.color)
+                    .foregroundStyle(CourseColorToken.emerald.textColor)
                     .accessibilityLabel(item.brightspaceStatus.statusLabel)
             } else {
                 Button(action: onToggleManualCompletion) {
                     Image(systemName: item.isManuallyCompleted ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
-                        .foregroundStyle(item.isManuallyCompleted ? CourseColorToken.emerald.color : Color.secondary)
+                        .foregroundStyle(item.isManuallyCompleted ? CourseColorToken.emerald.textColor : Color.secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.isManuallyCompleted ? "Unmark \(item.title) done" : "Mark \(item.title) done in Planner")
@@ -491,13 +467,15 @@ private struct ToDoTaskRow: View {
                     }
 
                     HStack(spacing: 6) {
-                        CourseColorDot(color: accent, size: 8)
-                        Text(item.courseCode)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(isDone ? .secondary : accent)
-                        Text("•")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if !item.isPersonal {
+                            CourseColorDot(color: accent, size: 8)
+                            Text(item.courseCode)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(isDone ? .secondary : accentText)
+                            Text("•")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Text(NikuDateFormatter.deadlineLabel(
                             for: item.dueDate,
                             relativeTo: referenceDate,
@@ -515,7 +493,7 @@ private struct ToDoTaskRow: View {
                     } else if isSubmitted {
                         Text(item.brightspaceStatus.statusLabel)
                             .font(.caption2)
-                            .foregroundStyle(CourseColorToken.emerald.color)
+                            .foregroundStyle(CourseColorToken.emerald.textColor)
                     }
                 }
                 .contentShape(Rectangle())
@@ -530,22 +508,24 @@ private struct WeeklyStripDayCell: View {
     let day: CalendarDayInfo
     let onSelect: () -> Void
 
+    @ScaledMetric(relativeTo: .subheadline) private var dayCircleSize: CGFloat = 32
+
     var body: some View {
         Button(action: onSelect) {
             VStack(spacing: 4) {
                 Text(day.date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(day.isSelected ? NikuTheme.accentBlue : .secondary)
+                    .foregroundStyle(day.isSelected ? CourseColorToken.cobalt.textColor : .secondary)
 
                 ZStack {
                     if day.isSelected {
                         Circle()
                             .fill(NikuTheme.accentBlue)
-                            .frame(width: 32, height: 32)
+                            .frame(width: dayCircleSize, height: dayCircleSize)
                     } else if day.isToday {
                         Circle()
                             .strokeBorder(NikuTheme.accentBlue, lineWidth: 1.5)
-                            .frame(width: 32, height: 32)
+                            .frame(width: dayCircleSize, height: dayCircleSize)
                     }
 
                     Text(day.date.formatted(.dateTime.day()))
@@ -562,7 +542,7 @@ private struct WeeklyStripDayCell: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(day.isSelected ? NikuTheme.accentBlue.opacity(0.18) : CourseColorToken.amber.color.opacity(0.18))
-                        .foregroundStyle(day.isSelected ? NikuTheme.accentBlue : CourseColorToken.amber.color)
+                        .foregroundStyle(day.isSelected ? CourseColorToken.cobalt.textColor : CourseColorToken.amber.textColor)
                         .clipShape(Capsule())
                 } else {
                     Text("0")
@@ -572,10 +552,67 @@ private struct WeeklyStripDayCell: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(day.date.formatted(.dateTime.weekday(.wide).month().day())), \(day.unfinishedDeadlineCount) deadlines")
         .accessibilityAddTraits(day.isSelected ? [.isSelected] : [])
+    }
+}
+
+private extension PlannerView {
+    func groupByMenu(groupingBinding: Binding<ToDoGrouping>) -> some View {
+        Menu {
+            Picker("Group By", selection: groupingBinding) {
+                ForEach(ToDoGrouping.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+        } label: {
+            Label("Group: \(store.persistedState.toDoGrouping.displayName)", systemImage: "line.3.horizontal.decrease.circle")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(NikuTheme.subtleFill)
+                .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    func calendarMonthAndTodayControls(isViewingToday: Bool) -> some View {
+        Text(store.calendarSelectedDate.formatted(.dateTime.month(.wide).year()))
+            .font(.headline)
+
+        if !isViewingToday {
+            Button("Today") {
+                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                    store.jumpCalendarToToday()
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(NikuTheme.accentBlue.opacity(0.14))
+            .foregroundStyle(CourseColorToken.cobalt.textColor)
+            .clipShape(Capsule())
+        }
+    }
+
+    var autoHideFinishedButton: some View {
+        Button {
+            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                store.setAutoHideFinishedClassesToday(!store.persistedState.autoHideFinishedClassesToday)
+            }
+        } label: {
+            Label(
+                store.persistedState.autoHideFinishedClassesToday ? "Finished Hidden" : "Showing All",
+                systemImage: store.persistedState.autoHideFinishedClassesToday ? "eye.slash" : "eye"
+            )
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Toggle auto-hide finished classes today")
     }
 }
 
@@ -632,10 +669,15 @@ public struct NewPersonalTaskSheet: View {
     public let store: NikuStore
 
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var titleFocused: Bool
+    @FocusState private var activeField: SheetField?
     @State private var title: String = ""
     @State private var descriptionText: String = ""
     @State private var dueDate: Date
+
+    private enum SheetField: Hashable {
+        case title
+        case description
+    }
 
     public init(store: NikuStore) {
         self.store = store
@@ -646,29 +688,41 @@ public struct NewPersonalTaskSheet: View {
         NavigationStack {
             Form {
                 TextField("Title", text: $title)
-                    .focused($titleFocused)
+                    .focused($activeField, equals: .title)
                 TextField("Description (Optional)", text: $descriptionText, axis: .vertical)
+                    .focused($activeField, equals: .description)
                     .lineLimit(2...4)
                 DatePicker("Due Date", selection: $dueDate)
             }
             .navigationTitle("New Personal Task")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             #endif
             .onAppear {
-                titleFocused = true
+                activeField = .title
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        activeField = nil
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
+                        activeField = nil
                         store.addPersonalTask(title: title, description: descriptionText, dueDate: dueDate)
                         dismiss()
                     }
                     .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                #if os(iOS)
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { activeField = nil }
+                }
+                #endif
             }
         }
     }

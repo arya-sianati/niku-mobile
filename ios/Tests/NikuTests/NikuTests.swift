@@ -23,6 +23,7 @@ struct RepositoryConfigTests {
         #expect(config.isDemoMode == true)
         #expect(config.connectionStatusText.contains("Demo Mode"))
         #expect(config.studentProfile.fullName == "Jordan Patel")
+        #expect(config.studentProfile.email == "jordan.patel@ucmo.edu")
         #expect(config.studentProfile.degreeProgram == "B.S. Computer Science & Mathematics")
         #expect(config.studentProfile.isSampleProfile == true)
     }
@@ -58,15 +59,38 @@ struct RepositoryConfigTests {
         let math3010 = fallCourses.first { $0.code == "MATH 3010" }
         #expect(math3010?.defaultColor == .violet)
         #expect(math3010?.defaultFavorite == false)
+        #expect(math3010?.classStatsPermitted == false)
+        #expect(math3010?.instructorEmail.hasSuffix("@ucmo.edu") == true)
 
         let engl2100 = fallCourses.first { $0.code == "ENGL 2100" }
         #expect(engl2100?.defaultColor == .amber)
         #expect(engl2100?.defaultFavorite == false)
+        #expect(engl2100?.classStatsPermitted == true)
+        #expect(engl2100?.instructorEmail.hasSuffix("@ucmo.edu") == true)
 
-        // Restricted/omitted class stats remain nil (never fabricated)
+        let cs3500 = springCourses.first { $0.code == "CS 3500" }
+        #expect(cs3500?.title == "Software Engineering")
+        #expect(cs3500?.instructorName == "Dr. Priya Nair")
+        #expect(cs3500?.currentPercentage == 93.5)
+        #expect(cs3500?.letterGrade == "A")
+        #expect(cs3500?.classStatsPermitted == true)
+
+        let math2410 = springCourses.first { $0.code == "MATH 2410" }
+        #expect(math2410?.title == "Discrete Structures")
+        #expect(math2410?.instructorName == "Dr. Robert Hayes")
+        #expect(math2410?.currentPercentage == 90.0)
+        #expect(math2410?.letterGrade == "A-")
+        #expect(math2410?.classStatsPermitted == false)
+
+        // Restricted/omitted class stats remain nil (never fabricated) for MATH 3010,
+        // while ENGL 2100 graded items permit class statistics.
+        let mathGrades = snapshot.gradeItems.filter { $0.courseId == "math3010" }
+        #expect(!mathGrades.isEmpty)
+        #expect(mathGrades.allSatisfy { $0.classStatsPermitted == false && $0.classStatistics == nil })
+
         let englGrades = snapshot.gradeItems.filter { $0.courseId == "engl2100" }
         #expect(!englGrades.isEmpty)
-        #expect(englGrades.allSatisfy { $0.classStatistics == nil })
+        #expect(englGrades.allSatisfy { $0.classStatsPermitted == true && $0.classStatistics != nil })
     }
 
     @Test("Sample dataset anchors overdue, today, and upcoming dates relative to referenceDate")
@@ -530,8 +554,13 @@ struct PhaseCTests {
         #expect(incomplete.count == 2)
         #expect(incomplete.allSatisfy { !$0.isCompletedForPlanner })
 
-        let quizzesAndExams = store.courseActivities(forCourseId: "math3010", filter: .quizzesAndExams)
-        #expect(quizzesAndExams.contains { $0.id == "act-math3010-exam2" })
+        let quizzes = store.courseActivities(forCourseId: "cs4300", filter: .quizzes)
+        #expect(quizzes.contains { $0.id == "act-cs4300-quiz3" })
+        #expect(quizzes.allSatisfy { $0.type == .quiz })
+
+        let exams = store.courseActivities(forCourseId: "math3010", filter: .exams)
+        #expect(exams.contains { $0.id == "act-math3010-exam2" })
+        #expect(exams.allSatisfy { $0.type == .exam })
     }
 
     @Test("Grades statuses, Analyze trend points, and permitted vs restricted class stats")
@@ -560,16 +589,21 @@ struct PhaseCTests {
         #expect(updatedRows.first { $0.id == "grd-cs4120-3" }?.status == .submittedAwaitingGrade)
 
         // Overdue status reflected on unsubmitted past-due activity (act-math3010-hw6 -> grd-math3010-2)
+        // MATH 3010 has classStatsPermitted == false -> MUST NEVER expose or fabricate class stats
         let mathRows = store.gradableRows(forCourseId: "math3010")
         #expect(mathRows.first { $0.id == "grd-math3010-2" }?.status == .overdue)
+        #expect(mathRows.allSatisfy { $0.classStatsPermitted == false && $0.classStatistics == nil })
+        #expect(store.courseClassComparison(forCourseId: "math3010") == nil)
+        let mathTrend = store.gradeTrendPoints(forCourseId: "math3010")
+        #expect(mathTrend.allSatisfy { $0.classAveragePercent == nil })
 
-        // ENGL 2100 has classStatsPermitted == false -> MUST NEVER expose or fabricate class stats
+        // ENGL 2100 permits class stats across course and graded items
         let englRows = store.gradableRows(forCourseId: "engl2100")
         #expect(!englRows.isEmpty)
-        #expect(englRows.allSatisfy { $0.classStatsPermitted == false && $0.classStatistics == nil })
-        #expect(store.courseClassComparison(forCourseId: "engl2100") == nil)
+        #expect(englRows.allSatisfy { $0.classStatsPermitted == true && $0.classStatistics != nil })
+        #expect(store.courseClassComparison(forCourseId: "engl2100") != nil)
         let englTrend = store.gradeTrendPoints(forCourseId: "engl2100")
-        #expect(englTrend.allSatisfy { $0.classAveragePercent == nil })
+        #expect(englTrend.contains { $0.classAveragePercent != nil })
     }
 
     @Test("Adaptive More tools vary per course and checklists/surveys persist across reloads")
@@ -629,7 +663,12 @@ struct PhaseCTests {
 @Suite("Phase D: Viewer Stack State, Pool Eviction, Quiz Guard & Disk Cache")
 @MainActor
 struct PhaseDTests {
-    private func sampleResource(id: String, kind: ViewerKind = .pdf, isQuiz: Bool = false) -> ViewerResource {
+    private func sampleResource(
+        id: String,
+        kind: ViewerKind = .pdf,
+        isQuiz: Bool = false,
+        requiresLockDown: Bool = false
+    ) -> ViewerResource {
         ViewerResource(
             id: id,
             title: "Resource \(id)",
@@ -640,6 +679,7 @@ struct PhaseDTests {
             urlString: "https://brightspace.ucm.demo/\(id)",
             summary: "Summary \(id)",
             bodyNotes: "Notes \(id)",
+            requiresLockDownBrowser: requiresLockDown,
             isQuizOrFormCandidate: isQuiz
         )
     }
@@ -773,5 +813,80 @@ struct PhaseDTests {
         #expect(DiskCacheManager.directorySizeBytes(at: tempCacheDir) == 0)
         #expect(FileManager.default.fileExists(atPath: pdfFile.path) == false)
         #expect(FileManager.default.fileExists(atPath: mp4File.path) == false)
+    }
+
+    @Test("Class sessions span full -84...84 day range matching weekly calendar pager")
+    func testExpandedClassSessionsAcrossWeeks() {
+        let ref = makeReferenceDate(year: 2026, month: 11, day: 11, hour: 10, minute: 0) // Wednesday
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        store.setCalendarWeekOffset(-12)
+        #expect(!store.calendarClassesForSelectedDay.isEmpty)
+
+        store.setCalendarWeekOffset(12)
+        #expect(!store.calendarClassesForSelectedDay.isEmpty)
+    }
+
+    @Test("Calendar clamps weekend dates when calendarShowWeekends is false")
+    func testCalendarWeekendClampingWhenWeekendsHidden() {
+        let saturdayRef = makeReferenceDate(year: 2026, month: 11, day: 14, hour: 12, minute: 0) // Saturday
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: saturdayRef)
+        #expect(store.calendar.isDateInWeekend(store.calendarSelectedDate) == true)
+
+        store.setCalendarShowWeekends(false)
+        #expect(store.calendar.isDateInWeekend(store.calendarSelectedDate) == false)
+
+        store.jumpCalendarToToday()
+        #expect(store.calendarWeekOffset == 0)
+        #expect(store.calendar.isDateInWeekend(store.calendarSelectedDate) == false)
+
+        store.setCalendarWeekOffset(1)
+        #expect(store.calendar.isDateInWeekend(store.calendarSelectedDate) == false)
+
+        let sundayRef = makeReferenceDate(year: 2026, month: 11, day: 15, hour: 12, minute: 0) // Sunday
+        let sundayStore = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: sundayRef)
+        sundayStore.setCalendarShowWeekends(false)
+        sundayStore.jumpCalendarToToday()
+        #expect(sundayStore.calendarWeekOffset == 0)
+        #expect(sundayStore.calendar.isDateInWeekend(sundayStore.calendarSelectedDate) == false)
+    }
+
+    @Test("LockDown Browser guard prevents minimizing and LRU eviction protects active quiz/form sessions")
+    func testMinimizeLockDownGuardAndQuizLRUProtection() {
+        let t0 = makeReferenceDate(hour: 10, minute: 0)
+        var stack = ViewerStackState()
+
+        let lockdown = sampleResource(id: "exam-lockdown", kind: .web, isQuiz: true, requiresLockDown: true)
+        _ = stack.open(lockdown, at: t0)
+        stack.minimizeActive(at: t0.addingTimeInterval(5))
+        #expect(stack.activeSession?.id == "exam-lockdown")
+        stack.confirmForceClose(sessionId: "exam-lockdown")
+
+        // Open and activate quiz-1 first (oldest timestamp), then 4 regular viewers
+        let quiz = sampleResource(id: "quiz-1", kind: .web, isQuiz: true)
+        _ = stack.open(quiz, at: t0.addingTimeInterval(10))
+        stack.updateState(for: "quiz-1") { $0.hasActiveQuizOrForm = true }
+        stack.minimizeActive(at: t0.addingTimeInterval(15))
+
+        for i in 2...5 {
+            let doc = sampleResource(id: "doc-\(i)", kind: .document)
+            _ = stack.open(doc, at: t0.addingTimeInterval(Double(i * 10)))
+            stack.minimizeActive(at: t0.addingTimeInterval(Double(i * 10 + 5)))
+        }
+
+        // Opening a 6th viewer must evict doc-2 (oldest non-quiz session), NOT quiz-1
+        let openSixth = stack.open(sampleResource(id: "web-6", kind: .web), at: t0.addingTimeInterval(100))
+        #expect(openSixth.evictedSessionIds == ["doc-2"])
+        #expect(stack.sessions.contains { $0.id == "quiz-1" } == true)
+        #expect(stack.sessions.contains { $0.id == "doc-2" } == false)
+    }
+
+    @Test("Module chain resolves ancestor-to-submodule hierarchy for content item deep-links")
+    func testModuleChainLookupForContentDeepLink() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let chain = store.moduleChain(forContentItemId: "cnt-cs4120-video")
+        #expect(chain.map(\.id) == ["mod-cs4120-w8", "mod-cs4120-w8-sub"])
     }
 }

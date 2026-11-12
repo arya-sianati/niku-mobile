@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -163,3 +164,35 @@ fun CourseColorToken.toColor(): Color = Color(argb)
 fun CourseColorToken.softTint(isDark: Boolean): Color {
     return toColor().copy(alpha = if (isDark) 0.22f else 0.12f)
 }
+
+fun CourseColorToken.accessibleInk(isDark: Boolean): Color {
+    return if (isDark) {
+        when (this) {
+            CourseColorToken.COBALT -> Color(0xFF93C5FD)
+            CourseColorToken.EMERALD -> Color(0xFF34D399)
+            CourseColorToken.VIOLET -> Color(0xFFC4B5FD)
+            CourseColorToken.AMBER -> Color(0xFFFBBF24)
+            CourseColorToken.ROSE -> Color(0xFFFDA4AF)
+            CourseColorToken.TEAL -> Color(0xFF2DD4BF)
+            CourseColorToken.INDIGO -> Color(0xFFA5B4FC)
+            CourseColorToken.CYAN -> Color(0xFF67E8F9)
+        }
+    } else {
+        when (this) {
+            CourseColorToken.COBALT -> Color(0xFF1D4ED8)
+            CourseColorToken.EMERALD -> Color(0xFF047857)
+            CourseColorToken.VIOLET -> Color(0xFF6D28D9)
+            CourseColorToken.AMBER -> Color(0xFF92400E)
+            CourseColorToken.ROSE -> Color(0xFFBE123C)
+            CourseColorToken.TEAL -> Color(0xFF0F766E)
+            CourseColorToken.INDIGO -> Color(0xFF4338CA)
+            CourseColorToken.CYAN -> Color(0xFF0E7490)
+        }
+    }
+}
+
+fun Color.accessibleOnSolidColor(): Color {
+    return if (luminance() > 0.20f) Color(0xFF111827) else Color.White
+}
+
+fun CourseColorToken.onSolidColor(): Color = toColor().accessibleOnSolidColor()

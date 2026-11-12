@@ -1,12 +1,15 @@
 package com.niku.app
 
+import com.niku.app.data.AcademicDataProvider
 import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.InMemoryPersistenceStore
 import com.niku.app.model.BrightspaceSubmissionStatus
 import com.niku.app.model.CourseMoreToolKind
 import com.niku.app.model.GradableActivityStatus
+import com.niku.app.model.GradeClassStats
 import com.niku.app.model.TaskKind
 import com.niku.app.state.ActivityFilter
+import com.niku.app.state.CourseSection
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
@@ -139,5 +142,84 @@ class CourseDetailsAndMoreTest {
         // MATH 3010 Exam 2 enforces LockDown Browser notice; CS 4300 Quiz 3 opens cleanly in Web Viewer
         assertTrue(state.taskById("task-math3010-exam2")!!.requiresLockDownBrowser)
         assertFalse(state.taskById("task-cs4300-today")!!.requiresLockDownBrowser)
+    }
+
+    @Test
+    fun engl2100PermitsClassStatsAndCourseRestrictionOverridesItemStats() {
+        val repo = DemoAcademicRepository(timeZone = tz)
+        val state = NikuStateHolder(repo, InMemoryPersistenceStore(), FixedClock(wednesday1300), tz)
+
+        val engl2100 = state.courseById("engl-2100")!!
+        assertTrue(engl2100.classStatsPermitted)
+        assertNotNull(engl2100.classStats)
+
+        val englRows = state.gradableActivitiesForCourse("engl-2100")
+        val rhetoricRow = englRows.first { it.id == "gi-2100-1" }
+        assertTrue(rhetoricRow.classStatsPermitted)
+        assertNotNull(rhetoricRow.classStats)
+
+        // Course-level classStatsPermitted == false must suppress graded item classStats even if item itself had stats
+        val restrictedProvider = object : AcademicDataProvider {
+            override fun loadSnapshot(referenceNowMillis: Long) = repo.loadSnapshot(referenceNowMillis).let { base ->
+                val restrictedCourses = base.courses.map { c ->
+                    if (c.id == "cs-4120") c.copy(classStatsPermitted = false, classStats = null) else c
+                }
+                val boostedItems = base.gradeItems.map { item ->
+                    if (item.courseId == "cs-4120") {
+                        item.copy(
+                            classStatsPermitted = true,
+                            classStats = GradeClassStats(
+                                classAveragePercent = 82.0,
+                                classMedianPercent = 84.0,
+                                highPercent = 98.0,
+                                lowPercent = 65.0
+                            )
+                        )
+                    } else {
+                        item
+                    }
+                }
+                base.copy(courses = restrictedCourses, gradeItems = boostedItems)
+            }
+        }
+        val restrictedState = NikuStateHolder(restrictedProvider, InMemoryPersistenceStore(), FixedClock(wednesday1300), tz)
+        val csRows = restrictedState.gradableActivitiesForCourse("cs-4120")
+        assertTrue(csRows.isNotEmpty())
+        assertTrue(csRows.all { !it.classStatsPermitted && it.classStats == null })
+    }
+
+    @Test
+    fun courseContentMultiLevelBackStackUnwindsCleanly() {
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), InMemoryPersistenceStore(), FixedClock(wednesday1300), tz)
+        assertFalse(state.navigateCourseBack())
+
+        val mod = state.modulesForCourse("cs-4120").first()
+        val sub = mod.submodules.first()
+
+        state.openCourse("cs-4120", CourseSection.CONTENT)
+        state.openContentModule(mod.id)
+        state.openContentSubmodule(mod.id, sub.id)
+        state.openCourseInfo()
+        assertTrue(state.showingCourseInfo)
+
+        // Step 1: Course info closes first
+        assertTrue(state.navigateCourseBack())
+        assertFalse(state.showingCourseInfo)
+        assertEquals(sub.id, state.activeContentSubmoduleId)
+
+        // Step 2: Submodule -> Module
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.activeContentSubmoduleId)
+        assertEquals(mod.id, state.activeContentModuleId)
+
+        // Step 3: Module -> Module root list
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.activeContentModuleId)
+        assertEquals("cs-4120", state.selectedCourseId)
+
+        // Step 4: Course root -> Courses list
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.selectedCourseId)
+        assertFalse(state.navigateCourseBack())
     }
 }

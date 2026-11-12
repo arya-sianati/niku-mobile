@@ -44,6 +44,7 @@ data class PersistedAppState(
     val todoGrouping: TodoGrouping = TodoGrouping.DUE_DATE,
     val showCompletedInTodo: Boolean = false,
     val autoHideFinishedClassesToday: Boolean = true,
+    val calendarShowWeekends: Boolean = true,
     val appearanceMode: AppearanceMode = AppearanceMode.SYSTEM,
     val selectedTermId: String? = null,
     val courseColorOverrides: Map<String, String> = emptyMap(),

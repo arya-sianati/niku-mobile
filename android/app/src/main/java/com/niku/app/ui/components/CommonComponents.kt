@@ -10,8 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +54,7 @@ import com.niku.app.model.CourseColorToken
 import com.niku.app.model.TaskKind
 import com.niku.app.ui.theme.LocalReducedMotion
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
@@ -163,7 +169,7 @@ fun CourseBadgePill(
     val fg = if (greyed) {
         MaterialTheme.colorScheme.onSurfaceVariant
     } else {
-        colorToken.toColor()
+        colorToken.accessibleInk(isDark)
     }
     Surface(
         shape = RoundedCornerShape(6.dp),
@@ -222,10 +228,19 @@ fun BrightspaceStatusPill(status: BrightspaceSubmissionStatus) {
     if (status == BrightspaceSubmissionStatus.NONE || status == BrightspaceSubmissionStatus.NOT_SUBMITTED) {
         return
     }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val (bg, fg) = when (status) {
-        BrightspaceSubmissionStatus.GRADED -> Color(0xFF059669).copy(alpha = 0.14f) to Color(0xFF059669)
+        BrightspaceSubmissionStatus.GRADED -> if (isDark) {
+            Color(0xFF064E3B) to Color(0xFF6EE7B7)
+        } else {
+            Color(0xFFD1FAE5) to Color(0xFF065F46)
+        }
         BrightspaceSubmissionStatus.SUBMITTED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        BrightspaceSubmissionStatus.DRAFT_SAVED -> Color(0xFFD97706).copy(alpha = 0.14f) to Color(0xFFD97706)
+        BrightspaceSubmissionStatus.DRAFT_SAVED -> if (isDark) {
+            Color(0xFF78350F) to Color(0xFFFDE68A)
+        } else {
+            Color(0xFFFEF3C7) to Color(0xFF92400E)
+        }
         else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
@@ -257,7 +272,7 @@ fun ManualCheckButton(
     )
     IconButton(
         onClick = onToggle,
-        modifier = Modifier.size(44.dp)
+        modifier = Modifier.size(48.dp)
     ) {
         Icon(
             imageVector = if (checked) Icons.Filled.CheckCircle else NikuIcons.RadioUnchecked,
@@ -268,6 +283,7 @@ fun ManualCheckButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompactTaskRow(
     task: AcademicTask,
@@ -289,6 +305,7 @@ fun CompactTaskRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .clickable(onClick = onClick)
             .alpha(if (muted) 0.62f else 1f)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -297,14 +314,15 @@ fun CompactTaskRow(
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(40.dp)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(accentColor)
         )
         Spacer(modifier = Modifier.width(6.dp))
         ManualCheckButton(
             checked = isManuallyCompleted,
-            accentColor = courseColorToken.toColor(),
+            accentColor = courseColorToken.accessibleInk(isDark),
             contentDescriptionText = if (isManuallyCompleted) {
                 "Mark ${task.title} incomplete on personal checklist"
             } else {
@@ -323,9 +341,9 @@ fun CompactTaskRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CourseBadgePill(
                     label = courseLabel,
@@ -333,9 +351,11 @@ fun CompactTaskRow(
                     isDark = isDark,
                     greyed = muted
                 )
-                TaskKindBadge(kind = task.kind, greyed = muted)
-                if (!task.isPersonal && brightspaceStatus != BrightspaceSubmissionStatus.NOT_SUBMITTED) {
-                    BrightspaceStatusPill(brightspaceStatus)
+                if (!task.isPersonal) {
+                    TaskKindBadge(kind = task.kind, greyed = muted)
+                    if (brightspaceStatus != BrightspaceSubmissionStatus.NOT_SUBMITTED) {
+                        BrightspaceStatusPill(brightspaceStatus)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))

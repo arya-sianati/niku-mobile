@@ -28,7 +28,7 @@ data class InstitutionConfig(
                 degreeProgram = "B.S. Computer Science & Mathematics",
                 classification = "Senior",
                 studentId = "UCM-DEMO-4092",
-                email = "jpatel.demo@ucmo.edu",
+                email = "jordan.patel@ucmo.edu",
                 currentTermLabel = "Fall 2026"
             )
         )

@@ -33,10 +33,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
+import com.niku.app.model.PlannerSegment
 import com.niku.app.model.ResolvedClassSession
 import com.niku.app.state.AppTab
 import com.niku.app.state.NikuStateHolder
@@ -46,6 +48,7 @@ import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.SectionHeader
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
@@ -115,29 +118,25 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SummaryStatTile(
-                            value = if (summary.overdueCount > 0) {
-                                "${summary.overdueCount}"
-                            } else {
-                                "${summary.dueTodayCount}"
-                            },
-                            label = if (summary.overdueCount > 0) "Overdue" else "Due Today",
+                            value = "${summary.overdueCount}",
+                            label = "Overdue",
                             emphasizeError = summary.overdueCount > 0,
                             modifier = Modifier.weight(1f),
-                            onClick = { state.selectTab(AppTab.PLANNER) }
+                            onClick = { state.openPlanner(PlannerSegment.TODO) }
                         )
                         SummaryStatTile(
                             value = "${summary.dueTodayCount}",
                             label = "Due Today",
                             emphasizeError = false,
                             modifier = Modifier.weight(1f),
-                            onClick = { state.selectTab(AppTab.PLANNER) }
+                            onClick = { state.openPlanner(PlannerSegment.TODO) }
                         )
                         SummaryStatTile(
                             value = "${summary.remainingClassesCount}",
                             label = "Classes Left",
                             emphasizeError = false,
                             modifier = Modifier.weight(1f),
-                            onClick = { state.selectTab(AppTab.PLANNER) }
+                            onClick = { state.openPlanner(PlannerSegment.CALENDAR) }
                         )
                         SummaryStatTile(
                             value = "${summary.unreadUpdatesCount}",
@@ -157,7 +156,7 @@ fun HomeScreen(
                 SectionHeader(
                     title = "Upcoming Deadlines",
                     trailing = {
-                        TextButton(onClick = { state.selectTab(AppTab.PLANNER) }) {
+                        TextButton(onClick = { state.openPlanner(PlannerSegment.TODO) }) {
                             Text("Planner")
                         }
                     }
@@ -306,7 +305,9 @@ private fun SummaryStatTile(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                maxLines = 1
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -343,7 +344,7 @@ private fun RemainingClassRow(
                 Text(
                     text = session.courseCode,
                     style = MaterialTheme.typography.titleSmall,
-                    color = colorToken.toColor()
+                    color = colorToken.accessibleInk(isDark)
                 )
                 if (resolved.isInProgress) {
                     Surface(
@@ -353,7 +354,7 @@ private fun RemainingClassRow(
                         Text(
                             text = "In Progress",
                             style = MaterialTheme.typography.labelSmall,
-                            color = colorToken.toColor(),
+                            color = colorToken.accessibleInk(isDark),
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
@@ -401,6 +402,7 @@ private fun CourseShortcutCard(
     onClick: () -> Unit
 ) {
     val accent = colorToken.toColor()
+    val ink = colorToken.accessibleInk(isDark)
     Surface(
         modifier = modifier
             .clickable(onClick = onClick)
@@ -432,14 +434,14 @@ private fun CourseShortcutCard(
                     Text(
                         text = course.code,
                         style = MaterialTheme.typography.titleSmall,
-                        color = accent,
+                        color = ink,
                         fontWeight = FontWeight.Bold
                     )
                     if (isFavorite) {
                         Icon(
                             imageVector = Icons.Filled.Star,
                             contentDescription = "Favorite course",
-                            tint = accent,
+                            tint = ink,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -449,9 +451,9 @@ private fun CourseShortcutCard(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    minLines = 2,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.heightIn(min = 34.dp)
+                    overflow = TextOverflow.Ellipsis
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -460,7 +462,7 @@ private fun CourseShortcutCard(
                     Text(
                         text = "${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% • ${course.letterGrade}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent,
+                        color = ink,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
