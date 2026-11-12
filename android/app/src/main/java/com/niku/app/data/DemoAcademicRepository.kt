@@ -174,45 +174,45 @@ class DemoAcademicRepository(
                 id = "cs-3500",
                 termId = "term-spring-2026",
                 code = "CS 3500",
-                title = "Operating Systems",
-                instructor = "Dr. Arun Kapoor",
-                instructorEmail = "akapoor.demo@ucmo.edu",
+                title = "Software Engineering",
+                instructor = "Dr. Priya Nair",
+                instructorEmail = "pnair.faculty.demo@ucmo.edu",
                 officeLocation = "W.C. Morris 222",
                 officeHours = "Archived Term",
                 meetingSummary = "Completed Spring 2026",
                 room = "W.C. Morris 210",
                 credits = 3,
-                currentGradePercent = 92.5,
-                letterGrade = "A-",
+                currentGradePercent = 93.5,
+                letterGrade = "A",
                 defaultColorToken = CourseColorToken.TEAL,
                 defaultFavorite = false,
-                syllabusSummary = "Process scheduling, virtual memory, POSIX concurrency, and file system internals.",
-                gradingPolicyNote = "Kernel Labs 45%, Exams 40%, Quizzes 15%.",
+                syllabusSummary = "Agile iteration planning, modular architecture, code review, and automated testing.",
+                gradingPolicyNote = "Sprint Deliverables 50%, Exams 30%, Code Reviews 20%.",
                 classStatsPermitted = true,
                 classStats = GradeClassStats(
-                    classAveragePercent = 81.4,
-                    classMedianPercent = 83.0,
-                    highPercent = 96.8,
-                    lowPercent = 61.5
+                    classAveragePercent = 85.2,
+                    classMedianPercent = 86.5,
+                    highPercent = 97.5,
+                    lowPercent = 68.0
                 )
             ),
             Course(
                 id = "math-2410",
                 termId = "term-spring-2026",
                 code = "MATH 2410",
-                title = "Discrete Mathematics",
-                instructor = "Dr. Mei Chen",
-                instructorEmail = "mchen.demo@ucmo.edu",
+                title = "Discrete Structures",
+                instructor = "Dr. Robert Hayes",
+                instructorEmail = "rhayes.demo@ucmo.edu",
                 officeLocation = "W.C. Morris 116",
                 officeHours = "Archived Term",
                 meetingSummary = "Completed Spring 2026",
                 room = "W.C. Morris 112",
                 credits = 3,
-                currentGradePercent = 95.0,
-                letterGrade = "A",
+                currentGradePercent = 90.0,
+                letterGrade = "A-",
                 defaultColorToken = CourseColorToken.ROSE,
                 defaultFavorite = false,
-                syllabusSummary = "Logic, induction, combinatorics, graph theory, and discrete probability.",
+                syllabusSummary = "Propositional logic, mathematical induction, graph theory, combinatorics, and recurrence relations.",
                 gradingPolicyNote = "Homework 30%, Quizzes 20%, Exams 50%.",
                 classStatsPermitted = false,
                 classStats = null,
@@ -435,7 +435,7 @@ class DemoAcademicRepository(
                 courseId = "cs-3500",
                 title = "Final Course Grades Posted",
                 body = "Thank you for a great Spring 2026 semester! All final grades have been submitted to UCM Records.",
-                author = "Dr. Arun Kapoor",
+                author = "Dr. Priya Nair",
                 postedAtMillis = hoursAgo(24L * 150L)
             )
         )
@@ -854,6 +854,15 @@ class DemoAcademicRepository(
                             "CS 4120 — Compose Navigation Lab Rubric\n\nTotal: 50 Points\n• 20 pts: 5-tab Material 3 NavigationBar with badge support\n• 15 pts: BackHandler restores Course / Task Detail stack\n• 15 pts: TalkBack labels & >= 44 dp tap targets",
                             "Submission Instructions:\nAttach your exported module zip or paste commit summary notes. Official Brightspace upload activates after UCM API authorization."
                         )
+                    ),
+                    TaskAttachment(
+                        id = "att-cs4120-nav-starter-archive",
+                        title = "ComposeNavLab_StarterProject.zip",
+                        type = ContentType.DOCUMENT,
+                        reference = "https://ucmo.brightspace.demo/files/cs4120/ComposeNavLab_StarterProject.zip",
+                        pagesOrDuration = "1.4 MB • ZIP Archive",
+                        summary = "Starter project archive — unsupported in offline preview; open externally if needed.",
+                        simulateUnsupportedFormat = true
                     )
                 ),
                 rubric = listOf(
@@ -1076,9 +1085,9 @@ class DemoAcademicRepository(
                 pointsPossible = 50.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.GRADED,
                 submittedAtMillis = dueAt(-4, 14, 10),
-                classStatsPermitted = false,
-                classStats = null,
-                statsRestrictionNote = "Class statistics omitted for workshop drafts."
+                classStatsPermitted = true,
+                classStats = GradeClassStats(87.8, 89.0, 98.0, 72.0),
+                statsRestrictionNote = null
             )
         )
 
@@ -1208,9 +1217,9 @@ class DemoAcademicRepository(
                 pointsPossible = 50.0,
                 gradedAtMillis = dueAt(-2, 10, 45),
                 feedback = "Concise framing and scannable headings.",
-                classStatsPermitted = false,
-                classStats = null,
-                statsRestrictionNote = "Class statistics omitted for workshop drafts."
+                classStatsPermitted = true,
+                classStats = GradeClassStats(87.8, 89.0, 98.0, 72.0),
+                statsRestrictionNote = null
             )
         )
 
@@ -1381,7 +1390,7 @@ class DemoAcademicRepository(
                     CourseChecklistItem("chk-4120-3", "Export signed demo APK for showcase", "Test offline Demo Mode before studio demo")
                 ),
                 awards = listOf(
-                    CourseAward("aw-4120-1", "Offline-First Architect", "Scored >= 95% on Kotlin Coroutines & State Lab", true, "Earned Nov 8"),
+                    CourseAward("aw-4120-1", "Offline-First Architect", "Scored >= 95% on Kotlin Coroutines & State Lab", true, "Earned ${DateMath.formatShortDate(dueAt(-3, 14, 0), timeZone)}"),
                     CourseAward("aw-4120-2", "Accessibility Champion", "Complete Compose Accessibility Audit with zero warnings", false, "In Progress")
                 ),
                 people = listOf(
@@ -1463,7 +1472,7 @@ class DemoAcademicRepository(
                     )
                 ),
                 awards = listOf(
-                    CourseAward("aw-3010-1", "Eigenvalue Mastery Streak", "Submit 5 consecutive problem sets on time", true, "Earned Oct 29")
+                    CourseAward("aw-3010-1", "Eigenvalue Mastery Streak", "Submit 5 consecutive problem sets on time", true, "Earned ${DateMath.formatShortDate(dueAt(-13, 14, 0), timeZone)}")
                 ),
                 specificTool = CourseSpecificTool(
                     id = "spec-3010",
@@ -1525,17 +1534,17 @@ class DemoAcademicRepository(
                 courseId = "cs-3500",
                 enabledTools = setOf(CourseMoreToolKind.AWARDS, CourseMoreToolKind.PEOPLE),
                 awards = listOf(
-                    CourseAward("aw-3500-1", "Kernel Concurrency Honor", "Completed all POSIX thread labs with >= 90%", true, "Earned May 2026")
+                    CourseAward("aw-3500-1", "Agile Architecture Honor", "Completed all sprint deliverables with >= 90%", true, "Earned Spring 2026")
                 ),
                 people = listOf(
-                    CoursePerson("p-3500-1", "Dr. Arun Kapoor", "Instructor", "akapoor.demo@ucmo.edu")
+                    CoursePerson("p-3500-1", "Dr. Priya Nair", "Instructor", "pnair.faculty.demo@ucmo.edu")
                 )
             ),
             CourseMoreToolsBundle(
                 courseId = "math-2410",
                 enabledTools = setOf(CourseMoreToolKind.AWARDS),
                 awards = listOf(
-                    CourseAward("aw-2410-1", "Discrete Proof Distinction", "Top 10% on Graph Theory & Induction", true, "Earned May 2026")
+                    CourseAward("aw-2410-1", "Discrete Proof Distinction", "Top 10% on Graph Theory & Induction", true, "Earned Spring 2026")
                 )
             )
         )

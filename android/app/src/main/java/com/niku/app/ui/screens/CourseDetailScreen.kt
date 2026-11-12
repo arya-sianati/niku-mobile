@@ -9,15 +9,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -39,6 +43,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +60,8 @@ import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.SectionHeader
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
+import com.niku.app.ui.theme.onSolidColor
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
@@ -77,27 +84,22 @@ fun CourseDetailScreen(
     val colorToken = state.courseColor(course.id)
     val accent = colorToken.toColor()
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
+    val ink = colorToken.accessibleInk(isDark)
     val isFavorite = state.isCourseFavorite(course.id)
     val announcements = state.announcementsForCourse(course.id)
     val term = state.terms().firstOrNull { it.id == course.termId }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (state.activeMoreToolKind != null) {
-                                state.closeMoreTool()
-                            } else {
-                                state.closeCourse()
-                            }
-                        }
-                    ) {
+                    IconButton(onClick = { state.navigateCourseBack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Back",
@@ -111,7 +113,7 @@ fun CourseDetailScreen(
                             text = course.code,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = accent
+                            color = ink
                         )
                         Text(
                             text = course.title,
@@ -127,7 +129,7 @@ fun CourseDetailScreen(
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
                             contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                            tint = if (isFavorite) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = { state.openCourseInfo() }) {
@@ -146,15 +148,23 @@ fun CourseDetailScreen(
                 .padding(padding)
         ) {
             // SINGLE Apple Mail-inspired horizontal category pill bar (NO second bar below!)
+            val pillListState = rememberLazyListState()
+            LaunchedEffect(state.selectedCourseSection) {
+                val idx = CourseSection.entries.indexOf(state.selectedCourseSection)
+                if (idx >= 0) {
+                    pillListState.animateScrollToItem(idx)
+                }
+            }
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 0.dp
             ) {
                 Column {
                     LazyRow(
+                        state = pillListState,
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(CourseSection.entries) { section ->
                             val selected = state.selectedCourseSection == section
@@ -174,11 +184,11 @@ fun CourseDetailScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (selected) {
-                                        androidx.compose.ui.graphics.Color.White
+                                        colorToken.onSolidColor()
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     maxLines = 1
                                 )
                             }
@@ -241,6 +251,7 @@ private fun CourseOverviewBody(
     state: NikuStateHolder
 ) {
     val accent = colorToken.toColor()
+    val ink = colorToken.accessibleInk(isDark)
     val now = state.nowMillis()
     val nextActivities = state.nextUnfinishedActivitiesForCourse(course.id, limit = 3)
 
@@ -282,7 +293,7 @@ private fun CourseOverviewBody(
                                 text = "${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% • ${course.letterGrade}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = accent,
+                                color = ink,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -352,7 +363,7 @@ private fun CourseOverviewBody(
                                 Text(
                                     text = latest.author,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = accent,
+                                    color = ink,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
@@ -442,8 +453,9 @@ private fun AnnouncementsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -453,7 +465,8 @@ private fun AnnouncementsBottomSheet(
             ) {
                 Text(
                     text = "$courseCode Announcements",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close announcements")
@@ -462,7 +475,8 @@ private fun AnnouncementsBottomSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(380.dp),
+                    .weight(1f, fill = false)
+                    .heightIn(max = 440.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(announcements, key = { it.id }) { ann ->
@@ -520,13 +534,17 @@ fun CourseInfoScreen(
     state: NikuStateHolder,
     onBack: () -> Unit
 ) {
-    val accent = state.courseColor(course.id).toColor()
+    val colorToken = state.courseColor(course.id)
+    val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
+    val accent = colorToken.accessibleInk(isDark)
     val term = state.terms().firstOrNull { it.id == course.termId }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),

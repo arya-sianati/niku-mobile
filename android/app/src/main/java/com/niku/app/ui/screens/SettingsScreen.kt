@@ -7,19 +7,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -50,13 +56,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niku.app.data.NikuCacheManager
 import com.niku.app.model.AppearanceMode
@@ -68,7 +76,10 @@ import com.niku.app.ui.components.DemoBadgeChip
 import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.ReminderScheduleSheet
 import com.niku.app.ui.components.SettingsDivider
+import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
+import com.niku.app.ui.theme.onSolidColor
 import com.niku.app.ui.theme.toColor
 import com.niku.app.ui.viewers.WebViewPool
 import com.niku.app.util.DateMath
@@ -79,7 +90,7 @@ private enum class ActiveTimePickerTarget {
     QUIET_END
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: NikuStateHolder,
@@ -142,9 +153,9 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = profile.name,
@@ -234,7 +245,12 @@ fun SettingsScreen(
                                     count = AppearanceMode.entries.size
                                 )
                             ) {
-                                Text(mode.label)
+                                Text(
+                                    text = mode.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -265,7 +281,12 @@ fun SettingsScreen(
                                     count = TodoGrouping.entries.size
                                 )
                             ) {
-                                Text(grouping.label)
+                                Text(
+                                    text = grouping.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -295,6 +316,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .alpha(if (notifSettings.enabled) 1f else 0.45f)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -306,6 +328,7 @@ fun SettingsScreen(
                         NotificationFilterMode.entries.forEachIndexed { index, mode ->
                             SegmentedButton(
                                 selected = notifSettings.filterMode == mode,
+                                enabled = notifSettings.enabled,
                                 onClick = {
                                     state.updateNotificationSettings { it.copy(filterMode = mode) }
                                 },
@@ -314,7 +337,12 @@ fun SettingsScreen(
                                     count = NotificationFilterMode.entries.size
                                 )
                             ) {
-                                Text(mode.label, maxLines = 1)
+                                Text(
+                                    text = mode.label,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -324,6 +352,7 @@ fun SettingsScreen(
                     title = "Deadline Reminders",
                     subtitle = "Never scheduled after a task's deadline",
                     checked = notifSettings.deadlineRemindersEnabled,
+                    enabled = notifSettings.enabled,
                     onCheckedChange = { enabled ->
                         state.updateNotificationSettings { it.copy(deadlineRemindersEnabled = enabled) }
                     }
@@ -335,6 +364,7 @@ fun SettingsScreen(
                         notifSettings.preferredReminderHour,
                         notifSettings.preferredReminderMinute
                     ),
+                    enabled = notifSettings.enabled,
                     onClick = { activeTimePicker = ActiveTimePickerTarget.PREFERRED_REMINDER }
                 )
                 SettingsDivider()
@@ -342,6 +372,7 @@ fun SettingsScreen(
                     title = "Quiet Hours",
                     subtitle = "Avoid delivering reminders during overnight hours",
                     checked = notifSettings.quietHoursEnabled,
+                    enabled = notifSettings.enabled,
                     onCheckedChange = { enabled ->
                         state.updateNotificationSettings { it.copy(quietHoursEnabled = enabled) }
                     }
@@ -354,6 +385,7 @@ fun SettingsScreen(
                             notifSettings.quietHoursStartHour,
                             notifSettings.quietHoursStartMinute
                         ),
+                        enabled = notifSettings.enabled,
                         onClick = { activeTimePicker = ActiveTimePickerTarget.QUIET_START }
                     )
                     SettingsDivider()
@@ -363,6 +395,7 @@ fun SettingsScreen(
                             notifSettings.quietHoursEndHour,
                             notifSettings.quietHoursEndMinute
                         ),
+                        enabled = notifSettings.enabled,
                         onClick = { activeTimePicker = ActiveTimePickerTarget.QUIET_END }
                     )
                 }
@@ -383,6 +416,13 @@ fun SettingsScreen(
                     subtitle = "Hide earlier classes on today's agenda and Home",
                     checked = state.persisted.autoHideFinishedClassesToday,
                     onCheckedChange = { state.setAutoHideFinishedClassesToday(it) }
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Show Weekends in Weekly Strip",
+                    subtitle = "Include Saturday and Sunday on the Calendar strip",
+                    checked = state.persisted.calendarShowWeekends,
+                    onCheckedChange = { state.setCalendarShowWeekends(it) }
                 )
             }
         }
@@ -526,7 +566,11 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { activeTimePicker = null },
             title = { Text(dialogTitle) },
-            text = { TimePicker(state = pickerState) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    TimePicker(state = pickerState)
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -608,12 +652,14 @@ private fun SettingsValueRow(title: String, value: String) {
 private fun SettingsActionRow(
     title: String,
     subtitle: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -639,11 +685,13 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -659,17 +707,19 @@ private fun SettingsSwitchRow(
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CourseColorsAndFavoritesSheet(
     state: NikuStateHolder,
     onDismiss: () -> Unit
 ) {
+    val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val allCourses = state.snapshot.courses
 
@@ -681,8 +731,9 @@ private fun CourseColorsAndFavoritesSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -692,7 +743,8 @@ private fun CourseColorsAndFavoritesSheet(
             ) {
                 Text(
                     text = "Course Colors & Favorites",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close editor")
@@ -701,12 +753,14 @@ private fun CourseColorsAndFavoritesSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp),
+                    .weight(1f, fill = false)
+                    .heightIn(max = 460.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(allCourses, key = { it.id }) { course ->
                     val currentToken = state.courseColor(course.id)
                     val isFav = state.isCourseFavorite(course.id)
+                    val ink = currentToken.accessibleInk(isDark)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -727,7 +781,7 @@ private fun CourseColorsAndFavoritesSheet(
                                     Text(
                                         text = course.code,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = currentToken.toColor()
+                                        color = ink
                                     )
                                     Text(
                                         text = course.title,
@@ -739,46 +793,53 @@ private fun CourseColorsAndFavoritesSheet(
                                     Icon(
                                         imageVector = if (isFav) Icons.Filled.Star else NikuIcons.StarOutline,
                                         contentDescription = "Toggle favorite for ${course.code}",
-                                        tint = if (isFav) currentToken.toColor() else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (isFav) ink else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 CourseColorToken.entries.forEach { token ->
                                     val selected = token == currentToken
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(token.toColor())
-                                            .then(
-                                                if (selected) {
-                                                    Modifier.border(
-                                                        2.5.dp,
-                                                        MaterialTheme.colorScheme.onSurface,
-                                                        CircleShape
-                                                    )
-                                                } else {
-                                                    Modifier
-                                                }
-                                            )
                                             .clickable { state.setCourseColor(course.id, token) }
                                             .semantics {
                                                 contentDescription = "${course.code} color ${token.displayName}"
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(15.dp)
-                                            )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(token.toColor())
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier.border(
+                                                            2.5.dp,
+                                                            MaterialTheme.colorScheme.onSurface,
+                                                            CircleShape
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    tint = token.onSolidColor(),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }

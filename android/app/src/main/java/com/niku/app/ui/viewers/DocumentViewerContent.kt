@@ -26,12 +26,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.ViewerItem
 import com.niku.app.ui.theme.NikuIcons
-import com.niku.app.ui.theme.toColor
+import com.niku.app.ui.theme.accessibleInk
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -42,7 +43,8 @@ fun DocumentViewerContent(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState(initial = item.scrollOffsetPx)
-    val accent = item.courseColorToken.toColor()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
+    val accent = item.courseColorToken.accessibleInk(isDark)
 
     LaunchedEffect(item.id) {
         if (scrollState.value != item.scrollOffsetPx) {
@@ -91,7 +93,7 @@ fun DocumentViewerContent(
             }
         }
 
-        if (rawBody.isBlank()) {
+        if (item.simulateUnsupportedFormat || rawBody.isBlank()) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant

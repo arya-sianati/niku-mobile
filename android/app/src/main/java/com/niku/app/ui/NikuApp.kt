@@ -3,10 +3,15 @@ package com.niku.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -83,8 +88,6 @@ fun NikuApp(
         BackHandler(
             enabled = activeViewer != null ||
                 activeTask != null ||
-                state.showingCourseInfo ||
-                state.activeMoreToolKind != null ||
                 activeCourse != null
         ) {
             when {
@@ -96,14 +99,13 @@ fun NikuApp(
                     }
                 }
                 activeTask != null -> state.closeTaskDetail()
-                state.showingCourseInfo -> state.closeCourseInfo()
-                state.activeMoreToolKind != null -> state.closeMoreTool()
-                activeCourse != null -> state.closeCourse()
+                activeCourse != null -> state.navigateCourseBack()
             }
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
             if (activeTask != null) {
+                val hasMinimizedBar = activeViewer == null && minimizedSessions.isNotEmpty()
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -113,10 +115,11 @@ fun NikuApp(
                         TaskDetailScreen(
                             task = activeTask,
                             state = state,
+                            hasMinimizedBar = hasMinimizedBar,
                             onBack = { state.closeTaskDetail() }
                         )
                     }
-                    if (activeViewer == null && minimizedSessions.isNotEmpty()) {
+                    if (hasMinimizedBar) {
                         MinimizedViewerBar(
                             sessions = minimizedSessions,
                             onRestoreTop = {
@@ -126,7 +129,15 @@ fun NikuApp(
                             onRequestCloseTop = {
                                 minimizedSessions.firstOrNull()?.let { state.viewerManager.requestClose(it.id) }
                             },
-                            modifier = Modifier.navigationBarsPadding()
+                            modifier = Modifier
+                                .windowInsetsPadding(
+                                    WindowInsets.navigationBars.only(
+                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                                    )
+                                )
+                                .windowInsetsPadding(
+                                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                                )
                         )
                     }
                 }
@@ -151,7 +162,14 @@ fun NikuApp(
                                         minimizedSessions.firstOrNull()?.let {
                                             state.viewerManager.requestClose(it.id)
                                         }
-                                    }
+                                    },
+                                    modifier = Modifier
+                                        .windowInsetsPadding(
+                                            WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
+                                        )
+                                        .windowInsetsPadding(
+                                            WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                                        )
                                 )
                             }
                             NavigationBar(

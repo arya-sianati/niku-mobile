@@ -5,6 +5,7 @@ import com.niku.app.data.InMemoryPersistenceStore
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.PlannerSegment
 import com.niku.app.model.TodoGrouping
+import com.niku.app.state.AppTab
 import com.niku.app.state.CourseSection
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.util.DateMath
@@ -152,5 +153,52 @@ class PlannerAndCalendarTest {
         // Course deep overview next 3 activities
         state.openCourse("cs-4120", CourseSection.OVERVIEW)
         assertTrue(state.nextUnfinishedActivitiesForCourse("cs-4120", 3).size <= 3)
+    }
+
+    @Test
+    fun homeSummarySeparatesOverdueAndDueTodayAndRoutesPlannerSegments() {
+        val state = NikuStateHolder(
+            DemoAcademicRepository(timeZone = tz),
+            InMemoryPersistenceStore(),
+            FixedClock(wednesday1300),
+            tz
+        )
+
+        val summary = state.todaySummary()
+        assertTrue(summary.overdueCount > 0)
+        assertTrue(summary.dueTodayCount > 0)
+
+        state.openPlanner(PlannerSegment.CALENDAR)
+        assertEquals(AppTab.PLANNER, state.selectedTab)
+        assertEquals(PlannerSegment.CALENDAR, state.plannerSegment)
+
+        state.openPlanner(PlannerSegment.TODO)
+        assertEquals(AppTab.PLANNER, state.selectedTab)
+        assertEquals(PlannerSegment.TODO, state.plannerSegment)
+    }
+
+    @Test
+    fun calendarShowWeekendsFiltersVisibleWeekStripWhilePreservingFullWeekHelper() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(
+            DemoAcademicRepository(timeZone = tz),
+            store,
+            FixedClock(wednesday1300),
+            tz
+        )
+
+        assertTrue(state.persisted.calendarShowWeekends)
+        assertEquals(7, state.visibleWeekDaysForOffset(0).size)
+
+        state.setCalendarShowWeekends(false)
+        val weekdayStrip = state.visibleWeekDaysForOffset(0)
+        assertEquals(5, weekdayStrip.size)
+        assertEquals(DayKey(2026, 11, 9), weekdayStrip.first())
+        assertEquals(DayKey(2026, 11, 13), weekdayStrip.last())
+        assertEquals(7, state.weekDaysForOffset(0).size)
+
+        val reloaded = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+        assertFalse(reloaded.persisted.calendarShowWeekends)
+        assertEquals(5, reloaded.visibleWeekDaysForOffset(0).size)
     }
 }

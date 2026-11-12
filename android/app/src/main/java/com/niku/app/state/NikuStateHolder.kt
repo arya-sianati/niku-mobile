@@ -170,6 +170,12 @@ class NikuStateHolder(
     var highlightedContentItemId by mutableStateOf<String?>(null)
         private set
 
+    var activeContentModuleId by mutableStateOf<String?>(null)
+        private set
+
+    var activeContentSubmoduleId by mutableStateOf<String?>(null)
+        private set
+
     var activeReminderPreview by mutableStateOf<LocalReminderPreview?>(null)
         private set
 
@@ -186,6 +192,11 @@ class NikuStateHolder(
         selectedTab = tab
     }
 
+    fun openPlanner(segment: PlannerSegment) {
+        selectedTab = AppTab.PLANNER
+        selectPlannerSegment(segment)
+    }
+
     fun openCourse(
         courseId: String,
         section: CourseSection = CourseSection.OVERVIEW,
@@ -194,6 +205,24 @@ class NikuStateHolder(
         selectedCourseId = courseId
         selectedCourseSection = section
         highlightedContentItemId = contentItemId
+        activeContentModuleId = null
+        activeContentSubmoduleId = null
+        if (contentItemId != null) {
+            for (mod in modulesForCourse(courseId)) {
+                if (mod.directItems.any { it.id == contentItemId }) {
+                    activeContentModuleId = mod.id
+                    break
+                }
+                val matchingSub = mod.submodules.firstOrNull { sub ->
+                    sub.items.any { it.id == contentItemId }
+                }
+                if (matchingSub != null) {
+                    activeContentModuleId = mod.id
+                    activeContentSubmoduleId = matchingSub.id
+                    break
+                }
+            }
+        }
         showingCourseInfo = false
         showingAnnouncementsSheet = false
         activeMoreToolKind = null
@@ -207,6 +236,8 @@ class NikuStateHolder(
         showingAnnouncementsSheet = false
         activeMoreToolKind = null
         highlightedContentItemId = null
+        activeContentModuleId = null
+        activeContentSubmoduleId = null
     }
 
     fun selectCourseSection(section: CourseSection) {
@@ -214,7 +245,45 @@ class NikuStateHolder(
         activeMoreToolKind = null
         if (section != CourseSection.CONTENT) {
             highlightedContentItemId = null
+            activeContentModuleId = null
+            activeContentSubmoduleId = null
         }
+    }
+
+    fun openContentModule(moduleId: String?) {
+        activeContentModuleId = moduleId
+        activeContentSubmoduleId = null
+    }
+
+    fun openContentSubmodule(moduleId: String, submoduleId: String?) {
+        activeContentModuleId = moduleId
+        activeContentSubmoduleId = submoduleId
+    }
+
+    fun navigateCourseBack(): Boolean {
+        if (showingCourseInfo) {
+            closeCourseInfo()
+            return true
+        }
+        if (activeMoreToolKind != null) {
+            closeMoreTool()
+            return true
+        }
+        if (selectedCourseSection == CourseSection.CONTENT) {
+            if (activeContentSubmoduleId != null) {
+                activeContentSubmoduleId = null
+                return true
+            }
+            if (activeContentModuleId != null) {
+                activeContentModuleId = null
+                return true
+            }
+        }
+        if (selectedCourseId != null) {
+            closeCourse()
+            return true
+        }
+        return false
     }
 
     fun openMoreTool(kind: CourseMoreToolKind) {
@@ -307,7 +376,8 @@ class NikuStateHolder(
                 courseColorToken = colorToken,
                 sourceReference = item.urlOrReference,
                 summary = item.summary,
-                documentBody = item.bodyText.ifBlank { item.summary }
+                documentBody = item.bodyText.ifBlank { item.summary },
+                simulateUnsupportedFormat = item.simulateUnsupportedFormat
             )
             ContentType.VIDEO -> ViewerItem(
                 id = "content:${item.id}",
@@ -316,7 +386,8 @@ class NikuStateHolder(
                 kind = ViewerKind.VIDEO,
                 courseColorToken = colorToken,
                 sourceReference = item.urlOrReference,
-                summary = item.summary
+                summary = item.summary,
+                simulateUnsupportedFormat = item.simulateUnsupportedFormat
             )
             ContentType.WEB_LINK -> ViewerItem(
                 id = "content:${item.id}",
@@ -372,7 +443,8 @@ class NikuStateHolder(
                 summary = attachment.summary,
                 documentBody = attachment.bodyText.ifBlank { attachment.summary },
                 pdfPages = attachment.pdfPages.ifEmpty { listOf("${attachment.title}\n\n${attachment.summary}") },
-                webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null
+                webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null,
+                simulateUnsupportedFormat = attachment.simulateUnsupportedFormat
             )
         )
     }
@@ -601,7 +673,7 @@ class NikuStateHolder(
         val linkedTaskIds = gradeItems.mapNotNull { it.taskId }.toSet()
 
         val gradedRows = gradeItems.map { item ->
-            val permitted = item.classStatsPermitted && item.classStats != null
+            val permitted = (course?.classStatsPermitted != false) && item.classStatsPermitted && item.classStats != null
             GradableActivityRow(
                 id = item.id,
                 title = item.title,
@@ -618,7 +690,7 @@ class NikuStateHolder(
                 feedback = item.feedback,
                 classStatsPermitted = permitted,
                 classStats = if (permitted) item.classStats else null,
-                statsRestrictionNote = item.statsRestrictionNote
+                statsRestrictionNote = item.statsRestrictionNote ?: course?.statsRestrictionNote
             )
         }
 
@@ -879,6 +951,10 @@ class NikuStateHolder(
         updatePersisted { copy(autoHideFinishedClassesToday = autoHide) }
     }
 
+    fun setCalendarShowWeekends(show: Boolean) {
+        updatePersisted { copy(calendarShowWeekends = show) }
+    }
+
     fun todoTasksGrouped(): List<TodoGroupSection> {
         val now = nowMillis()
         val today = DateMath.dayKeyFor(now, timeZone)
@@ -980,6 +1056,15 @@ class NikuStateHolder(
 
     fun weekDaysForOffset(weekOffset: Int): List<DayKey> {
         return DateMath.weekDaysFor(calendarWeekAnchorStart, weekOffset, timeZone)
+    }
+
+    fun visibleWeekDaysForOffset(weekOffset: Int): List<DayKey> {
+        val allDays = weekDaysForOffset(weekOffset)
+        return if (persisted.calendarShowWeekends) {
+            allDays
+        } else {
+            allDays.filter { DateMath.isWeekday(it, timeZone) }
+        }
     }
 
     fun weekOffsetForSelectedDate(): Int {

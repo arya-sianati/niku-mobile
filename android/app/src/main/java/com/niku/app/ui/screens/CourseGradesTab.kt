@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,19 +55,20 @@ import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.SectionHeader
 import com.niku.app.ui.components.rememberIsDarkTheme
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
-import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CourseGradesTab(
     course: Course,
     state: NikuStateHolder
 ) {
     val colorToken = state.courseColor(course.id)
-    val accent = colorToken.toColor()
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
+    val accent = colorToken.accessibleInk(isDark)
     val weights = state.gradeWeightsForCourse(course.id)
     val rows = state.gradableActivitiesForCourse(course.id)
     val gradedRows = remember(rows) {
@@ -76,7 +79,7 @@ fun CourseGradesTab(
         }.sortedBy { it.dueOrGradedAtMillis ?: 0L }
     }
 
-    var analyzeExpanded by remember(course.id) { mutableStateOf(false) }
+    var analyzeExpanded by remember(course.id) { mutableStateOf(true) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -256,9 +259,10 @@ fun CourseGradesTab(
                     )
                     val stats = if (course.classStatsPermitted) course.classStats else null
                     if (stats != null) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             GradeMetricMini(
                                 label = "You",
@@ -466,6 +470,7 @@ private fun GradeTrendChart(
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val secondaryLineColor = MaterialTheme.colorScheme.tertiary
+    val dotRingColor = MaterialTheme.colorScheme.surface
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -569,7 +574,7 @@ private fun GradeTrendChart(
                     center = pt
                 )
                 drawCircle(
-                    color = Color.White,
+                    color = dotRingColor,
                     radius = 4.5.dp.toPx(),
                     center = pt,
                     style = Stroke(width = 1.5.dp.toPx())
@@ -580,19 +585,33 @@ private fun GradeTrendChart(
         // Caption labels beneath chart
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             gradedRows.forEachIndexed { idx, row ->
-                Text(
-                    text = "${scores[idx].toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accentColor,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (idx < gradedRows.lastIndex) {
-                    Spacer(modifier = Modifier.weight(1f))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = when {
+                        gradedRows.size == 1 -> Alignment.CenterHorizontally
+                        idx == 0 -> Alignment.Start
+                        idx == gradedRows.lastIndex -> Alignment.End
+                        else -> Alignment.CenterHorizontally
+                    }
+                ) {
+                    Text(
+                        text = "${scores[idx].toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = row.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -613,6 +632,7 @@ private fun GradeTrendChart(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GradableActivityItemRow(
     row: GradableActivityRow,
@@ -628,7 +648,7 @@ private fun GradableActivityItemRow(
     }
 
     val (badgeBg, badgeFg) = when (row.status) {
-        GradableActivityStatus.GRADED -> colorToken.softTint(isDark) to colorToken.toColor()
+        GradableActivityStatus.GRADED -> colorToken.softTint(isDark) to colorToken.accessibleInk(isDark)
         GradableActivityStatus.SUBMITTED_AWAITING_GRADE ->
             MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         GradableActivityStatus.OVERDUE ->
@@ -649,9 +669,9 @@ private fun GradableActivityItemRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -733,7 +753,7 @@ private fun GradableActivityItemRow(
                 Text(
                     text = "${String.format(Locale.US, "%.1f", pct)}%",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorToken.toColor(),
+                    color = colorToken.accessibleInk(isDark),
                     fontWeight = FontWeight.SemiBold
                 )
             } else if (possible != null) {

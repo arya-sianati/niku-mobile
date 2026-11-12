@@ -9,9 +9,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -49,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.AcademicTask
@@ -63,8 +70,8 @@ import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.TaskKindBadge
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
-import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
 import java.util.Locale
 
@@ -73,15 +80,17 @@ import java.util.Locale
 fun TaskDetailScreen(
     task: AcademicTask,
     state: NikuStateHolder,
+    hasMinimizedBar: Boolean = false,
     onBack: () -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val colorToken = if (task.isPersonal) {
         CourseColorToken.INDIGO
     } else {
         state.courseColor(task.courseId)
     }
-    val accent = colorToken.toColor()
+    val accent = colorToken.accessibleInk(isDark)
     val now = state.nowMillis()
     val isManualDone = state.isManuallyCompleted(task.id)
     val brightspaceStatus = state.effectiveBrightspaceStatus(task)
@@ -117,6 +126,7 @@ fun TaskDetailScreen(
                                 ?: "Demo submission recorded in Niku"
                         }
                         state.submitTaskToBrightspace(task.id, content, selectedSampleFile)
+                        focusManager.clearFocus()
                         showSubmitConfirmDialog = false
                         feedbackNote = "Demo submission recorded locally (not sent to Brightspace)."
                     }
@@ -134,6 +144,11 @@ fun TaskDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (hasMinimizedBar) {
+            ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -171,7 +186,9 @@ fun TaskDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -184,17 +201,17 @@ fun TaskDetailScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             CourseBadgePill(
                                 label = task.courseCode ?: "Personal",
                                 colorToken = colorToken,
                                 isDark = isDark
                             )
-                            TaskKindBadge(kind = task.kind)
                             if (!task.isPersonal) {
+                                TaskKindBadge(kind = task.kind)
                                 BrightspaceStatusPill(brightspaceStatus)
                             }
                         }
@@ -467,12 +484,10 @@ fun TaskDetailScreen(
                                 }
                             }
 
-                            HorizontalDivider(
-                                thickness = 0.75.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-
                             val courseStatsPermitted = course?.classStatsPermitted != false
+                            val isExplicitlyRestricted = !courseStatsPermitted ||
+                                (linkedGradeItem != null && !linkedGradeItem.classStatsPermitted) ||
+                                !task.classStatsPermitted
                             val effectiveStats = when {
                                 !courseStatsPermitted -> null
                                 linkedGradeItem != null && linkedGradeItem.classStatsPermitted -> linkedGradeItem.classStats
@@ -480,6 +495,10 @@ fun TaskDetailScreen(
                                 else -> null
                             }
                             if (effectiveStats != null) {
+                                HorizontalDivider(
+                                    thickness = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
                                 Text(
                                     text = "Permitted Class Stats: Mean ${
                                         String.format(Locale.US, "%.1f", effectiveStats.classAveragePercent)
@@ -489,7 +508,11 @@ fun TaskDetailScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                            } else {
+                            } else if (isExplicitlyRestricted) {
+                                HorizontalDivider(
+                                    thickness = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -607,6 +630,7 @@ fun TaskDetailScreen(
                                                 state.addDiscussionReply(task.id, replyInput)
                                                 state.submitTaskToBrightspace(task.id, replyInput)
                                                 replyInput = ""
+                                                focusManager.clearFocus()
                                                 feedbackNote = "Discussion reply saved locally in Demo Mode (not posted to Brightspace)."
                                             }
                                         },
@@ -752,6 +776,7 @@ fun TaskDetailScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 state.saveTaskDraft(task.id, draftInput, selectedSampleFile)
+                                                focusManager.clearFocus()
                                                 feedbackNote = "Draft saved locally in Demo Mode."
                                             },
                                             modifier = Modifier.weight(1f)

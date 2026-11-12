@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -187,16 +189,17 @@ fun PdfViewerContent(
 
     Column(modifier = modifier.fillMaxSize()) {
         // Zoom & Page Summary Control Strip
+        @OptIn(ExperimentalLayoutApi::class)
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -212,7 +215,7 @@ fun PdfViewerContent(
                             }
                         },
                         enabled = safePageIndex > 0,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -234,7 +237,7 @@ fun PdfViewerContent(
                             }
                         },
                         enabled = safePageIndex < pageCount - 1,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -322,7 +325,7 @@ fun PdfViewerContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color(0xFF1E293B).copy(alpha = 0.08f))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             val viewportWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(320f)
             val handle = pdfHandle

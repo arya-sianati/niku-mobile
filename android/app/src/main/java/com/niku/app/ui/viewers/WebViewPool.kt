@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -26,13 +27,17 @@ object WebViewPool {
         val currentUrl: String? = null,
         val pageTitle: String? = null,
         val canGoBack: Boolean = false,
-        val canGoForward: Boolean = false
+        val canGoForward: Boolean = false,
+        val offlineErrorMessage: String? = null
     )
 
     private class PooledEntry(
         val webView: WebView,
+        val itemRef: ViewerItem,
         var state: WebSessionState,
         var isDark: Boolean = false,
+        var isLocalContent: Boolean = false,
+        var localHtmlContent: String? = null,
         var listener: ((WebSessionState) -> Unit)? = null,
         var onQuizSubmitted: (() -> Unit)? = null
     )
@@ -85,6 +90,7 @@ object WebViewPool {
         val webView = WebView(context.applicationContext)
         val entry = PooledEntry(
             webView = webView,
+            itemRef = item,
             state = initialState,
             isDark = isDark,
             listener = onStateChanged,
@@ -122,11 +128,29 @@ object WebViewPool {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 entry.state = entry.state.copy(
                     isLoading = true,
+                    offlineErrorMessage = null,
                     currentUrl = url ?: entry.state.currentUrl,
                     canGoBack = view.canGoBack(),
                     canGoForward = view.canGoForward()
                 )
                 entry.listener?.invoke(entry.state)
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (request.isForMainFrame) {
+                    val reason = error.description?.toString()?.takeIf { it.isNotBlank() }
+                        ?: "Network unavailable"
+                    entry.state = entry.state.copy(
+                        isLoading = false,
+                        progressPercent = 100,
+                        offlineErrorMessage = reason
+                    )
+                    entry.listener?.invoke(entry.state)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -166,6 +190,8 @@ object WebViewPool {
 
         val htmlPayload = item.quizHtmlPayload
         if (!htmlPayload.isNullOrBlank()) {
+            entry.isLocalContent = true
+            entry.localHtmlContent = htmlPayload
             webView.loadDataWithBaseURL(
                 DEMO_BASE_URL,
                 htmlPayload,
@@ -175,32 +201,15 @@ object WebViewPool {
             )
         } else {
             val targetUrl = item.webCurrentUrl ?: item.sourceReference
-            if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+            val isRealRemoteUrl = (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) &&
+                !targetUrl.contains("ucmo.brightspace.demo")
+            if (isRealRemoteUrl) {
+                entry.isLocalContent = false
                 webView.loadUrl(targetUrl)
             } else {
-                val safeTitle = escapeHtml(item.title)
-                val safeSummary = escapeHtml(item.summary)
-                val safeRef = escapeHtml(targetUrl)
-                val safeHtml = """
-                    <!doctype html><html><head>
-                    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                    <style>
-                      :root { color-scheme: light dark; }
-                      body { font-family: -apple-system, Roboto, sans-serif; margin: 0; padding: 20px; background: #f8fafc; color: #0f172a; line-height: 1.5; }
-                      .ref { color: #64748b; font-size: 13px; }
-                      @media (prefers-color-scheme: dark) {
-                        body { background: #0f172a; color: #f1f5f9; }
-                        .ref { color: #94a3b8; }
-                      }
-                      html.dark body { background: #0f172a; color: #f1f5f9; }
-                      html.dark .ref { color: #94a3b8; }
-                    </style></head>
-                    <body>
-                    <h3>$safeTitle</h3>
-                    <p>$safeSummary</p>
-                    <p class="ref">Reference: $safeRef</p>
-                    </body></html>
-                """.trimIndent()
+                val safeHtml = buildOfflineHtml(item)
+                entry.isLocalContent = true
+                entry.localHtmlContent = safeHtml
                 webView.loadDataWithBaseURL(
                     DEMO_BASE_URL,
                     safeHtml,
@@ -213,6 +222,74 @@ object WebViewPool {
 
         webView.post { entry.listener?.invoke(entry.state) }
         return webView
+    }
+
+    fun reloadSession(sessionId: String) {
+        val entry = entries[sessionId] ?: return
+        entry.state = entry.state.copy(offlineErrorMessage = null, isLoading = true)
+        entry.listener?.invoke(entry.state)
+        val localHtml = entry.localHtmlContent
+        if (entry.isLocalContent && !localHtml.isNullOrBlank()) {
+            entry.webView.loadDataWithBaseURL(
+                DEMO_BASE_URL,
+                localHtml,
+                "text/html",
+                "UTF-8",
+                null
+            )
+        } else {
+            val targetUrl = entry.state.currentUrl ?: entry.itemRef.webCurrentUrl ?: entry.itemRef.sourceReference
+            if ((targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) &&
+                !targetUrl.contains("ucmo.brightspace.demo")
+            ) {
+                entry.webView.loadUrl(targetUrl)
+            } else {
+                loadOfflineFallback(sessionId)
+            }
+        }
+    }
+
+    fun loadOfflineFallback(sessionId: String) {
+        val entry = entries[sessionId] ?: return
+        val fallbackHtml = entry.localHtmlContent ?: buildOfflineHtml(entry.itemRef)
+        entry.isLocalContent = true
+        entry.localHtmlContent = fallbackHtml
+        entry.state = entry.state.copy(offlineErrorMessage = null, isLoading = false, progressPercent = 100)
+        entry.listener?.invoke(entry.state)
+        entry.webView.loadDataWithBaseURL(
+            DEMO_BASE_URL,
+            fallbackHtml,
+            "text/html",
+            "UTF-8",
+            null
+        )
+    }
+
+    private fun buildOfflineHtml(item: ViewerItem): String {
+        val targetUrl = item.webCurrentUrl ?: item.sourceReference
+        val safeTitle = escapeHtml(item.title)
+        val safeSummary = escapeHtml(item.summary)
+        val safeRef = escapeHtml(targetUrl)
+        return """
+            <!doctype html><html><head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <style>
+              :root { color-scheme: light dark; }
+              body { font-family: -apple-system, Roboto, sans-serif; margin: 0; padding: 20px; background: #f8fafc; color: #0f172a; line-height: 1.5; }
+              .ref { color: #64748b; font-size: 13px; }
+              @media (prefers-color-scheme: dark) {
+                body { background: #0f172a; color: #f1f5f9; }
+                .ref { color: #94a3b8; }
+              }
+              html.dark body { background: #0f172a; color: #f1f5f9; }
+              html.dark .ref { color: #94a3b8; }
+            </style></head>
+            <body>
+            <h3>$safeTitle</h3>
+            <p>$safeSummary</p>
+            <p class="ref">Reference: $safeRef</p>
+            </body></html>
+        """.trimIndent()
     }
 
     fun syncThemeIfLocal(webView: WebView, sessionId: String, isDark: Boolean) {
