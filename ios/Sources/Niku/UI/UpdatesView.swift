@@ -67,9 +67,8 @@ public struct UpdatesView: View {
                                     if expandedGroupKeys.contains(group.contentKey) {
                                         expandedGroupKeys.remove(group.contentKey)
                                     } else {
+                                        // Expand in-place for inspection; only mark read when user actually opens an update.
                                         expandedGroupKeys.insert(group.contentKey)
-                                        // Mark read ONLY when opened/expanded to inspect
-                                        store.markNotificationGroupRead(group)
                                     }
                                 }
                             },
@@ -218,19 +217,26 @@ private struct NotificationGroupRow: View {
                 if isExpanded {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(group.items) { item in
-                            HStack(alignment: .top, spacing: 8) {
-                                Circle()
-                                    .fill(Color.secondary.opacity(0.4))
-                                    .frame(width: 5, height: 5)
-                                    .padding(.top, 5)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title)
-                                        .font(.caption.weight(.semibold))
-                                    Text(item.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                            Button(action: onOpenGroup) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Circle()
+                                        .fill(Color.secondary.opacity(0.4))
+                                        .frame(width: 5, height: 5)
+                                        .padding(.top, 5)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
+                                        Text(item.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.leading, 44)
