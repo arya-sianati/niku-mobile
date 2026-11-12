@@ -117,7 +117,7 @@ private struct CourseActivityRow: View {
                     if item.brightspaceStatus.isSubmitted {
                         Text("• \(item.brightspaceStatus.statusLabel)")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(CourseColorToken.emerald.color)
+                            .foregroundStyle(CourseColorToken.emerald.textColor)
                     } else if item.isManuallyCompleted {
                         Text("• Done in Planner")
                             .font(.caption)

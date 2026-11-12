@@ -89,6 +89,7 @@ public final class NikuStore {
             persist()
         }
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
+        self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
     }
 
     public func refresh(at newReferenceDate: Date = Date()) async {
@@ -206,6 +207,21 @@ public final class NikuStore {
 
     public func contentItem(id: String) -> ContentItem? {
         snapshot.contentItems.first { $0.id == id }
+    }
+
+    public func moduleChain(forContentItemId contentId: String) -> [ContentModule] {
+        guard let item = contentItem(id: contentId) else { return [] }
+        var chain: [ContentModule] = []
+        var visited = Set<String>()
+        var currentModuleId: String? = item.moduleId
+        while let moduleId = currentModuleId,
+              !visited.contains(moduleId),
+              let module = module(id: moduleId) {
+            visited.insert(moduleId)
+            chain.append(module)
+            currentModuleId = module.parentModuleId
+        }
+        return chain.reversed()
     }
 
     public func isContentCompleted(_ contentId: String) -> Bool {
@@ -515,6 +531,7 @@ public final class NikuStore {
 
     public func setCalendarShowWeekends(_ show: Bool) {
         persistedState.calendarShowWeekends = show
+        calendarSelectedDate = clampedCalendarDate(calendarSelectedDate, inWeekOffset: calendarWeekOffset)
         persist()
     }
 
@@ -526,28 +543,31 @@ public final class NikuStore {
     /// Session-only: updates selected day within current session without persisting across launches.
     public func selectCalendarDate(_ date: Date) {
         let normalized = calendar.startOfDay(for: date)
-        calendarSelectedDate = normalized
         // Keep weekOffset synced if user selects a date outside current week
         let todayStart = calendar.startOfDay(for: referenceDate)
         let todayWeekStart = startOfWeek(for: todayStart)
         let selectedWeekStart = startOfWeek(for: normalized)
         let dayDiff = calendar.dateComponents([.day], from: todayWeekStart, to: selectedWeekStart).day ?? 0
         calendarWeekOffset = dayDiff / 7
+        calendarSelectedDate = clampedCalendarDate(normalized, inWeekOffset: calendarWeekOffset)
     }
 
     public func jumpCalendarToToday() {
         calendarWeekOffset = 0
-        calendarSelectedDate = calendar.startOfDay(for: referenceDate)
+        calendarSelectedDate = clampedCalendarDate(referenceDate, inWeekOffset: 0)
     }
 
     public func setCalendarWeekOffset(_ offset: Int) {
         calendarWeekOffset = offset
-        // Keep selected weekday aligned or move to same day in shifted week if not currently inside that week
+        // Keep selected weekday aligned or move to same visible day in shifted week if not currently visible inside that week
         let week = calendarWeekDays(weekOffset: offset)
-        if !week.contains(where: { calendar.isDate($0.date, inSameDayAs: calendarSelectedDate) }),
-           let firstDay = week.first {
+        let visibleDays = persistedState.calendarShowWeekends
+            ? week
+            : week.filter { !calendar.isDateInWeekend($0.date) }
+        if !visibleDays.contains(where: { calendar.isDate($0.date, inSameDayAs: calendarSelectedDate) }),
+           let firstDay = visibleDays.first {
             let currentWeekday = calendar.component(.weekday, from: calendarSelectedDate)
-            if let matchingDay = week.first(where: { calendar.component(.weekday, from: $0.date) == currentWeekday }) {
+            if let matchingDay = visibleDays.first(where: { calendar.component(.weekday, from: $0.date) == currentWeekday }) {
                 calendarSelectedDate = matchingDay.date
             } else {
                 calendarSelectedDate = firstDay.date
@@ -703,6 +723,19 @@ public final class NikuStore {
     }
 
     // MARK: - Private Helpers
+
+    private func clampedCalendarDate(_ date: Date, inWeekOffset offset: Int) -> Date {
+        let normalized = calendar.startOfDay(for: date)
+        guard !persistedState.calendarShowWeekends,
+              calendar.isDateInWeekend(normalized) else {
+            return normalized
+        }
+        let week = calendarWeekDays(weekOffset: offset)
+        let visibleWeekdays = week.filter { !calendar.isDateInWeekend($0.date) }
+        return visibleWeekdays.min(by: { lhs, rhs in
+            abs(lhs.date.timeIntervalSince(normalized)) < abs(rhs.date.timeIntervalSince(normalized))
+        })?.date ?? normalized
+    }
 
     private func startOfWeek(for date: Date) -> Date {
         let start = calendar.startOfDay(for: date)

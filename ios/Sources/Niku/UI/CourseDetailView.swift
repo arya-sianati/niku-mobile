@@ -16,11 +16,11 @@ public struct CourseDetailView: View {
 
     public var body: some View {
         let course = store.course(id: courseId)
-        let accent = store.courseColor(for: courseId).color
+        let accentToken = store.courseColor(for: courseId)
 
         VStack(spacing: 0) {
             // SINGLE Apple Mail-inspired horizontal category bar (NO second bar below!)
-            categoryBar(accent: accent)
+            categoryBar(accentToken: accentToken)
 
             Divider()
 
@@ -51,37 +51,48 @@ public struct CourseDetailView: View {
         #endif
     }
 
-    private func categoryBar(accent: Color) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(CourseCategoryTab.allCases) { category in
-                    let isSelected = selectedCategory == category
-                    Button {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            selectedCategory = category
+    private func categoryBar(accentToken: CourseColorToken) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(CourseCategoryTab.allCases) { category in
+                        let isSelected = selectedCategory == category
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                selectedCategory = category
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: category.systemImage)
+                                    .font(.caption.weight(.semibold))
+                                Text(category.title)
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(isSelected ? accentToken.pillBackgroundColor : NikuTheme.subtleFill)
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .clipShape(Capsule())
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: category.systemImage)
-                                .font(.caption.weight(.semibold))
-                            Text(category.title)
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(isSelected ? accent : NikuTheme.subtleFill)
-                        .foregroundStyle(isSelected ? Color.white : Color.primary)
-                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                        .id(category)
+                        .accessibilityLabel("\(category.title) category")
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(category.title) category")
-                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            .background(NikuTheme.cardBackground)
+            .onAppear {
+                proxy.scrollTo(selectedCategory, anchor: .center)
+            }
+            .onChange(of: selectedCategory) { _, newValue in
+                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                    proxy.scrollTo(newValue, anchor: .center)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
-        .background(NikuTheme.cardBackground)
     }
 }
 

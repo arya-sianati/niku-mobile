@@ -49,7 +49,7 @@ public struct SettingsView: View {
                         .font(.subheadline)
                     Text(store.config.connectionStatusText)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(CourseColorToken.amber.color)
+                        .foregroundStyle(CourseColorToken.amber.textColor)
                 }
             } header: {
                 Text("Brightspace Connection")
@@ -105,59 +105,63 @@ public struct SettingsView: View {
                     set: { enabled in store.updateNotificationSettings { $0.masterEnabled = enabled } }
                 ))
 
-                Picker("Updates Scope", selection: Binding(
-                    get: { settings.importanceFilter },
-                    set: { filter in store.updateNotificationSettings { $0.importanceFilter = filter } }
-                )) {
-                    ForEach(NotificationImportanceFilter.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                Group {
+                    Picker("Updates Scope", selection: Binding(
+                        get: { settings.importanceFilter },
+                        set: { filter in store.updateNotificationSettings { $0.importanceFilter = filter } }
+                    )) {
+                        ForEach(NotificationImportanceFilter.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+
+                    Toggle("Deadline Reminders", isOn: Binding(
+                        get: { settings.deadlineRemindersEnabled },
+                        set: { enabled in store.updateNotificationSettings { $0.deadlineRemindersEnabled = enabled } }
+                    ))
+
+                    DatePicker(
+                        "Preferred Reminder Time",
+                        selection: timeBinding(hour: settings.preferredReminderHour, minute: settings.preferredReminderMinute) { h, m in
+                            store.updateNotificationSettings {
+                                $0.preferredReminderHour = h
+                                $0.preferredReminderMinute = m
+                            }
+                        },
+                        displayedComponents: .hourAndMinute
+                    )
+
+                    Toggle("Quiet Hours", isOn: Binding(
+                        get: { settings.quietHoursEnabled },
+                        set: { enabled in store.updateNotificationSettings { $0.quietHoursEnabled = enabled } }
+                    ))
+
+                    if settings.quietHoursEnabled {
+                        DatePicker(
+                            "Quiet Hours Start",
+                            selection: timeBinding(hour: settings.quietHoursStartHour, minute: settings.quietHoursStartMinute) { h, m in
+                                store.updateNotificationSettings {
+                                    $0.quietHoursStartHour = h
+                                    $0.quietHoursStartMinute = m
+                                }
+                            },
+                            displayedComponents: .hourAndMinute
+                        )
+
+                        DatePicker(
+                            "Quiet Hours End",
+                            selection: timeBinding(hour: settings.quietHoursEndHour, minute: settings.quietHoursEndMinute) { h, m in
+                                store.updateNotificationSettings {
+                                    $0.quietHoursEndHour = h
+                                    $0.quietHoursEndMinute = m
+                                }
+                            },
+                            displayedComponents: .hourAndMinute
+                        )
                     }
                 }
-
-                Toggle("Deadline Reminders", isOn: Binding(
-                    get: { settings.deadlineRemindersEnabled },
-                    set: { enabled in store.updateNotificationSettings { $0.deadlineRemindersEnabled = enabled } }
-                ))
-
-                DatePicker(
-                    "Preferred Reminder Time",
-                    selection: timeBinding(hour: settings.preferredReminderHour, minute: settings.preferredReminderMinute) { h, m in
-                        store.updateNotificationSettings {
-                            $0.preferredReminderHour = h
-                            $0.preferredReminderMinute = m
-                        }
-                    },
-                    displayedComponents: .hourAndMinute
-                )
-
-                Toggle("Quiet Hours", isOn: Binding(
-                    get: { settings.quietHoursEnabled },
-                    set: { enabled in store.updateNotificationSettings { $0.quietHoursEnabled = enabled } }
-                ))
-
-                if settings.quietHoursEnabled {
-                    DatePicker(
-                        "Quiet Hours Start",
-                        selection: timeBinding(hour: settings.quietHoursStartHour, minute: settings.quietHoursStartMinute) { h, m in
-                            store.updateNotificationSettings {
-                                $0.quietHoursStartHour = h
-                                $0.quietHoursStartMinute = m
-                            }
-                        },
-                        displayedComponents: .hourAndMinute
-                    )
-
-                    DatePicker(
-                        "Quiet Hours End",
-                        selection: timeBinding(hour: settings.quietHoursEndHour, minute: settings.quietHoursEndMinute) { h, m in
-                            store.updateNotificationSettings {
-                                $0.quietHoursEndHour = h
-                                $0.quietHoursEndMinute = m
-                            }
-                        },
-                        displayedComponents: .hourAndMinute
-                    )
-                }
+                .disabled(!settings.masterEnabled)
+                .opacity(settings.masterEnabled ? 1.0 : 0.45)
 
                 NavigationLink(value: AppRoute.reminderPreview) {
                     Label("Reminder Scheduler Preview", systemImage: "alarm")
@@ -194,14 +198,11 @@ public struct SettingsView: View {
                     cacheClearedFeedback = true
                 }
                 .disabled(store.totalCacheBytes == 0)
-                .onAppear {
-                    store.refreshDiskCacheSize()
-                }
 
                 if cacheClearedFeedback {
                     Text("Demo offline & viewer cache cleared.")
                         .font(.caption)
-                        .foregroundStyle(CourseColorToken.emerald.color)
+                        .foregroundStyle(CourseColorToken.emerald.textColor)
                 }
             }
 
@@ -220,6 +221,17 @@ public struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .onAppear {
+            store.refreshDiskCacheSize()
+            if store.totalCacheBytes > 0 {
+                cacheClearedFeedback = false
+            }
+        }
+        .onChange(of: store.totalCacheBytes) { _, newValue in
+            if newValue > 0 {
+                cacheClearedFeedback = false
+            }
+        }
     }
 
     private func timeBinding(hour: Int, minute: Int, onUpdate: @escaping (Int, Int) -> Void) -> Binding<Date> {

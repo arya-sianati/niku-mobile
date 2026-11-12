@@ -51,6 +51,9 @@ public final class ViewerManager {
     }
 
     public func minimizeActive() {
+        guard stack.activeSession?.resource.requiresLockDownBrowser != true else {
+            return
+        }
         if let active = stack.activeSession, active.resource.kind == .video, let player = avPlayers[active.id] {
             let seconds = player.currentTime().seconds
             if seconds.isFinite && seconds >= 0 {
@@ -373,7 +376,7 @@ struct UnifiedViewerOverlay: View {
                 Spacer().frame(height: 8)
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 if canMinimize {
                     Button {
                         viewerManager.minimizeActive()
@@ -381,6 +384,8 @@ struct UnifiedViewerOverlay: View {
                         Image(systemName: "chevron.down.circle.fill")
                             .font(.title3)
                             .symbolRenderingMode(.hierarchical)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Minimize viewer")
                 }
@@ -404,11 +409,13 @@ struct UnifiedViewerOverlay: View {
                         .font(.title3)
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Close viewer")
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
         }
         .background(.bar)
         .contentShape(Rectangle())
@@ -464,7 +471,7 @@ struct MinimizedViewerBar: View {
                                 .lineLimit(1)
                             Text(recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle)
                                 .font(.caption2)
-                                .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.color : .secondary)
+                                .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 4)
@@ -501,11 +508,15 @@ struct MinimizedViewerBar: View {
                         .frame(width: 28, height: 28)
                         .background(Color(.tertiarySystemFill))
                         .clipShape(Circle())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Close \(recent.resource.title)")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .padding(.vertical, 2)
             .background(.ultraThinMaterial)
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -552,7 +563,7 @@ struct MinimizedViewersSwitcherSheet: View {
                                                 .lineLimit(1)
                                             Text(session.state.progressSummary(for: session.resource.kind) ?? session.resource.subtitle)
                                                 .font(.caption)
-                                                .foregroundStyle(session.state.hasActiveQuizOrForm ? CourseColorToken.amber.color : .secondary)
+                                                .foregroundStyle(session.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
                                         }
                                         Spacer()
                                     }
@@ -566,6 +577,8 @@ struct MinimizedViewersSwitcherSheet: View {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.title3)
                                         .foregroundStyle(.secondary)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Close \(session.resource.title)")

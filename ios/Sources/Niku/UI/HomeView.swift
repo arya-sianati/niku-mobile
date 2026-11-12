@@ -6,6 +6,7 @@ public struct HomeView: View {
     @Binding public var selectedTab: AppTab
     @Binding public var path: NavigationPath
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedClassItem: CalendarClassAgendaItem?
 
     public init(store: NikuStore, selectedTab: Binding<AppTab>, path: Binding<NavigationPath>) {
@@ -77,6 +78,7 @@ public struct HomeView: View {
     private func todaySummarySection(remainingClassesCount: Int) -> some View {
         let overdue = store.overdueTasksCount
         let dueToday = store.tasksDueTodayCount
+        let unread = store.unreadNotificationsCount
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -88,41 +90,88 @@ public struct HomeView: View {
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 10) {
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 10),
+                    GridItem(.flexible(), spacing: 10),
+                ],
+                spacing: 10
+            ) {
                 summaryMetric(
                     value: "\(overdue)",
                     label: "Overdue",
-                    tint: overdue > 0 ? Color.red : .secondary
+                    tint: overdue > 0 ? Color.red : .secondary,
+                    action: {
+                        store.setPlannerSelectedSegment(.toDo)
+                        selectedTab = .planner
+                    }
                 )
-                Divider().frame(height: 32)
                 summaryMetric(
                     value: "\(dueToday)",
                     label: "Due Today",
-                    tint: dueToday > 0 ? CourseColorToken.amber.color : .secondary
+                    tint: dueToday > 0 ? CourseColorToken.amber.textColor : .secondary,
+                    action: {
+                        store.setPlannerSelectedSegment(.toDo)
+                        selectedTab = .planner
+                    }
                 )
-                Divider().frame(height: 32)
                 summaryMetric(
                     value: "\(remainingClassesCount)",
                     label: "Classes Left",
-                    tint: remainingClassesCount > 0 ? CourseColorToken.cobalt.color : .secondary
+                    tint: remainingClassesCount > 0 ? CourseColorToken.cobalt.textColor : .secondary,
+                    action: {
+                        store.jumpCalendarToToday()
+                        store.setPlannerSelectedSegment(.calendar)
+                        selectedTab = .planner
+                    }
+                )
+                summaryMetric(
+                    value: "\(unread)",
+                    label: "Unread",
+                    tint: unread > 0 ? CourseColorToken.violet.textColor : .secondary,
+                    action: {
+                        store.setUpdatesFilter(.unread)
+                        selectedTab = .updates
+                    }
                 )
             }
-            .padding(.vertical, 4)
         }
         .nikuCard()
     }
 
-    private func summaryMetric(value: String, label: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(tint)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private func summaryMetric(
+        value: String,
+        label: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(value)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(tint)
+                    Text(label)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .background(NikuTheme.subtleFill)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens \(label)")
     }
 
     private func upcomingTasksSection(tasks: [PlannerTaskItem]) -> some View {
@@ -150,10 +199,19 @@ public struct HomeView: View {
             } else {
                 VStack(spacing: 8) {
                     ForEach(tasks) { task in
-                        NavigationLink(value: AppRoute.taskDetail(taskId: task.id)) {
-                            HomeTaskRow(task: task, referenceDate: store.referenceDate, calendar: store.calendar)
-                        }
-                        .buttonStyle(.plain)
+                        HomeTaskRow(
+                            task: task,
+                            referenceDate: store.referenceDate,
+                            calendar: store.calendar,
+                            onToggleManualCompletion: {
+                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                    store.toggleManualCompletion(itemId: task.id)
+                                }
+                            },
+                            onOpenDetail: {
+                                path.append(AppRoute.taskDetail(taskId: task.id))
+                            }
+                        )
                     }
                 }
             }
@@ -297,47 +355,79 @@ private struct HomeTaskRow: View {
     let task: PlannerTaskItem
     let referenceDate: Date
     let calendar: Calendar
+    let onToggleManualCompletion: () -> Void
+    let onOpenDetail: () -> Void
 
     var body: some View {
-        let accentColor = task.courseColor?.color ?? CourseColorToken.amber.color
+        let token = task.courseColor ?? .amber
+        let accentColor = token.color
+        let accentTextColor = token.textColor
         let overdue = task.isOverdue(relativeTo: referenceDate)
+        let isSubmitted = task.brightspaceStatus.isSubmitted
+        let isDone = task.isCompletedForPlanner
 
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(accentColor)
-                .frame(width: 4, height: 40)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(task.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-
-                HStack(spacing: 6) {
-                    Text(task.courseCode)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(accentColor)
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(NikuDateFormatter.deadlineLabel(
-                        for: task.dueDate,
-                        relativeTo: referenceDate,
-                        isCompleted: task.isCompletedForPlanner,
-                        calendar: calendar
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(overdue ? Color.red : Color.secondary)
+        HStack(spacing: 10) {
+            if isSubmitted {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.title3)
+                    .foregroundStyle(CourseColorToken.emerald.textColor)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel(task.brightspaceStatus.statusLabel)
+            } else {
+                Button(action: onToggleManualCompletion) {
+                    Image(systemName: task.isManuallyCompleted ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(task.isManuallyCompleted ? CourseColorToken.emerald.textColor : Color.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(task.isManuallyCompleted ? "Unmark \(task.title) done" : "Mark \(task.title) done in Planner")
             }
 
-            Spacer()
+            Button(action: onOpenDetail) {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(accentColor)
+                        .frame(width: 4, height: 40)
+                        .accessibilityHidden(true)
 
-            ActivityTypeBadge(type: task.type)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(task.title)
+                            .font(.subheadline.weight(.semibold))
+                            .strikethrough(isDone)
+                            .foregroundStyle(isDone ? .secondary : .primary)
+                            .lineLimit(2)
+
+                        HStack(spacing: 6) {
+                            if !task.isPersonal {
+                                Text(task.courseCode)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(isDone ? .secondary : accentTextColor)
+                                Text("•")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(NikuDateFormatter.deadlineLabel(
+                                for: task.dueDate,
+                                relativeTo: referenceDate,
+                                isCompleted: isDone,
+                                calendar: calendar
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(overdue ? Color.red : Color.secondary)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    ActivityTypeBadge(type: task.type)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .nikuCard(padding: 12)
-        .accessibilityElement(children: .combine)
     }
 }
 #endif

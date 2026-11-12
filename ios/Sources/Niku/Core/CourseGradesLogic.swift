@@ -5,7 +5,8 @@ public enum CourseActivityFilter: String, CaseIterable, Identifiable, Hashable, 
     case incomplete
     case assignments
     case discussions
-    case quizzesAndExams
+    case quizzes
+    case exams
     case projects
 
     public var id: String { rawValue }
@@ -16,7 +17,8 @@ public enum CourseActivityFilter: String, CaseIterable, Identifiable, Hashable, 
         case .incomplete: return "Incomplete Only"
         case .assignments: return "Assignments"
         case .discussions: return "Discussions"
-        case .quizzesAndExams: return "Quizzes & Exams"
+        case .quizzes: return "Quizzes"
+        case .exams: return "Exams"
         case .projects: return "Projects"
         }
     }
@@ -82,8 +84,10 @@ public enum CourseGradesLogic {
             filtered = activities.filter { $0.type == .assignment }
         case .discussions:
             filtered = activities.filter { $0.type == .discussion }
-        case .quizzesAndExams:
-            filtered = activities.filter { $0.type == .quiz || $0.type == .exam }
+        case .quizzes:
+            filtered = activities.filter { $0.type == .quiz }
+        case .exams:
+            filtered = activities.filter { $0.type == .exam }
         case .projects:
             filtered = activities.filter { $0.type == .project }
         }
