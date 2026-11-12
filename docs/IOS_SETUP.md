@@ -233,7 +233,54 @@ Apple requires all binaries executing on physical hardware to be signed with an 
 
 ---
 
-## 7. Troubleshooting & Diagnostics
+## 7. iPhone Desktop Preview (`pymobiledevice3` 11.52.1 + WSL2)
+
+For desktop viewing and control of a USB-attached physical iPhone from WSL2 + Windows 11, Niku uses an isolated Python virtual environment running **`pymobiledevice3 11.52.1`** alongside [`scripts/ios-preview-check.sh`](../scripts/ios-preview-check.sh) and [`scripts/ios-preview.sh`](../scripts/ios-preview.sh).
+
+### Isolated Environment & Critical `USBMUXD_SOCKET_ADDRESS` Override
+
+* **Isolated Venv:** `/home/arya/.local/share/niku-ios-preview-venv` (contains `pymobiledevice3 11.52.1`, `pmd-pytcp 0.3.9` for no-root `--userspace` RemoteXPC tunneling, `av 19.0.2` with `hevc` decoder for cross-platform VNC, and `developer_disk_image 0.3.0`; system Python packages are untouched).
+* **Critical WSL2 Socket Fix:** On WSL, `pymobiledevice3` defaults `usbmuxd` to Windows TCP `127.0.0.1:27015`, which fails with `ConnectionRefusedError` against our `usbipd-win` + WSL2 ZLP-free daemon. Both preview scripts export **`USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd`** (and pass `--usbmux /var/run/usbmuxd`) so `pymobiledevice3` talks to WSL2's ZLP-free `/var/run/usbmuxd` socket. Export `USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd` manually if invoking `pymobiledevice3` directly from the venv.
+
+### Mirroring & Control Capabilities (`iOS 27.2` vs `iOS 17–26`)
+
+| Target iOS Version | Preview Mode | Interaction & Browser Notes |
+| :--- | :--- | :--- |
+| **iOS `>= 27.0` (e.g. `iOS 27.2`)** | `serve-web` (`--mode web`, default in `auto`) | **Live HEVC WebCodecs stream + PC mouse/touch, drag, keyboard & hardware buttons** without Xcode or WebDriverAgent (auto-mounts Cryptex1 DDI via `mounter auto-mount` over `--userspace` tunnel). Binds `http://127.0.0.1:8080/`. **Use Google Chrome** (supports WebCodecs `hev1` out of the box; **Microsoft Edge on this host lacks the Microsoft HEVC Video Extension**). Audio is disabled (`--no-audio`; AudioToolbox is macOS-only). |
+| **iOS `>= 27.0` (e.g. `iOS 27.2`)** | `serve-vnc` (`--mode vnc --decoder av`) | **Live PyAV HEVC-to-BGRA RFB 3.8 server + mouse/touch & keyboard control** without Xcode/WDA on `vnc://127.0.0.1:5901` (connect with any Windows VNC viewer such as TigerVNC; no audio on Linux). |
+| **iOS `17–26.x`** | `screenshots` (`--mode screenshots`, fallback in `auto`) | **View-only** periodic PNG browser viewer (`http://127.0.0.1:8080/`) via [`scripts/ios-preview-screenshot-viewer.py`](../scripts/ios-preview-screenshot-viewer.py) using `developer dvt screenshot` (default; no DDI needed on iOS 17+) or `--core-device`. Interactive USB touch injection on iOS `< 27.0` requires building WebDriverAgent with Xcode on macOS. |
+| **iOS `17–26.x` (Alternative)** | Windows **UxPlay** AirPlay receiver | Optional wireless **view-only** AirPlay mirroring over local Wi-Fi (`winget install -e --id leapbtw.uxplay`, not pre-installed; running on Windows avoids `.wslconfig` `networkingMode=mirrored` changes). No touch control. |
+
+### Loopback Security & Usage (`scripts/ios-preview-check.sh` / `scripts/ios-preview.sh`)
+
+> [!IMPORTANT]
+> **Loopback-Only (`127.0.0.1`) Binding:**
+> [`scripts/ios-preview.sh`](../scripts/ios-preview.sh) and [`scripts/ios-preview-screenshot-viewer.py`](../scripts/ios-preview-screenshot-viewer.py) refuse any non-loopback `--bind` address (`0.0.0.0` or LAN IPs). WSL2 `networkingMode=nat` forwards `127.0.0.1` to Windows Chrome/VNC without exposing preview ports to the network, and no Windows startup tasks are registered.
+
+1. Attach the iPhone from Windows PowerShell (Admin) and start WSL2 ZLP-free `usbmuxd`:
+   ```bash
+   sudo ./scripts/start-usbmuxd-wsl-zlp.sh
+   ```
+2. Run the non-mutating preflight check (verifies ZLP `usbmuxd`, `/var/run/usbmuxd`, venv `pymobiledevice3` + PyAV, `doctor`, attached iOS capabilities, and Windows Chrome/Edge/VNC readiness):
+   ```bash
+   ./scripts/ios-preview-check.sh
+   ```
+3. Start desktop preview (press **`Ctrl+C`** in the WSL2 terminal to stop the server and close the tunnel cleanly):
+   ```bash
+   # Auto-detect iOS version (web on >= 27.0, screenshots on 17–26.x) and open Chrome
+   ./scripts/ios-preview.sh --open
+
+   # Explicit modes or offline dry-run check
+   ./scripts/ios-preview.sh --mode web --open
+   ./scripts/ios-preview.sh --mode vnc
+   ./scripts/ios-preview.sh --mode screenshots --open
+   ./scripts/ios-preview.sh --mode shot --out ios-screen.png
+   ./scripts/ios-preview.sh --mode auto --ios-version 27.2 --dry-run
+   ```
+
+---
+
+## 8. Troubleshooting & Diagnostics
 
 * **Windows `usbipd attach` fails with `Device busy (exported)`:**
   Close Windows Apple Devices background processes in elevated PowerShell (`Get-Process *apple* | Stop-Process -Force`) before running `usbipd bind --force --busid <BUSID>` and `usbipd attach --wsl --busid <BUSID>`.

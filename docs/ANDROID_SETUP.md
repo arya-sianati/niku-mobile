@@ -148,7 +148,58 @@ If `usbipd` is unavailable, use the Windows host's ADB server:
 
 ---
 
-## 6. Troubleshooting & Diagnostics
+## 6. Windows-Hosted Android Emulator Preview (`D:\Android`)
+
+To preview the Android UI directly on the Windows 11 desktop without touching limited `C:\` disk space or altering the WSL2 toolchain at `/home/arya/android-sdk`, a minimal standalone Windows Android SDK and AVD are installed on **`D:\Android`**.
+
+### Storage Layout & Hardware Acceleration
+
+| Component | Location / Spec | Notes |
+| :--- | :--- | :--- |
+| **Windows SDK Root** | `D:\Android\Sdk` | Minimal install: `cmdline-tools;latest` (`23.0`), `platform-tools` (`37.0.1`, matching WSL2 `adb`), `emulator` (`37.2.13`), `system-images;android-34;default;x86_64` |
+| **AVD Home & Profile** | `D:\Android\avd\Niku_Pixel8_API34.avd` | Pixel 8 (`1080x2400`, `420dpi`), `hw.ramSize=3072`, `vm.heapSize=512`, `hw.gpu.enabled=yes`, `hw.gpu.mode=auto`, `hw.keyboard=yes`, `disk.dataPartition.size=4096M` |
+| **Runtime & Temp State** | `D:\Android\.android`, `D:\Android\tmp` | Keeps `C:\` user profile and `/home/arya/android-sdk` untouched |
+| **Acceleration** | Windows **WHPX** + **NVIDIA GeForce GTX 1650 Ti** | `emulator-check.exe accel` passes with WHPX (`10.0.26340`) alongside active WSL2 Hyper-V; launches with `-gpu auto` (Emulator `37.2.13` rejects `-gpu angle_indirect`) |
+
+* **No Windows Boot Auto-Start:** Nothing is registered in Windows startup tasks or services; launch and shut down strictly on demand.
+
+### WSL2 <-> Windows `adb.exe -a` Bridge
+
+`scripts/android-preview-emulator.sh` starts the Windows host ADB server (`D:\Android\Sdk\platform-tools\adb.exe -a -P 5037 nodaemon server`) and the emulator window via `Win32_Process.Create`. From WSL2, `/home/arya/android-sdk/platform-tools/adb` connects automatically over the Windows host gateway IP (resolved from `ip route show default`, e.g., `tcp:172.29.96.1:5037`) using `ADB_SERVER_SOCKET`:
+
+```bash
+export ADB_SERVER_SOCKET="tcp:$(ip route show default | awk '{print $3; exit}'):5037"
+adb devices -l
+```
+
+### Deploying, Screenshotting & Stopping (`scripts/android-preview-emulator.sh`)
+
+```bash
+# Start Windows adb -a server + visible emulator and wait for sys.boot_completed=1
+./scripts/android-preview-emulator.sh start
+
+# Inspect Windows emulator/ADB processes, TCP :5037 socket, and WSL2 adb status
+./scripts/android-preview-emulator.sh status
+
+# Install debug APK (pass --build to run ./gradlew assembleDebug first) and launch Niku
+./scripts/android-preview-emulator.sh deploy [--build]
+
+# Capture a PNG screenshot (default dir: ${XDG_STATE_HOME:-$HOME/.local/state}/niku-android-screenshots)
+./scripts/android-preview-emulator.sh screenshot [name]
+
+# Gracefully stop running emulator(s) via adb emu kill
+./scripts/android-preview-emulator.sh stop
+```
+
+Supported flags: `--avd <name>`, `--gpu <mode>`, `--build`, `--out-dir <dir>`, `--dry-run`.
+
+> [!WARNING]
+> **Security & Port `5037` Cleanup:**
+> `adb.exe -a` binds TCP port **`5037`** (`0.0.0.0:5037`) while active so WSL2 NAT can communicate with the Windows ADB server. Always run `./scripts/android-preview-emulator.sh stop` when finished previewing (and stop the Windows `adb.exe` server via `ADB_SERVER_SOCKET=tcp:<host-ip>:5037 adb kill-server` if you want TCP `5037` closed completely).
+
+---
+
+## 7. Troubleshooting & Diagnostics
 
 * **ADB unauthorized:** Check the phone screen and tap "Always allow from this computer".
 * **ADB server conflict:** Kill running instances and restart:

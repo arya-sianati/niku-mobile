@@ -65,10 +65,44 @@ source env.sh
 
 ---
 
+## Desktop Preview & Visual Testing
+
+Run focused unit tests (after `source env.sh`):
+
+```bash
+cd ios && swift test
+cd android && ./gradlew testDebugUnitTest
+```
+
+### Android Emulator (Windows Host `D:\Android`)
+
+Launch the WHPX-accelerated Windows Android emulator (`Niku_Pixel8_API34`), deploy from WSL2, capture PNG screenshots, and shut down cleanly (no Windows startup auto-launch):
+
+```bash
+./scripts/android-preview-emulator.sh start
+./scripts/android-preview-emulator.sh status
+./scripts/android-preview-emulator.sh deploy
+./scripts/android-preview-emulator.sh screenshot home
+./scripts/android-preview-emulator.sh stop
+```
+
+### iPhone Desktop Preview (`127.0.0.1` Loopback Only)
+
+After attaching the iPhone via `usbipd` and starting WSL2's ZLP-free `usbmuxd` (`./scripts/start-usbmuxd-wsl-zlp.sh`), run preflight checks and launch a strictly `127.0.0.1`-bound preview (`Ctrl+C` stops the server cleanly):
+
+```bash
+./scripts/ios-preview-check.sh
+./scripts/ios-preview.sh --open
+```
+
+* **Security & Lifecycle:** `scripts/ios-preview.sh` refuses any non-loopback `--bind` address (`127.0.0.1` only; open in Windows **Google Chrome** on iOS `27.2`). Neither preview helper registers Windows boot/startup tasks; always run `./scripts/android-preview-emulator.sh stop` when finished with the Android emulator. See [Android Setup](docs/ANDROID_SETUP.md) and [iOS Setup](docs/IOS_SETUP.md) for full details.
+
+---
+
 ## Documentation
 
 * [Demo Verification Checklist](docs/DEMO_VERIFICATION_CHECKLIST.md) — Repeatable presenter and QA walkthrough covering all 5 tabs, flows, persistence rules, and viewers
 * [Brightspace API Requirements](docs/BRIGHTSPACE_API_REQUIREMENTS.md) — UCM IT / Brightspace brief covering demo isolation, Valence scope targets, web/LockDown Browser boundaries, and OAuth/FERPA items
-* [Build & Verification Results](docs/BUILD_RESULTS.md) — Verified build outputs, unit test runs, and physical hardware test status
+* [Build & Verification Results](docs/BUILD_RESULTS.md) — Verified build outputs, unit test runs, desktop preview checks, and physical hardware test status
 * [Android Environment Setup](docs/ANDROID_SETUP.md) & [Android Physical Device Test](docs/ANDROID_DEVICE_TEST.md)
 * [iOS Environment Setup](docs/IOS_SETUP.md) & [iOS Deployment Diagnostics](docs/IOS_DEPLOYMENT_DIAGNOSTICS.md)
