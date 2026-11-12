@@ -1,0 +1,497 @@
+package com.niku.app.ui.viewers
+
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.niku.app.model.ViewerItem
+import com.niku.app.model.ViewerKind
+import com.niku.app.state.NikuStateHolder
+import com.niku.app.ui.components.rememberIsDarkTheme
+import com.niku.app.ui.theme.LocalReducedMotion
+import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.softTint
+import com.niku.app.ui.theme.toColor
+import kotlin.math.roundToInt
+
+@Composable
+fun ViewerOverlay(
+    viewer: ViewerItem,
+    state: NikuStateHolder,
+    modifier: Modifier = Modifier
+) {
+    val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
+    val accent = viewer.courseColorToken.toColor()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
+    val reducedMotion = LocalReducedMotion.current
+
+    var dragOffsetPx by remember(viewer.id) { mutableFloatStateOf(0f) }
+    val animatedOffsetY by animateIntAsState(
+        targetValue = dragOffsetPx.roundToInt(),
+        label = "viewerSwipeOffset"
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .offset {
+                IntOffset(0, if (reducedMotion) dragOffsetPx.roundToInt() else animatedOffsetY)
+            },
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Draggable Viewer Header + Swipe-down-to-minimize handle
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .pointerInput(viewer.id) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetPx >= dismissThresholdPx) {
+                                    state.viewerManager.minimizeActive()
+                                }
+                                dragOffsetPx = 0f
+                            },
+                            onDragCancel = {
+                                dragOffsetPx = 0f
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                val next = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
+                                dragOffsetPx = next
+                            }
+                        )
+                    }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Drag pill
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.outlineVariant)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = viewer.courseColorToken.softTint(isDark)
+                        ) {
+                            Icon(
+                                imageVector = viewerKindIcon(viewer.kind),
+                                contentDescription = viewer.kind.label,
+                                tint = accent,
+                                modifier = Modifier
+                                    .padding(7.dp)
+                                    .size(18.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = viewer.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${viewer.kind.label} • ${viewer.subtitle}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        IconButton(onClick = { state.viewerManager.minimizeActive() }) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "Minimize viewer to bar"
+                            )
+                        }
+
+                        IconButton(onClick = { state.viewerManager.requestClose(viewer.id) }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close viewer"
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+            }
+
+            // Native Viewer Body
+            val updater: ((ViewerItem) -> ViewerItem) -> Unit = { transform ->
+                state.viewerManager.updateSession(viewer.id, transform)
+            }
+            when (viewer.kind) {
+                ViewerKind.PDF -> PdfViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    modifier = Modifier.weight(1f)
+                )
+                ViewerKind.DOCUMENT -> DocumentViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    modifier = Modifier.weight(1f)
+                )
+                ViewerKind.VIDEO -> VideoViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    modifier = Modifier.weight(1f)
+                )
+                ViewerKind.WEB -> WebViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Telegram-style single compact bar docked directly above the main NavigationBar.
+ */
+@Composable
+fun MinimizedViewerBar(
+    sessions: List<ViewerItem>,
+    onRestoreTop: () -> Unit,
+    onOpenSwitcher: () -> Unit,
+    onRequestCloseTop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val top = sessions.firstOrNull() ?: return
+    val accent = top.courseColorToken.toColor()
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 2.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onRestoreTop)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .semantics {
+                        contentDescription = "Minimized viewer ${top.title}. Tap to restore."
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accent.copy(alpha = 0.16f)
+                ) {
+                    Icon(
+                        imageVector = viewerKindIcon(top.kind),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier
+                            .padding(6.dp)
+                            .size(16.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = top.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = sessionProgressHint(top),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (sessions.size > 1) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onOpenSwitcher),
+                        shape = RoundedCornerShape(999.dp),
+                        color = accent
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = NikuIcons.Layers,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "${sessions.size} open",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onRequestCloseTop,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close ${top.title}",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MinimizedViewerSwitcherSheet(
+    sessions: List<ViewerItem>,
+    onRestore: (String) -> Unit,
+    onRequestClose: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Open Viewers (${sessions.size}/5)",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close switcher")
+                }
+            }
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(sessions, key = { it.id }) { session ->
+                    val accent = session.courseColorToken.toColor()
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onRestore(session.id) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = accent.copy(alpha = 0.16f)
+                            ) {
+                                Icon(
+                                    imageVector = viewerKindIcon(session.kind),
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier
+                                        .padding(7.dp)
+                                        .size(18.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = session.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${session.kind.label} • ${sessionProgressHint(session)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (session.hasActiveQuizOrForm) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRequestClose(session.id) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Close ${session.title}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CloseActiveQuizConfirmDialog(
+    session: ViewerItem,
+    onConfirmClose: () -> Unit,
+    onKeepOpen: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onKeepOpen,
+        title = { Text("Close Active Quiz / Form?") },
+        text = {
+            Text(
+                "\"${session.title}\" may contain in-progress demo quiz or web form selections. " +
+                    "Minimizing keeps it in memory while using Niku, whereas closing discards the WebView session permanently. " +
+                    "Unsaved quiz responses also do not survive app termination or restart."
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmClose,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                Text("Close Anyway")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeepOpen) {
+                Text("Keep Open")
+            }
+        }
+    )
+}
+
+private fun viewerKindIcon(kind: ViewerKind): ImageVector = when (kind) {
+    ViewerKind.PDF, ViewerKind.DOCUMENT -> NikuIcons.Document
+    ViewerKind.VIDEO -> Icons.Filled.PlayArrow
+    ViewerKind.WEB -> NikuIcons.Globe
+}
+
+private fun sessionProgressHint(item: ViewerItem): String = when (item.kind) {
+    ViewerKind.PDF -> {
+        val total = item.pdfPages.size.coerceAtLeast(1)
+        "Page ${item.pdfPageIndex + 1} of $total"
+    }
+    ViewerKind.DOCUMENT -> "Reading notes saved"
+    ViewerKind.VIDEO -> {
+        val sec = (item.videoPositionMs / 1000).coerceAtLeast(0)
+        val min = sec / 60
+        val rem = sec % 60
+        String.format(java.util.Locale.US, "Paused at %02d:%02d", min, rem)
+    }
+    ViewerKind.WEB -> if (item.hasActiveQuizOrForm) {
+        "Active quiz session (in memory only)"
+    } else {
+        item.webTitle ?: "Web resource"
+    }
+}
