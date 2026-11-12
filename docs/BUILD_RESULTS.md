@@ -27,13 +27,13 @@ Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0
 
 ### Android Emulator Preview & After-Polish Visual Verification (`Niku_Pixel8_API34`)
 
-* **Desktop Emulator Host (`D:\Android`):** Verified minimal Windows SDK (`D:\Android\Sdk`: `cmdline-tools;latest` `23.0`, `platform-tools` `37.0.1`, `emulator` `37.2.13`, `system-images;android-34;default;x86_64`) and `D:\Android\avd\Niku_Pixel8_API34.avd` (`1080x2400`, `420dpi`) running on Windows WHPX (`10.0.26340`) + NVIDIA GeForce GTX 1650 Ti (`-gpu auto`), driven from WSL2 via [`scripts/android-preview-emulator.sh`](../scripts/android-preview-emulator.sh) (`start`, `status`, `deploy`, `screenshot`, `stop`) over `ADB_SERVER_SOCKET=tcp:172.29.96.1:5037`.
-* **Live Visual Inspection:** Pre-polish walkthrough (`34` PNG screenshots) caught 6 live UI/layout issues; post-polish live walkthrough on `emulator-5554` (`3e20946` APK, `9.9M`) captured and visually inspected **8 after-polish PNG screenshots** (`after_01_home_light.png` through `after_06_landscape_dark.png`), confirming:
+* **Desktop Emulator Host (`D:\Android`):** Verified minimal Windows SDK (`D:\Android\Sdk`: `cmdline-tools;latest` `23.0`, `platform-tools` `37.0.1`, `emulator` `37.2.13`, `system-images;android-34;default;x86_64`) and `D:\Android\avd\Niku_Pixel8_API34.avd` (`1080x2400`, `420dpi`) running on Windows WHPX (`10.0.26340`) + NVIDIA GeForce GTX 1650 Ti (`-gpu auto`), driven from WSL2 via [`scripts/android-preview-emulator.sh`](../scripts/android-preview-emulator.sh) (`start`, `status`, `deploy`, `screenshot`, `stop`) over `ADB_SERVER_SOCKET=tcp:172.29.96.1:5037`. Verified `./scripts/android-preview-emulator.sh stop` exits `qemu-system-x86_64` via Windows `adb.exe emu kill` and shuts down Windows `adb.exe` (`0` remaining processes and `0` listening TCP `5037` sockets).
+* **Live Visual Inspection:** Pre-polish walkthrough (`34` PNG screenshots) caught 6 live UI/layout issues; post-polish live walkthrough on `emulator-5554` (`3e20946` APK and final `3c7b811` APK, `9.9M`) captured and visually inspected **9 after-polish PNG screenshots** (`after_01_home_light.png` through `after_07_grades_collapsed.png`), confirming:
   * Crisp white status/nav bar icons in Dark Mode (`WindowInsetsControllerCompat`).
   * Non-clipped 5-pill Course category bar (`Overview` .. `More`) at `1080x2400` and multi-level `CourseContentTab` System Back navigation stepping up folder levels inside the course.
   * Single Planner `+` button without duplicate `"Personal"` chips or truncated Calendar room labels.
   * Pinned `TaskDetailScreen` top bar below status bar clock with IME open (`Save Draft` / `Submit (Demo)` reachable), non-occluded `ViewerOverlay` controls above the bottom navigation bar, and landscape cutout/nav-bar clearance on `MinimizedViewerBar`.
-  * Archived `Spring 2026` courses (`CS 3500`, `MATH 2410`), `MATH 3010` instructor-restricted stats message, and `Updates -> Mark All as Read` (`View All Updates` CTA).
+  * Archived `Spring 2026` courses (`CS 3500`, `MATH 2410`), `MATH 3010` instructor-restricted stats message, collapsed-by-default `Analyze Grades & Weights` on `CS 4120`, and `Updates -> Mark All as Read` (`View All Updates` CTA).
 
 ### iOS Desktop Preview Dry-Run & Loopback Self-Tests (`pymobiledevice3` 11.52.1)
 

@@ -187,7 +187,7 @@ adb devices -l
 # Capture a PNG screenshot (default dir: ${XDG_STATE_HOME:-$HOME/.local/state}/niku-android-screenshots)
 ./scripts/android-preview-emulator.sh screenshot [name]
 
-# Gracefully stop running emulator(s) via adb emu kill
+# Gracefully stop Windows emulator(s) (adb.exe emu kill) and shut down Windows adb.exe
 ./scripts/android-preview-emulator.sh stop
 ```
 
@@ -195,7 +195,7 @@ Supported flags: `--avd <name>`, `--gpu <mode>`, `--build`, `--out-dir <dir>`, `
 
 > [!WARNING]
 > **Security & Port `5037` Cleanup:**
-> `adb.exe -a` binds TCP port **`5037`** (`0.0.0.0:5037`) while active so WSL2 NAT can communicate with the Windows ADB server. Always run `./scripts/android-preview-emulator.sh stop` when finished previewing (and stop the Windows `adb.exe` server via `ADB_SERVER_SOCKET=tcp:<host-ip>:5037 adb kill-server` if you want TCP `5037` closed completely).
+> `adb.exe -a` binds TCP port **`5037`** (`0.0.0.0:5037`) while active so WSL2 NAT can communicate with the Windows ADB server. Always run `./scripts/android-preview-emulator.sh stop` when finished previewing—it stops `qemu-system-x86_64` gracefully and calls Windows `adb.exe -P 5037 kill-server` so TCP port `5037` is closed completely.
 
 ---
 
