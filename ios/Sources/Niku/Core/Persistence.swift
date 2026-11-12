@@ -1,0 +1,338 @@
+import Foundation
+
+public enum PlannerSegment: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case toDo
+    case calendar
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .toDo: return "To-Do"
+        case .calendar: return "Calendar"
+        }
+    }
+}
+
+public enum ToDoGrouping: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case dueDate
+    case course
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .dueDate: return "Due Date"
+        case .course: return "Course"
+        }
+    }
+}
+
+public enum UpdatesFilter: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case all
+    case unread
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .all: return "All"
+        case .unread: return "Unread"
+        }
+    }
+}
+
+public enum AppearanceMode: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+public enum NotificationImportanceFilter: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case importantOnly
+    case all
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .importantOnly: return "Important Only"
+        case .all: return "All Updates"
+        }
+    }
+}
+
+public struct CoursePreference: Codable, Equatable, Hashable, Sendable {
+    public var colorToken: CourseColorToken
+    public var isFavorite: Bool
+
+    public init(colorToken: CourseColorToken, isFavorite: Bool) {
+        self.colorToken = colorToken
+        self.isFavorite = isFavorite
+    }
+}
+
+public struct NotificationSettings: Codable, Equatable, Hashable, Sendable {
+    public var masterEnabled: Bool
+    public var importanceFilter: NotificationImportanceFilter
+    public var deadlineRemindersEnabled: Bool
+    public var preferredReminderHour: Int
+    public var preferredReminderMinute: Int
+    public var quietHoursEnabled: Bool
+    public var quietHoursStartHour: Int
+    public var quietHoursStartMinute: Int
+    public var quietHoursEndHour: Int
+    public var quietHoursEndMinute: Int
+
+    public init(
+        masterEnabled: Bool = true,
+        importanceFilter: NotificationImportanceFilter = .all,
+        deadlineRemindersEnabled: Bool = true,
+        preferredReminderHour: Int = 8,
+        preferredReminderMinute: Int = 0,
+        quietHoursEnabled: Bool = true,
+        quietHoursStartHour: Int = 22,
+        quietHoursStartMinute: Int = 0,
+        quietHoursEndHour: Int = 7,
+        quietHoursEndMinute: Int = 0
+    ) {
+        self.masterEnabled = masterEnabled
+        self.importanceFilter = importanceFilter
+        self.deadlineRemindersEnabled = deadlineRemindersEnabled
+        self.preferredReminderHour = preferredReminderHour
+        self.preferredReminderMinute = preferredReminderMinute
+        self.quietHoursEnabled = quietHoursEnabled
+        self.quietHoursStartHour = quietHoursStartHour
+        self.quietHoursStartMinute = quietHoursStartMinute
+        self.quietHoursEndHour = quietHoursEndHour
+        self.quietHoursEndMinute = quietHoursEndMinute
+    }
+
+    public static let `default` = NotificationSettings()
+}
+
+public struct TaskDraft: Codable, Equatable, Hashable, Sendable {
+    public let activityId: String
+    public var text: String
+    public var attachmentLabel: String?
+    public var updatedAt: Date
+
+    public init(activityId: String, text: String, attachmentLabel: String? = nil, updatedAt: Date = Date()) {
+        self.activityId = activityId
+        self.text = text
+        self.attachmentLabel = attachmentLabel
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct TaskSubmissionRecord: Codable, Equatable, Hashable, Sendable {
+    public let activityId: String
+    public let submittedText: String
+    public let attachmentLabel: String?
+    public let submittedAt: Date
+
+    public init(activityId: String, submittedText: String, attachmentLabel: String? = nil, submittedAt: Date = Date()) {
+        self.activityId = activityId
+        self.submittedText = submittedText
+        self.attachmentLabel = attachmentLabel
+        self.submittedAt = submittedAt
+    }
+}
+
+public struct DiscussionReply: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let activityId: String
+    public let authorName: String
+    public let body: String
+    public let postedAt: Date
+
+    public init(id: String = UUID().uuidString, activityId: String, authorName: String, body: String, postedAt: Date = Date()) {
+        self.id = id
+        self.activityId = activityId
+        self.authorName = authorName
+        self.body = body
+        self.postedAt = postedAt
+    }
+}
+
+/// Persisted application state encoded as JSON in Application Support (with UserDefaults preference mirrors).
+/// Note: Calendar selected date and Updates filter are intentionally EXCLUDED because both reset on fresh launch.
+public struct NikuPersistedState: Codable, Equatable, Sendable {
+    public static let defaultDemoCacheBytes: Int64 = 25_794_969 // ~24.6 MB sample offline cache
+
+    public var plannerSelectedSegment: PlannerSegment
+    public var toDoGrouping: ToDoGrouping
+    public var showCompletedInPlanner: Bool
+    public var autoHideFinishedClassesToday: Bool
+    public var calendarShowWeekends: Bool
+    public var appearanceMode: AppearanceMode
+    public var coursePreferences: [String: CoursePreference]
+    public var personalTasks: [PersonalTask]
+    /// Kept strictly distinct from Brightspace submission state.
+    public var manualCompletionItemIds: Set<String>
+    public var completedContentIds: Set<String>
+    public var taskDrafts: [String: TaskDraft]
+    public var taskSubmissions: [String: TaskSubmissionRecord]
+    public var discussionReplies: [String: [DiscussionReply]]
+    public var readNotificationIds: Set<String>
+    public var hasSeededInitialNotifications: Bool
+    public var notificationSettings: NotificationSettings
+    public var simulatedCacheBytes: Int64
+
+    public init(
+        plannerSelectedSegment: PlannerSegment = .toDo,
+        toDoGrouping: ToDoGrouping = .dueDate,
+        showCompletedInPlanner: Bool = false,
+        autoHideFinishedClassesToday: Bool = true,
+        calendarShowWeekends: Bool = true,
+        appearanceMode: AppearanceMode = .system,
+        coursePreferences: [String: CoursePreference] = [:],
+        personalTasks: [PersonalTask] = [],
+        manualCompletionItemIds: Set<String> = [],
+        completedContentIds: Set<String> = [],
+        taskDrafts: [String: TaskDraft] = [:],
+        taskSubmissions: [String: TaskSubmissionRecord] = [:],
+        discussionReplies: [String: [DiscussionReply]] = [:],
+        readNotificationIds: Set<String> = [],
+        hasSeededInitialNotifications: Bool = false,
+        notificationSettings: NotificationSettings = .default,
+        simulatedCacheBytes: Int64 = NikuPersistedState.defaultDemoCacheBytes
+    ) {
+        self.plannerSelectedSegment = plannerSelectedSegment
+        self.toDoGrouping = toDoGrouping
+        self.showCompletedInPlanner = showCompletedInPlanner
+        self.autoHideFinishedClassesToday = autoHideFinishedClassesToday
+        self.calendarShowWeekends = calendarShowWeekends
+        self.appearanceMode = appearanceMode
+        self.coursePreferences = coursePreferences
+        self.personalTasks = personalTasks
+        self.manualCompletionItemIds = manualCompletionItemIds
+        self.completedContentIds = completedContentIds
+        self.taskDrafts = taskDrafts
+        self.taskSubmissions = taskSubmissions
+        self.discussionReplies = discussionReplies
+        self.readNotificationIds = readNotificationIds
+        self.hasSeededInitialNotifications = hasSeededInitialNotifications
+        self.notificationSettings = notificationSettings
+        self.simulatedCacheBytes = simulatedCacheBytes
+    }
+}
+
+public protocol PersistenceBackend: Sendable {
+    func loadData(forKey key: String) -> Data?
+    func saveData(_ data: Data, forKey key: String)
+    func removeData(forKey key: String)
+}
+
+public final class InMemoryPersistenceBackend: PersistenceBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String: Data] = [:]
+
+    public init(initialStorage: [String: Data] = [:]) {
+        self.storage = initialStorage
+    }
+
+    public func loadData(forKey key: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[key]
+    }
+
+    public func saveData(_ data: Data, forKey key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        storage[key] = data
+    }
+
+    public func removeData(forKey key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        storage.removeValue(forKey: key)
+    }
+}
+
+/// Persists JSON state files inside Application Support/Niku/ and mirrors quick preference keys in UserDefaults.
+public final class ApplicationSupportPersistenceBackend: PersistenceBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    private let baseDirectory: URL
+    private let userDefaultsSuiteName: String?
+
+    public init(baseDirectory: URL? = nil, userDefaultsSuiteName: String? = nil) {
+        self.baseDirectory = baseDirectory ?? Self.defaultDirectory()
+        self.userDefaultsSuiteName = userDefaultsSuiteName
+    }
+
+    private static func defaultDirectory() -> URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        return appSupport.appendingPathComponent("Niku", isDirectory: true)
+    }
+
+    private func fileURL(forKey key: String) -> URL {
+        let sanitized = key.replacingOccurrences(of: "/", with: "_")
+        return baseDirectory.appendingPathComponent("\(sanitized).json", isDirectory: false)
+    }
+
+    private var defaults: UserDefaults {
+        if let suite = userDefaultsSuiteName, let custom = UserDefaults(suiteName: suite) {
+            return custom
+        }
+        return .standard
+    }
+
+    public func loadData(forKey key: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = fileURL(forKey: key)
+        if let fileData = try? Data(contentsOf: url) {
+            return fileData
+        }
+        return defaults.data(forKey: "niku.\(key)")
+    }
+
+    public func saveData(_ data: Data, forKey key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        do {
+            try FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
+            try data.write(to: fileURL(forKey: key), options: .atomic)
+        } catch {
+            // Fall back to UserDefaults if Application Support write fails
+        }
+        defaults.set(data, forKey: "niku.\(key)")
+    }
+
+    public func removeData(forKey key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: fileURL(forKey: key))
+        defaults.removeObject(forKey: "niku.\(key)")
+    }
+}
+
+public enum StateSerializer {
+    public static let stateKey = "niku_persisted_state_v1"
+
+    public static func encode(_ state: NikuPersistedState) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        return try encoder.encode(state)
+    }
+
+    public static func decode(_ data: Data) throws -> NikuPersistedState {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        return try decoder.decode(NikuPersistedState.self, from: data)
+    }
+}

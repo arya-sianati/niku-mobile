@@ -3,9 +3,11 @@ import SwiftUI
 
 @main
 struct NikuApp: App {
+    @State private var store = NikuStore()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            MainTabView(store: store)
         }
     }
 }

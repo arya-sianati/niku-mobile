@@ -1,0 +1,235 @@
+#if canImport(SwiftUI)
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+public extension CourseColorToken {
+    var color: Color {
+        switch self {
+        case .cobalt: return Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
+        case .emerald: return Color(red: 0x05 / 255.0, green: 0x96 / 255.0, blue: 0x69 / 255.0)
+        case .violet: return Color(red: 0x7C / 255.0, green: 0x3A / 255.0, blue: 0xED / 255.0)
+        case .amber: return Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x06 / 255.0)
+        case .teal: return Color(red: 0x0D / 255.0, green: 0x94 / 255.0, blue: 0x88 / 255.0)
+        case .rose: return Color(red: 0xE1 / 255.0, green: 0x1D / 255.0, blue: 0x48 / 255.0)
+        case .indigo: return Color(red: 0x4F / 255.0, green: 0x46 / 255.0, blue: 0xE5 / 255.0)
+        case .cyan: return Color(red: 0x08 / 255.0, green: 0x91 / 255.0, blue: 0xB2 / 255.0)
+        }
+    }
+}
+
+public extension AppearanceMode {
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+public enum NikuTheme {
+    public static var cardBackground: Color {
+        #if canImport(UIKit)
+        return Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        return Color.gray.opacity(0.12)
+        #endif
+    }
+
+    public static var groupedBackground: Color {
+        #if canImport(UIKit)
+        return Color(uiColor: .systemGroupedBackground)
+        #else
+        return Color.gray.opacity(0.06)
+        #endif
+    }
+
+    public static var subtleFill: Color {
+        #if canImport(UIKit)
+        return Color(uiColor: .tertiarySystemFill)
+        #else
+        return Color.gray.opacity(0.15)
+        #endif
+    }
+
+    public static var accentBlue: Color {
+        CourseColorToken.cobalt.color
+    }
+}
+
+public enum NikuMotion {
+    public static func standard(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.24)
+    }
+
+    public static func gentle(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.2)
+    }
+}
+
+public extension ActivityType {
+    var systemImageName: String {
+        switch self {
+        case .assignment: return "doc.text"
+        case .discussion: return "bubble.left.and.bubble.right"
+        case .quiz: return "checklist"
+        case .exam: return "pencil.and.ruler"
+        case .project: return "folder.badge.gearshape"
+        case .personal: return "person.crop.circle"
+        }
+    }
+
+    var badgeTint: Color {
+        switch self {
+        case .assignment: return CourseColorToken.cobalt.color
+        case .discussion: return CourseColorToken.teal.color
+        case .quiz: return CourseColorToken.violet.color
+        case .exam: return CourseColorToken.rose.color
+        case .project: return CourseColorToken.indigo.color
+        case .personal: return CourseColorToken.amber.color
+        }
+    }
+}
+
+public extension NotificationCategory {
+    var systemImageName: String {
+        switch self {
+        case .announcement: return "megaphone"
+        case .content: return "doc.richtext"
+        case .grade: return "graduationcap"
+        case .deadline: return "clock.badge.exclamationmark"
+        case .discussion: return "bubble.left.and.text.bubble.right"
+        case .quiz: return "checklist"
+        }
+    }
+
+    var tintColor: Color {
+        switch self {
+        case .announcement: return CourseColorToken.cobalt.color
+        case .content: return CourseColorToken.teal.color
+        case .grade: return CourseColorToken.emerald.color
+        case .deadline: return CourseColorToken.amber.color
+        case .discussion: return CourseColorToken.violet.color
+        case .quiz: return CourseColorToken.indigo.color
+        }
+    }
+}
+
+public struct DemoModePill: View {
+    public let label: String
+
+    public init(label: String = InstitutionConfig.ucmDefault.demoIndicatorText) {
+        self.label = label
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "sparkles")
+                .font(.caption2.weight(.semibold))
+            Text(label)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .foregroundStyle(.secondary)
+        .background(NikuTheme.subtleFill)
+        .clipShape(Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Demo mode active: \(label)")
+    }
+}
+
+public struct CourseColorDot: View {
+    public let color: Color
+    public var size: CGFloat = 10
+
+    public init(color: Color, size: CGFloat = 10) {
+        self.color = color
+        self.size = size
+    }
+
+    public var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+public struct ActivityTypeBadge: View {
+    public let type: ActivityType
+
+    public init(type: ActivityType) {
+        self.type = type
+    }
+
+    public var body: some View {
+        Label(type.displayName, systemImage: type.systemImageName)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(type.badgeTint.opacity(0.14))
+            .foregroundStyle(type.badgeTint)
+            .clipShape(Capsule())
+            .accessibilityLabel("Type: \(type.displayName)")
+    }
+}
+
+public struct NikuCardModifier: ViewModifier {
+    public var padding: CGFloat
+
+    public init(padding: CGFloat = 14) {
+        self.padding = padding
+    }
+
+    public func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(NikuTheme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+public extension View {
+    func nikuCard(padding: CGFloat = 14) -> some View {
+        modifier(NikuCardModifier(padding: padding))
+    }
+}
+
+public enum NikuDateFormatter {
+    public static func mediumDate(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+
+    public static func shortDateTime(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+
+    public static func timeRange(start: Date, end: Date) -> String {
+        let startText = start.formatted(.dateTime.hour().minute())
+        let endText = end.formatted(.dateTime.hour().minute())
+        return "\(startText) – \(endText)"
+    }
+
+    public static func deadlineLabel(for dueDate: Date, relativeTo now: Date, isCompleted: Bool, calendar: Calendar = .current) -> String {
+        let timeStr = dueDate.formatted(.dateTime.hour().minute())
+        if !isCompleted && dueDate < now {
+            if calendar.isDate(dueDate, inSameDayAs: now) {
+                return "Overdue • Today, \(timeStr)"
+            }
+            return "Overdue • \(dueDate.formatted(.dateTime.month(.abbreviated).day()))"
+        }
+        if calendar.isDate(dueDate, inSameDayAs: now) {
+            return "Today, \(timeStr)"
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(dueDate, inSameDayAs: tomorrow) {
+            return "Tomorrow, \(timeStr)"
+        }
+        return dueDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+    }
+}
+#endif

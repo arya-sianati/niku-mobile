@@ -1,0 +1,582 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+public final class NikuStore {
+    public private(set) var snapshot: AcademicSnapshot
+    public private(set) var persistedState: NikuPersistedState
+
+    /// In-session only: persists across tabs during a session, RESETS to Today on fresh launch.
+    public var calendarSelectedDate: Date
+    /// In-session only: week offset around `referenceDate`.
+    public var calendarWeekOffset: Int = 0
+    /// In-session only: persists across tabs during a session, RESETS to `.unread` on fresh launch.
+    public var updatesFilter: UpdatesFilter = .unread
+
+    /// Active reference timestamp (defaults to current time in app; injectable in tests).
+    public var referenceDate: Date
+
+    private let dataProvider: any AcademicDataProvider
+    private let persistence: any PersistenceBackend
+    public let calendar: Calendar
+
+    public init(
+        dataProvider: any AcademicDataProvider = DemoAcademicRepository(),
+        persistence: any PersistenceBackend = ApplicationSupportPersistenceBackend(),
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current,
+        preloadedSnapshot: AcademicSnapshot? = nil
+    ) {
+        self.dataProvider = dataProvider
+        self.persistence = persistence
+        self.referenceDate = referenceDate
+        self.calendar = calendar
+
+        // Fresh-launch reset rules:
+        // 1. Calendar selected date ALWAYS resets to Today on fresh launch.
+        self.calendarSelectedDate = calendar.startOfDay(for: referenceDate)
+        // 2. Updates filter ALWAYS resets to `.unread` on fresh launch.
+        self.updatesFilter = .unread
+
+        if let preloadedSnapshot {
+            self.snapshot = preloadedSnapshot
+        } else if let demoRepo = dataProvider as? DemoAcademicRepository {
+            self.snapshot = demoRepo.buildSnapshot(referenceDate: referenceDate)
+        } else {
+            self.snapshot = DemoAcademicRepository(
+                institutionConfig: dataProvider.institutionConfig,
+                calendar: calendar
+            ).buildSnapshot(referenceDate: referenceDate)
+        }
+
+        if let data = persistence.loadData(forKey: StateSerializer.stateKey),
+           let decoded = try? StateSerializer.decode(data) {
+            self.persistedState = decoded
+        } else {
+            self.persistedState = NikuPersistedState()
+        }
+
+        if !self.persistedState.hasSeededInitialNotifications {
+            let defaultReadIds = Set(self.snapshot.notifications.filter(\.defaultRead).map(\.id))
+            self.persistedState.readNotificationIds.formUnion(defaultReadIds)
+            self.persistedState.hasSeededInitialNotifications = true
+            persist()
+        }
+    }
+
+    public func refresh(at newReferenceDate: Date = Date()) async {
+        self.referenceDate = newReferenceDate
+        if let updated = try? await dataProvider.fetchSnapshot(referenceDate: newReferenceDate) {
+            self.snapshot = updated
+        }
+    }
+
+    // MARK: - Course & Term Queries
+
+    public var config: InstitutionConfig {
+        snapshot.config
+    }
+
+    public var terms: [AcademicTerm] {
+        snapshot.terms
+    }
+
+    public var currentTerm: AcademicTerm? {
+        snapshot.terms.first(where: \.isCurrent) ?? snapshot.terms.first
+    }
+
+    public func courses(forTermId termId: String) -> [Course] {
+        snapshot.courses
+            .filter { $0.termId == termId }
+            .sorted { lhs, rhs in
+                let lhsFav = isCourseFavorite(lhs.id)
+                let rhsFav = isCourseFavorite(rhs.id)
+                if lhsFav != rhsFav { return lhsFav }
+                return lhs.code < rhs.code
+            }
+    }
+
+    public var currentTermCourses: [Course] {
+        guard let term = currentTerm else { return [] }
+        return courses(forTermId: term.id)
+    }
+
+    public func course(id: String) -> Course? {
+        snapshot.courses.first { $0.id == id }
+    }
+
+    public func courseColor(for courseId: String) -> CourseColorToken {
+        if let pref = persistedState.coursePreferences[courseId] {
+            return pref.colorToken
+        }
+        return course(id: courseId)?.defaultColor ?? .cobalt
+    }
+
+    public func isCourseFavorite(_ courseId: String) -> Bool {
+        if let pref = persistedState.coursePreferences[courseId] {
+            return pref.isFavorite
+        }
+        return course(id: courseId)?.defaultFavorite ?? false
+    }
+
+    // MARK: - Announcements & Course Overview Queries
+
+    public func announcements(forCourseId courseId: String) -> [Announcement] {
+        snapshot.announcements
+            .filter { $0.courseId == courseId }
+            .sorted { lhs, rhs in
+                if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+                return lhs.publishedAt > rhs.publishedAt
+            }
+    }
+
+    public func latestAnnouncement(forCourseId courseId: String) -> Announcement? {
+        snapshot.announcements
+            .filter { $0.courseId == courseId }
+            .sorted { $0.publishedAt > $1.publishedAt }
+            .first
+    }
+
+    public func modules(forCourseId courseId: String) -> [ContentModule] {
+        snapshot.modules
+            .filter { $0.courseId == courseId }
+            .sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    public func contentItems(forCourseId courseId: String) -> [ContentItem] {
+        snapshot.contentItems.filter { $0.courseId == courseId }
+    }
+
+    public func contentItem(id: String) -> ContentItem? {
+        snapshot.contentItems.first { $0.id == id }
+    }
+
+    public func isContentCompleted(_ contentId: String) -> Bool {
+        if persistedState.completedContentIds.contains(contentId) {
+            return true
+        }
+        return contentItem(id: contentId)?.defaultCompleted ?? false
+    }
+
+    public func activity(id: String) -> Activity? {
+        snapshot.activities.first { $0.id == id }
+    }
+
+    public func personalTask(id: String) -> PersonalTask? {
+        persistedState.personalTasks.first { $0.id == id }
+    }
+
+    public func activities(forCourseId courseId: String) -> [Activity] {
+        snapshot.activities
+            .filter { $0.courseId == courseId }
+            .sorted { $0.dueDate < $1.dueDate }
+    }
+
+    /// Next 3 unfinished activities for a course, prioritizing overdue & earliest deadlines.
+    public func nextUnfinishedActivities(forCourseId courseId: String, limit: Int = 3) -> [PlannerTaskItem] {
+        let items = PlannerLogic.buildTaskItems(
+            snapshot: snapshot,
+            coursePreferences: persistedState.coursePreferences,
+            personalTasks: [],
+            manualCompletionItemIds: persistedState.manualCompletionItemIds,
+            taskSubmissions: persistedState.taskSubmissions,
+            includeArchivedTerms: true
+        ).filter { $0.courseId == courseId }
+
+        return Array(PlannerLogic.prioritizedUnfinishedTasks(from: items, referenceDate: referenceDate).prefix(limit))
+    }
+
+    public func gradeWeights(forCourseId courseId: String) -> [GradeCategoryWeight] {
+        snapshot.gradeCategoryWeights.filter { $0.courseId == courseId }
+    }
+
+    public func gradeItems(forCourseId courseId: String) -> [GradeItem] {
+        snapshot.gradeItems.filter { $0.courseId == courseId }
+    }
+
+    // MARK: - Task, Planner & Home Queries
+
+    public func allPlannerTasks(includeArchivedTerms: Bool = false) -> [PlannerTaskItem] {
+        PlannerLogic.buildTaskItems(
+            snapshot: snapshot,
+            coursePreferences: persistedState.coursePreferences,
+            personalTasks: persistedState.personalTasks,
+            manualCompletionItemIds: persistedState.manualCompletionItemIds,
+            taskSubmissions: persistedState.taskSubmissions,
+            includeArchivedTerms: includeArchivedTerms
+        )
+    }
+
+    public func plannerTaskItem(id: String) -> PlannerTaskItem? {
+        allPlannerTasks(includeArchivedTerms: true).first { $0.id == id }
+    }
+
+    public var prioritizedUpcomingTasks: [PlannerTaskItem] {
+        PlannerLogic.prioritizedUnfinishedTasks(
+            from: allPlannerTasks(includeArchivedTerms: false),
+            referenceDate: referenceDate
+        )
+    }
+
+    public var overdueTasksCount: Int {
+        prioritizedUpcomingTasks.filter { $0.isOverdue(relativeTo: referenceDate) }.count
+    }
+
+    public var tasksDueTodayCount: Int {
+        prioritizedUpcomingTasks.filter { calendar.isDate($0.dueDate, inSameDayAs: referenceDate) }.count
+    }
+
+    public var remainingClassesToday: [CalendarClassAgendaItem] {
+        CalendarLogic.remainingClassesToday(
+            referenceDate: referenceDate,
+            sessions: snapshot.classSessions,
+            courses: snapshot.courses,
+            coursePreferences: persistedState.coursePreferences,
+            calendar: calendar
+        )
+    }
+
+    public var toDoSections: [PlannerTaskSection] {
+        PlannerLogic.groupedToDoSections(
+            items: allPlannerTasks(includeArchivedTerms: false),
+            grouping: persistedState.toDoGrouping,
+            showCompleted: persistedState.showCompletedInPlanner,
+            courses: currentTermCourses,
+            coursePreferences: persistedState.coursePreferences,
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+    }
+
+    public func calendarWeekDays(weekOffset: Int) -> [CalendarDayInfo] {
+        CalendarLogic.weekDays(
+            anchorDate: referenceDate,
+            weekOffset: weekOffset,
+            selectedDate: calendarSelectedDate,
+            referenceDate: referenceDate,
+            tasks: allPlannerTasks(includeArchivedTerms: false),
+            calendar: calendar
+        )
+    }
+
+    public var calendarClassesForSelectedDay: [CalendarClassAgendaItem] {
+        CalendarLogic.classesForDay(
+            selectedDate: calendarSelectedDate,
+            referenceDate: referenceDate,
+            sessions: snapshot.classSessions,
+            courses: snapshot.courses,
+            coursePreferences: persistedState.coursePreferences,
+            autoHideFinishedToday: persistedState.autoHideFinishedClassesToday,
+            calendar: calendar
+        )
+    }
+
+    public var calendarTasksForSelectedDay: [PlannerTaskItem] {
+        CalendarLogic.tasksForDay(
+            selectedDate: calendarSelectedDate,
+            tasks: allPlannerTasks(includeArchivedTerms: false),
+            calendar: calendar
+        )
+    }
+
+    public var calendarEventsForSelectedDay: [CalendarEventAgendaItem] {
+        CalendarLogic.externalEventsForDay(
+            selectedDate: calendarSelectedDate,
+            referenceDate: referenceDate,
+            events: snapshot.externalEvents,
+            calendar: calendar
+        )
+    }
+
+    public func isManuallyCompleted(_ itemId: String) -> Bool {
+        persistedState.manualCompletionItemIds.contains(itemId)
+    }
+
+    public func brightspaceSubmissionStatus(for activityId: String) -> BrightspaceSubmissionStatus {
+        if let localSubmission = persistedState.taskSubmissions[activityId] {
+            if let existing = activity(id: activityId)?.brightspaceStatus, existing.isSubmitted {
+                return existing
+            }
+            return .submitted(submittedAt: localSubmission.submittedAt, attachmentName: localSubmission.attachmentLabel)
+        }
+        return activity(id: activityId)?.brightspaceStatus ?? .notSubmitted
+    }
+
+    public func draft(for activityId: String) -> TaskDraft? {
+        persistedState.taskDrafts[activityId]
+    }
+
+    public func allDiscussionPosts(for activityId: String) -> [DiscussionPost] {
+        let starter = activity(id: activityId)?.starterDiscussionPosts ?? []
+        let userReplies = (persistedState.discussionReplies[activityId] ?? []).map {
+            DiscussionPost(
+                id: $0.id,
+                authorName: $0.authorName,
+                authorRole: "You (Demo)",
+                body: $0.body,
+                postedAt: $0.postedAt
+            )
+        }
+        return (starter + userReplies).sorted { $0.postedAt < $1.postedAt }
+    }
+
+    // MARK: - Updates & Reminder Queries
+
+    public var notificationGroups: [NotificationGroup] {
+        NotificationGroupingLogic.groupedNotifications(
+            notifications: snapshot.notifications,
+            readNotificationIds: persistedState.readNotificationIds,
+            filter: updatesFilter,
+            importanceFilter: persistedState.notificationSettings.importanceFilter
+        )
+    }
+
+    public var unreadNotificationsCount: Int {
+        NotificationGroupingLogic.unreadCount(
+            notifications: snapshot.notifications,
+            readNotificationIds: persistedState.readNotificationIds,
+            importanceFilter: persistedState.notificationSettings.importanceFilter
+        )
+    }
+
+    public var reminderPreviews: [ScheduledReminderPreview] {
+        ReminderScheduler.previewReminders(
+            tasks: allPlannerTasks(includeArchivedTerms: false),
+            now: referenceDate,
+            settings: persistedState.notificationSettings,
+            calendar: calendar
+        )
+    }
+
+    public var formattedCacheSize: String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: persistedState.simulatedCacheBytes)
+    }
+
+    // MARK: - Mutations (Persisted vs Session-Only)
+
+    public func setPlannerSelectedSegment(_ segment: PlannerSegment) {
+        persistedState.plannerSelectedSegment = segment
+        persist()
+    }
+
+    public func setToDoGrouping(_ grouping: ToDoGrouping) {
+        persistedState.toDoGrouping = grouping
+        persist()
+    }
+
+    public func setShowCompletedInPlanner(_ show: Bool) {
+        persistedState.showCompletedInPlanner = show
+        persist()
+    }
+
+    public func setAutoHideFinishedClassesToday(_ hide: Bool) {
+        persistedState.autoHideFinishedClassesToday = hide
+        persist()
+    }
+
+    public func setCalendarShowWeekends(_ show: Bool) {
+        persistedState.calendarShowWeekends = show
+        persist()
+    }
+
+    public func setAppearanceMode(_ mode: AppearanceMode) {
+        persistedState.appearanceMode = mode
+        persist()
+    }
+
+    /// Session-only: updates selected day within current session without persisting across launches.
+    public func selectCalendarDate(_ date: Date) {
+        let normalized = calendar.startOfDay(for: date)
+        calendarSelectedDate = normalized
+        // Keep weekOffset synced if user selects a date outside current week
+        let todayStart = calendar.startOfDay(for: referenceDate)
+        let todayWeekStart = startOfWeek(for: todayStart)
+        let selectedWeekStart = startOfWeek(for: normalized)
+        let dayDiff = calendar.dateComponents([.day], from: todayWeekStart, to: selectedWeekStart).day ?? 0
+        calendarWeekOffset = dayDiff / 7
+    }
+
+    public func jumpCalendarToToday() {
+        calendarWeekOffset = 0
+        calendarSelectedDate = calendar.startOfDay(for: referenceDate)
+    }
+
+    public func setCalendarWeekOffset(_ offset: Int) {
+        calendarWeekOffset = offset
+        // Keep selected weekday aligned or move to same day in shifted week if not currently inside that week
+        let week = calendarWeekDays(weekOffset: offset)
+        if !week.contains(where: { calendar.isDate($0.date, inSameDayAs: calendarSelectedDate) }),
+           let firstDay = week.first {
+            let currentWeekday = calendar.component(.weekday, from: calendarSelectedDate)
+            if let matchingDay = week.first(where: { calendar.component(.weekday, from: $0.date) == currentWeekday }) {
+                calendarSelectedDate = matchingDay.date
+            } else {
+                calendarSelectedDate = firstDay.date
+            }
+        }
+    }
+
+    /// Session-only: updates Updates filter within current session without persisting across launches.
+    public func setUpdatesFilter(_ filter: UpdatesFilter) {
+        updatesFilter = filter
+    }
+
+    public func toggleCourseFavorite(courseId: String) {
+        let currentColor = courseColor(for: courseId)
+        let currentFavorite = isCourseFavorite(courseId)
+        persistedState.coursePreferences[courseId] = CoursePreference(
+            colorToken: currentColor,
+            isFavorite: !currentFavorite
+        )
+        persist()
+    }
+
+    public func setCourseColor(courseId: String, color: CourseColorToken) {
+        let currentFavorite = isCourseFavorite(courseId)
+        persistedState.coursePreferences[courseId] = CoursePreference(
+            colorToken: color,
+            isFavorite: currentFavorite
+        )
+        persist()
+    }
+
+    @discardableResult
+    public func addPersonalTask(title: String, description: String?, dueDate: Date) -> PersonalTask? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let cleanDescription = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let task = PersonalTask(
+            id: "personal-\(UUID().uuidString)",
+            title: trimmed,
+            description: (cleanDescription?.isEmpty == true) ? nil : cleanDescription,
+            dueDate: dueDate,
+            createdAt: referenceDate
+        )
+        persistedState.personalTasks.append(task)
+        persist()
+        return task
+    }
+
+    public func updatePersonalTask(id: String, title: String, description: String?, dueDate: Date) {
+        guard let index = persistedState.personalTasks.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let cleanDescription = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        persistedState.personalTasks[index].title = trimmed
+        persistedState.personalTasks[index].description = (cleanDescription?.isEmpty == true) ? nil : cleanDescription
+        persistedState.personalTasks[index].dueDate = dueDate
+        persist()
+    }
+
+    public func deletePersonalTask(id: String) {
+        persistedState.personalTasks.removeAll { $0.id == id }
+        persistedState.manualCompletionItemIds.remove(id)
+        persist()
+    }
+
+    /// Toggles Planner manual completion ONLY. Strictly distinct from Brightspace submission status.
+    public func toggleManualCompletion(itemId: String) {
+        if persistedState.manualCompletionItemIds.contains(itemId) {
+            persistedState.manualCompletionItemIds.remove(itemId)
+        } else {
+            persistedState.manualCompletionItemIds.insert(itemId)
+        }
+        persist()
+    }
+
+    public func toggleContentCompletion(contentId: String) {
+        if persistedState.completedContentIds.contains(contentId) {
+            persistedState.completedContentIds.remove(contentId)
+        } else {
+            persistedState.completedContentIds.insert(contentId)
+        }
+        persist()
+    }
+
+    public func saveTaskDraft(activityId: String, text: String, attachmentLabel: String? = nil) {
+        persistedState.taskDrafts[activityId] = TaskDraft(
+            activityId: activityId,
+            text: text,
+            attachmentLabel: attachmentLabel,
+            updatedAt: referenceDate
+        )
+        persist()
+    }
+
+    /// Records a local demo Brightspace submission. Strictly distinct from manual Planner completion checkbox.
+    public func submitDemoActivity(activityId: String, text: String, attachmentLabel: String? = nil) {
+        persistedState.taskSubmissions[activityId] = TaskSubmissionRecord(
+            activityId: activityId,
+            submittedText: text,
+            attachmentLabel: attachmentLabel,
+            submittedAt: referenceDate
+        )
+        persistedState.taskDrafts.removeValue(forKey: activityId)
+        persist()
+    }
+
+    public func addDiscussionReply(activityId: String, body: String) {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let reply = DiscussionReply(
+            activityId: activityId,
+            authorName: config.studentProfile.fullName,
+            body: trimmed,
+            postedAt: referenceDate
+        )
+        var existing = persistedState.discussionReplies[activityId] ?? []
+        existing.append(reply)
+        persistedState.discussionReplies[activityId] = existing
+        persist()
+    }
+
+    public func markNotificationRead(id: String) {
+        persistedState.readNotificationIds.insert(id)
+        persist()
+    }
+
+    public func markNotificationGroupRead(_ group: NotificationGroup) {
+        for item in group.items {
+            persistedState.readNotificationIds.insert(item.id)
+        }
+        persist()
+    }
+
+    public func markAllNotificationsRead() {
+        for notification in snapshot.notifications {
+            persistedState.readNotificationIds.insert(notification.id)
+        }
+        persist()
+    }
+
+    public func updateNotificationSettings(_ update: (inout NotificationSettings) -> Void) {
+        var settings = persistedState.notificationSettings
+        update(&settings)
+        persistedState.notificationSettings = settings
+        persist()
+    }
+
+    public func clearCache() {
+        persistedState.simulatedCacheBytes = 0
+        persist()
+    }
+
+    // MARK: - Private Helpers
+
+    private func startOfWeek(for date: Date) -> Date {
+        let start = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: start)
+        let offset = (weekday - calendar.firstWeekday + 7) % 7
+        return calendar.date(byAdding: .day, value: -offset, to: start) ?? start
+    }
+
+    private func persist() {
+        if let data = try? StateSerializer.encode(persistedState) {
+            persistence.saveData(data, forKey: StateSerializer.stateKey)
+        }
+    }
+}

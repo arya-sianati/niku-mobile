@@ -1,0 +1,600 @@
+import Foundation
+
+/// Curated, accessible course accent color tokens shared across courses, shortcuts, and calendar items.
+public enum CourseColorToken: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case cobalt
+    case emerald
+    case violet
+    case amber
+    case teal
+    case rose
+    case indigo
+    case cyan
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .cobalt: return "Cobalt"
+        case .emerald: return "Emerald"
+        case .violet: return "Violet"
+        case .amber: return "Amber"
+        case .teal: return "Teal"
+        case .rose: return "Rose"
+        case .indigo: return "Indigo"
+        case .cyan: return "Cyan"
+        }
+    }
+
+    public var hexString: String {
+        switch self {
+        case .cobalt: return "#2563EB"
+        case .emerald: return "#059669"
+        case .violet: return "#7C3AED"
+        case .amber: return "#D97706"
+        case .teal: return "#0D9488"
+        case .rose: return "#E11D48"
+        case .indigo: return "#4F46E5"
+        case .cyan: return "#0891B2"
+        }
+    }
+}
+
+public struct AcademicTerm: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let isCurrent: Bool
+    public let startDate: Date
+    public let endDate: Date
+
+    public init(id: String, name: String, isCurrent: Bool, startDate: Date, endDate: Date) {
+        self.id = id
+        self.name = name
+        self.isCurrent = isCurrent
+        self.startDate = startDate
+        self.endDate = endDate
+    }
+}
+
+public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let termId: String
+    public let code: String
+    public let title: String
+    public let section: String
+    public let instructorName: String
+    public let instructorEmail: String
+    public let officeHours: String
+    public let credits: Int
+    public let meetingSummary: String
+    public let location: String
+    public let syllabusSummary: String
+    public let currentPercentage: Double
+    public let letterGrade: String
+    public let defaultColor: CourseColorToken
+    public let defaultFavorite: Bool
+    public let brightspaceCourseCode: String
+
+    public init(
+        id: String,
+        termId: String,
+        code: String,
+        title: String,
+        section: String,
+        instructorName: String,
+        instructorEmail: String,
+        officeHours: String,
+        credits: Int,
+        meetingSummary: String,
+        location: String,
+        syllabusSummary: String,
+        currentPercentage: Double,
+        letterGrade: String,
+        defaultColor: CourseColorToken,
+        defaultFavorite: Bool,
+        brightspaceCourseCode: String
+    ) {
+        self.id = id
+        self.termId = termId
+        self.code = code
+        self.title = title
+        self.section = section
+        self.instructorName = instructorName
+        self.instructorEmail = instructorEmail
+        self.officeHours = officeHours
+        self.credits = credits
+        self.meetingSummary = meetingSummary
+        self.location = location
+        self.syllabusSummary = syllabusSummary
+        self.currentPercentage = currentPercentage
+        self.letterGrade = letterGrade
+        self.defaultColor = defaultColor
+        self.defaultFavorite = defaultFavorite
+        self.brightspaceCourseCode = brightspaceCourseCode
+    }
+}
+
+public struct Announcement: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let title: String
+    public let body: String
+    public let authorName: String
+    public let publishedAt: Date
+    public let isPinned: Bool
+
+    public init(
+        id: String,
+        courseId: String,
+        title: String,
+        body: String,
+        authorName: String,
+        publishedAt: Date,
+        isPinned: Bool
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.title = title
+        self.body = body
+        self.authorName = authorName
+        self.publishedAt = publishedAt
+        self.isPinned = isPinned
+    }
+}
+
+public enum ContentItemKind: String, Codable, CaseIterable, Hashable, Sendable {
+    case pdf
+    case document
+    case video
+    case webLink
+    case reading
+
+    public var displayName: String {
+        switch self {
+        case .pdf: return "PDF"
+        case .document: return "Document"
+        case .video: return "Video"
+        case .webLink: return "Web Link"
+        case .reading: return "Reading"
+        }
+    }
+}
+
+public struct ContentItem: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let moduleId: String
+    public let title: String
+    public let kind: ContentItemKind
+    public let summary: String
+    public let urlString: String
+    public let durationOrSizeLabel: String
+    public let updatedAt: Date
+    public let defaultCompleted: Bool
+
+    public init(
+        id: String,
+        courseId: String,
+        moduleId: String,
+        title: String,
+        kind: ContentItemKind,
+        summary: String,
+        urlString: String,
+        durationOrSizeLabel: String,
+        updatedAt: Date,
+        defaultCompleted: Bool
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.moduleId = moduleId
+        self.title = title
+        self.kind = kind
+        self.summary = summary
+        self.urlString = urlString
+        self.durationOrSizeLabel = durationOrSizeLabel
+        self.updatedAt = updatedAt
+        self.defaultCompleted = defaultCompleted
+    }
+}
+
+public struct ContentModule: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let parentModuleId: String?
+    public let title: String
+    public let summary: String
+    public let sortOrder: Int
+
+    public init(
+        id: String,
+        courseId: String,
+        parentModuleId: String?,
+        title: String,
+        summary: String,
+        sortOrder: Int
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.parentModuleId = parentModuleId
+        self.title = title
+        self.summary = summary
+        self.sortOrder = sortOrder
+    }
+}
+
+public enum ActivityType: String, Codable, CaseIterable, Hashable, Sendable {
+    case assignment
+    case discussion
+    case quiz
+    case exam
+    case project
+    case personal
+
+    public var displayName: String {
+        switch self {
+        case .assignment: return "Assignment"
+        case .discussion: return "Discussion"
+        case .quiz: return "Quiz"
+        case .exam: return "Exam"
+        case .project: return "Project"
+        case .personal: return "Personal"
+        }
+    }
+}
+
+public enum BrightspaceSubmissionStatus: Codable, Equatable, Hashable, Sendable {
+    case notSubmitted
+    case submitted(submittedAt: Date, attachmentName: String?)
+    case graded(submittedAt: Date, score: Double, maxScore: Double, feedback: String?)
+
+    public var isSubmitted: Bool {
+        switch self {
+        case .notSubmitted:
+            return false
+        case .submitted, .graded:
+            return true
+        }
+    }
+
+    public var statusLabel: String {
+        switch self {
+        case .notSubmitted:
+            return "Not Submitted"
+        case .submitted:
+            return "Submitted on Brightspace"
+        case .graded(_, let score, let maxScore, _):
+            let formattedScore = score.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(score)) : String(format: "%.1f", score)
+            let formattedMax = maxScore.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(maxScore)) : String(format: "%.1f", maxScore)
+            return "Graded (\(formattedScore)/\(formattedMax))"
+        }
+    }
+}
+
+public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let authorName: String
+    public let authorRole: String
+    public let body: String
+    public let postedAt: Date
+
+    public init(id: String, authorName: String, authorRole: String, body: String, postedAt: Date) {
+        self.id = id
+        self.authorName = authorName
+        self.authorRole = authorRole
+        self.body = body
+        self.postedAt = postedAt
+    }
+}
+
+public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let title: String
+    public let type: ActivityType
+    public let dueDate: Date
+    public let instructions: String
+    public let pointsPossible: Double
+    public let locationOrMode: String
+    public let rubricHighlights: [String]
+    public let brightspaceStatus: BrightspaceSubmissionStatus
+    public let starterDiscussionPosts: [DiscussionPost]
+    public let quizTimeLimitMinutes: Int?
+    public let quizAttemptsAllowed: Int?
+
+    public init(
+        id: String,
+        courseId: String,
+        title: String,
+        type: ActivityType,
+        dueDate: Date,
+        instructions: String,
+        pointsPossible: Double,
+        locationOrMode: String,
+        rubricHighlights: [String] = [],
+        brightspaceStatus: BrightspaceSubmissionStatus = .notSubmitted,
+        starterDiscussionPosts: [DiscussionPost] = [],
+        quizTimeLimitMinutes: Int? = nil,
+        quizAttemptsAllowed: Int? = nil
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.title = title
+        self.type = type
+        self.dueDate = dueDate
+        self.instructions = instructions
+        self.pointsPossible = pointsPossible
+        self.locationOrMode = locationOrMode
+        self.rubricHighlights = rubricHighlights
+        self.brightspaceStatus = brightspaceStatus
+        self.starterDiscussionPosts = starterDiscussionPosts
+        self.quizTimeLimitMinutes = quizTimeLimitMinutes
+        self.quizAttemptsAllowed = quizAttemptsAllowed
+    }
+}
+
+public struct ClassStatistics: Codable, Equatable, Hashable, Sendable {
+    public let meanPercent: Double
+    public let medianPercent: Double
+    public let highPercent: Double
+    public let lowPercent: Double
+
+    public init(meanPercent: Double, medianPercent: Double, highPercent: Double, lowPercent: Double) {
+        self.meanPercent = meanPercent
+        self.medianPercent = medianPercent
+        self.highPercent = highPercent
+        self.lowPercent = lowPercent
+    }
+}
+
+public struct GradeCategoryWeight: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let name: String
+    public let weightPercent: Double
+    public let earnedPercent: Double
+
+    public init(id: String, courseId: String, name: String, weightPercent: Double, earnedPercent: Double) {
+        self.id = id
+        self.courseId = courseId
+        self.name = name
+        self.weightPercent = weightPercent
+        self.earnedPercent = earnedPercent
+    }
+}
+
+public struct GradeItem: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let categoryId: String
+    public let title: String
+    public let pointsEarned: Double?
+    public let pointsPossible: Double
+    public let weightPercent: Double
+    public let gradedAt: Date?
+    public let instructorFeedback: String?
+    /// Intentionally nil when instructor or Brightspace omits/restricts class statistics.
+    /// Never fabricate unavailable stats.
+    public let classStatistics: ClassStatistics?
+
+    public init(
+        id: String,
+        courseId: String,
+        categoryId: String,
+        title: String,
+        pointsEarned: Double?,
+        pointsPossible: Double,
+        weightPercent: Double,
+        gradedAt: Date?,
+        instructorFeedback: String?,
+        classStatistics: ClassStatistics?
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.categoryId = categoryId
+        self.title = title
+        self.pointsEarned = pointsEarned
+        self.pointsPossible = pointsPossible
+        self.weightPercent = weightPercent
+        self.gradedAt = gradedAt
+        self.instructorFeedback = instructorFeedback
+        self.classStatistics = classStatistics
+    }
+}
+
+public struct ClassSession: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let courseCode: String
+    public let courseTitle: String
+    public let sessionType: String
+    public let instructorName: String
+    public let location: String
+    public let startTime: Date
+    public let endTime: Date
+    public let notes: String
+
+    public init(
+        id: String,
+        courseId: String,
+        courseCode: String,
+        courseTitle: String,
+        sessionType: String,
+        instructorName: String,
+        location: String,
+        startTime: Date,
+        endTime: Date,
+        notes: String
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.courseCode = courseCode
+        self.courseTitle = courseTitle
+        self.sessionType = sessionType
+        self.instructorName = instructorName
+        self.location = location
+        self.startTime = startTime
+        self.endTime = endTime
+        self.notes = notes
+    }
+}
+
+public struct ExternalEvent: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let category: String
+    public let organizer: String
+    public let location: String
+    public let startTime: Date
+    public let endTime: Date
+    public let description: String
+
+    public init(
+        id: String,
+        title: String,
+        category: String,
+        organizer: String,
+        location: String,
+        startTime: Date,
+        endTime: Date,
+        description: String
+    ) {
+        self.id = id
+        self.title = title
+        self.category = category
+        self.organizer = organizer
+        self.location = location
+        self.startTime = startTime
+        self.endTime = endTime
+        self.description = description
+    }
+}
+
+public struct PersonalTask: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public var title: String
+    public var description: String?
+    public var dueDate: Date
+    public let createdAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        title: String,
+        description: String? = nil,
+        dueDate: Date,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.dueDate = dueDate
+        self.createdAt = createdAt
+    }
+}
+
+public enum NotificationCategory: String, Codable, CaseIterable, Hashable, Sendable {
+    case announcement
+    case content
+    case grade
+    case deadline
+    case discussion
+    case quiz
+
+    public var displayName: String {
+        switch self {
+        case .announcement: return "Announcement"
+        case .content: return "Content"
+        case .grade: return "Grade"
+        case .deadline: return "Deadline"
+        case .discussion: return "Discussion"
+        case .quiz: return "Quiz"
+        }
+    }
+}
+
+public enum NotificationTarget: Codable, Equatable, Hashable, Sendable {
+    case courseOverview(courseId: String)
+    case courseGrades(courseId: String)
+    case activity(courseId: String, activityId: String)
+    case contentItem(courseId: String, contentItemId: String)
+}
+
+public struct NotificationItem: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    /// Shared key identifying the underlying LMS entity so duplicate updates for the same content group cleanly.
+    public let contentKey: String
+    public let title: String
+    public let message: String
+    public let category: NotificationCategory
+    public let timestamp: Date
+    public let isImportant: Bool
+    public let defaultRead: Bool
+    public let target: NotificationTarget
+
+    public init(
+        id: String,
+        courseId: String,
+        contentKey: String,
+        title: String,
+        message: String,
+        category: NotificationCategory,
+        timestamp: Date,
+        isImportant: Bool,
+        defaultRead: Bool,
+        target: NotificationTarget
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.contentKey = contentKey
+        self.title = title
+        self.message = message
+        self.category = category
+        self.timestamp = timestamp
+        self.isImportant = isImportant
+        self.defaultRead = defaultRead
+        self.target = target
+    }
+}
+
+public struct AcademicSnapshot: Equatable, Sendable {
+    public let config: InstitutionConfig
+    public let terms: [AcademicTerm]
+    public let courses: [Course]
+    public let announcements: [Announcement]
+    public let modules: [ContentModule]
+    public let contentItems: [ContentItem]
+    public let activities: [Activity]
+    public let gradeCategoryWeights: [GradeCategoryWeight]
+    public let gradeItems: [GradeItem]
+    public let classSessions: [ClassSession]
+    public let externalEvents: [ExternalEvent]
+    public let notifications: [NotificationItem]
+
+    public init(
+        config: InstitutionConfig,
+        terms: [AcademicTerm],
+        courses: [Course],
+        announcements: [Announcement],
+        modules: [ContentModule],
+        contentItems: [ContentItem],
+        activities: [Activity],
+        gradeCategoryWeights: [GradeCategoryWeight],
+        gradeItems: [GradeItem],
+        classSessions: [ClassSession],
+        externalEvents: [ExternalEvent],
+        notifications: [NotificationItem]
+    ) {
+        self.config = config
+        self.terms = terms
+        self.courses = courses
+        self.announcements = announcements
+        self.modules = modules
+        self.contentItems = contentItems
+        self.activities = activities
+        self.gradeCategoryWeights = gradeCategoryWeights
+        self.gradeItems = gradeItems
+        self.classSessions = classSessions
+        self.externalEvents = externalEvents
+        self.notifications = notifications
+    }
+}
