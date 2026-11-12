@@ -61,6 +61,7 @@ class ViewerSessionManager(
 
     fun minimizeActive() {
         val active = activeViewer ?: return
+        if (active.requiresLockDownBrowser) return
         // Ensure most recently minimized sits at index 0
         sessions = listOf(active) + sessions.filterNot { it.id == active.id }
         activeViewerId = null

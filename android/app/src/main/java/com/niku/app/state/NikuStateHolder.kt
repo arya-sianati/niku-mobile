@@ -416,23 +416,43 @@ class NikuStateHolder(
             <head>
               <meta name="viewport" content="width=device-width, initial-scale=1.0" />
               <style>
+                :root { color-scheme: light dark; }
                 body { font-family: -apple-system, Roboto, sans-serif; margin: 16px; background: #f8fafc; color: #0f172a; line-height: 1.5; }
                 .banner { background: #dbeafe; color: #1e3a8a; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 14px; }
                 .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+                .meta { font-size: 12px; color: #475569; }
+                .desc { font-size: 14px; color: #334155; }
                 h2 { margin: 0 0 6px 0; font-size: 18px; }
                 label { display: block; padding: 8px 10px; margin: 6px 0; border: 1px solid #cbd5e1; border-radius: 8px; }
+                textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; background: #ffffff; color: #0f172a; }
                 button { background: #2563eb; color: #fff; border: none; padding: 11px 16px; border-radius: 10px; font-size: 15px; width: 100%; font-weight: 600; }
                 #status { margin-top: 10px; font-size: 13px; color: #059669; font-weight: 600; }
+                @media (prefers-color-scheme: dark) {
+                  body { background: #0f172a; color: #f1f5f9; }
+                  .banner { background: #1e3a8a; color: #dbeafe; }
+                  .card { background: #1e293b; border-color: #334155; }
+                  .meta, .desc { color: #cbd5e1; }
+                  label { border-color: #475569; }
+                  textarea { background: #0f172a; color: #f1f5f9; border-color: #475569; }
+                  #status { color: #34d399; }
+                }
+                html.dark body { background: #0f172a; color: #f1f5f9; }
+                html.dark .banner { background: #1e3a8a; color: #dbeafe; }
+                html.dark .card { background: #1e293b; border-color: #334155; }
+                html.dark .meta, html.dark .desc { color: #cbd5e1; }
+                html.dark label { border-color: #475569; }
+                html.dark textarea { background: #0f172a; color: #f1f5f9; border-color: #475569; }
+                html.dark #status { color: #34d399; }
               </style>
             </head>
             <body>
               <div class="banner"><strong>UCM Brightspace Demo Quiz</strong> • $timeLimitMinutes min • Local Preview Only</div>
               <div class="card">
-                <div style="font-size:12px;color:#475569;">$safeCourse</div>
+                <div class="meta">$safeCourse</div>
                 <h2>$safeTitle</h2>
-                <p style="font-size:14px;color:#334155;">$safeDesc</p>
+                <p class="desc">$safeDesc</p>
               </div>
-              <form onsubmit="document.getElementById('status').innerText='Demo response recorded in memory only (will not persist across app restart).'; return false;">
+              <form onsubmit="document.getElementById('status').innerText='Demo response recorded in memory only (will not persist across app restart).'; if (window.NikuDemoBridge && window.NikuDemoBridge.onQuizSubmitted) { window.NikuDemoBridge.onQuizSubmitted(); } return false;">
                 <div class="card">
                   <strong>Question 1 of 2</strong>
                   <p>Which architectural invariant ensures planner checkboxes never overwrite official Brightspace submissions?</p>
@@ -442,7 +462,7 @@ class NikuStateHolder(
                 <div class="card">
                   <strong>Question 2 of 2</strong>
                   <p>Notes / Scratchpad</p>
-                  <textarea rows="3" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px;" placeholder="Type a working note (state preserved while minimized)..."></textarea>
+                  <textarea rows="3" placeholder="Type a working note (state preserved while minimized)..."></textarea>
                 </div>
                 <button type="submit">Save Demo Quiz Check</button>
                 <div id="status"></div>
