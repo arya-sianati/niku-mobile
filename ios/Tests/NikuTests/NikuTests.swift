@@ -604,6 +604,46 @@ struct PhaseCTests {
         #expect(store.courseClassComparison(forCourseId: "engl2100") != nil)
         let englTrend = store.gradeTrendPoints(forCourseId: "engl2100")
         #expect(englTrend.contains { $0.classAveragePercent != nil })
+
+        // MATH 2410 (archived, classStatsPermitted == false) never leaks stats and still yields safe Analysis insights
+        let math2410Rows = store.gradableRows(forCourseId: "math2410")
+        #expect(math2410Rows.isEmpty)
+        #expect(store.courseClassComparison(forCourseId: "math2410") == nil)
+        #expect(store.gradeTrendPoints(forCourseId: "math2410").isEmpty)
+
+        let cs4120Insights = store.academicInsights(forCourseId: "cs4120")
+        #expect(cs4120Insights.contains { $0.contains("Strongest category:") })
+        #expect(cs4120Insights.contains { $0.contains("Highest weight:") })
+        #expect(cs4120Insights.allSatisfy { !$0.localizedCaseInsensitiveContains("class avg") && !$0.localizedCaseInsensitiveContains("median") })
+
+        let math3010Insights = store.academicInsights(forCourseId: "math3010")
+        #expect(!math3010Insights.isEmpty)
+        #expect(math3010Insights.allSatisfy { !$0.localizedCaseInsensitiveContains("class") })
+
+        let math2410Insights = store.academicInsights(forCourseId: "math2410")
+        #expect(math2410Insights.count == 1)
+        #expect(math2410Insights[0].contains("90.0%") && math2410Insights[0].contains("A-"))
+    }
+
+    @Test("Home upcoming tasks slice preserves overdue-first order and responds to Task Detail/Planner completion")
+    func testHomeUpcomingTasksSliceAndCompletionPreservation() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let homeTasks = Array(store.prioritizedUpcomingTasks.prefix(5))
+        #expect(homeTasks.count == 5)
+        #expect(homeTasks.first?.isOverdue(relativeTo: ref) == true)
+        #expect(homeTasks.allSatisfy { !$0.isCompletedForPlanner })
+
+        // Toggling manual completion via Planner/Task Detail removes the item from prioritizedUpcomingTasks
+        let firstId = homeTasks[0].id
+        store.toggleManualCompletion(itemId: firstId)
+        #expect(store.isManuallyCompleted(firstId) == true)
+        #expect(store.prioritizedUpcomingTasks.contains { $0.id == firstId } == false)
+
+        store.toggleManualCompletion(itemId: firstId)
+        #expect(store.isManuallyCompleted(firstId) == false)
+        #expect(store.prioritizedUpcomingTasks.contains { $0.id == firstId } == true)
     }
 
     @Test("Adaptive More tools vary per course and checklists/surveys persist across reloads")

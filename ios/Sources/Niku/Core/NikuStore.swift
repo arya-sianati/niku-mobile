@@ -297,6 +297,15 @@ public final class NikuStore {
         )
     }
 
+    public func academicInsights(forCourseId courseId: String) -> [String] {
+        guard let course = course(id: courseId) else { return [] }
+        return CourseGradesLogic.academicInsights(
+            course: course,
+            weights: gradeWeights(forCourseId: courseId),
+            rows: gradableRows(forCourseId: courseId)
+        )
+    }
+
     public func gradeItem(forActivity activity: Activity) -> GradeItem? {
         if let gradeItemId = activity.gradeItemId,
            let matched = snapshot.gradeItems.first(where: { $0.id == gradeItemId }) {

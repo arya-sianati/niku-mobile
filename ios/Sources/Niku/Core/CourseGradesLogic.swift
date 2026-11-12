@@ -198,6 +198,79 @@ public enum CourseGradesLogic {
         )
     }
 
+    private static func formattedPercent(_ value: Double) -> String {
+        String(format: "%.1f%%", value)
+    }
+
+    /// Produces factual academic insights from the student's own standing, category weights, and rows.
+    public static func academicInsights(
+        course: Course,
+        weights: [GradeCategoryWeight],
+        rows: [GradableActivityRow]
+    ) -> [String] {
+        var insights: [String] = []
+
+        let strongest = weights.max { lhs, rhs in
+            if lhs.earnedPercent != rhs.earnedPercent {
+                return lhs.earnedPercent < rhs.earnedPercent
+            }
+            return lhs.weightPercent < rhs.weightPercent
+        }
+        if let strongest {
+            insights.append(
+                "Strongest category: \(strongest.name) (\(formattedPercent(strongest.earnedPercent)) average, \(Int(strongest.weightPercent))% weight)."
+            )
+        }
+
+        if weights.count > 1 {
+            let heaviest = weights.max { lhs, rhs in
+                if lhs.weightPercent != rhs.weightPercent {
+                    return lhs.weightPercent < rhs.weightPercent
+                }
+                return lhs.earnedPercent < rhs.earnedPercent
+            }
+            if let heaviest, heaviest.id != strongest?.id {
+                insights.append(
+                    "Highest weight: \(heaviest.name) (\(Int(heaviest.weightPercent))% of course grade, currently \(formattedPercent(heaviest.earnedPercent)))."
+                )
+            } else if let lowest = weights.min(by: { $0.earnedPercent < $1.earnedPercent }) {
+                insights.append(
+                    "Biggest opportunity: \(lowest.name) (\(formattedPercent(lowest.earnedPercent)) average, \(Int(lowest.weightPercent))% weight)."
+                )
+            }
+        }
+
+        let pendingRows = rows.filter {
+            if case .graded = $0.status { return false }
+            return true
+        }
+        if !pendingRows.isEmpty {
+            let pendingWeight = pendingRows.reduce(0.0) { $0 + $1.weightPercent }
+            let itemLabel = pendingRows.count == 1 ? "item" : "items"
+            if pendingWeight > 0 {
+                insights.append(
+                    "\(pendingRows.count) ungraded \(itemLabel) remaining (\(Int(pendingWeight))% listed weight)."
+                )
+            } else {
+                insights.append("\(pendingRows.count) ungraded \(itemLabel) remaining.")
+            }
+        } else if !rows.isEmpty {
+            if rows.count == 1 {
+                insights.append("The listed gradable item has been scored.")
+            } else {
+                insights.append("All \(rows.count) listed gradable items have been scored.")
+            }
+        }
+
+        if weights.isEmpty && rows.isEmpty {
+            insights.append(
+                "Published final standing is \(formattedPercent(course.currentPercentage)) (\(course.letterGrade)). Detailed category breakdowns are unavailable for this course."
+            )
+        }
+
+        return insights
+    }
+
     /// Returns enabled adaptive More tools for a given course.
     public static func enabledTools(for course: Course) -> [CourseMoreToolKind] {
         course.enabledMoreTools

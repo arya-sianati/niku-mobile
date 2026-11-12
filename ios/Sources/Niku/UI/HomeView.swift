@@ -6,7 +6,6 @@ public struct HomeView: View {
     @Binding public var selectedTab: AppTab
     @Binding public var path: NavigationPath
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedClassItem: CalendarClassAgendaItem?
 
     public init(store: NikuStore, selectedTab: Binding<AppTab>, path: Binding<NavigationPath>) {
@@ -203,11 +202,6 @@ public struct HomeView: View {
                             task: task,
                             referenceDate: store.referenceDate,
                             calendar: store.calendar,
-                            onToggleManualCompletion: {
-                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                    store.toggleManualCompletion(itemId: task.id)
-                                }
-                            },
                             onOpenDetail: {
                                 path.append(AppRoute.taskDetail(taskId: task.id))
                             }
@@ -355,7 +349,6 @@ private struct HomeTaskRow: View {
     let task: PlannerTaskItem
     let referenceDate: Date
     let calendar: Calendar
-    let onToggleManualCompletion: () -> Void
     let onOpenDetail: () -> Void
 
     var body: some View {
@@ -363,71 +356,52 @@ private struct HomeTaskRow: View {
         let accentColor = token.color
         let accentTextColor = token.textColor
         let overdue = task.isOverdue(relativeTo: referenceDate)
-        let isSubmitted = task.brightspaceStatus.isSubmitted
         let isDone = task.isCompletedForPlanner
 
-        HStack(spacing: 10) {
-            if isSubmitted {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.title3)
-                    .foregroundStyle(CourseColorToken.emerald.textColor)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityLabel(task.brightspaceStatus.statusLabel)
-            } else {
-                Button(action: onToggleManualCompletion) {
-                    Image(systemName: task.isManuallyCompleted ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(task.isManuallyCompleted ? CourseColorToken.emerald.textColor : Color.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(task.isManuallyCompleted ? "Unmark \(task.title) done" : "Mark \(task.title) done in Planner")
-            }
+        Button(action: onOpenDetail) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(accentColor)
+                    .frame(width: 4, height: 40)
+                    .accessibilityHidden(true)
 
-            Button(action: onOpenDetail) {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(accentColor)
-                        .frame(width: 4, height: 40)
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(task.title)
+                        .font(.subheadline.weight(.semibold))
+                        .strikethrough(isDone)
+                        .foregroundStyle(isDone ? .secondary : .primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(task.title)
-                            .font(.subheadline.weight(.semibold))
-                            .strikethrough(isDone)
-                            .foregroundStyle(isDone ? .secondary : .primary)
-                            .lineLimit(2)
-
-                        HStack(spacing: 6) {
-                            if !task.isPersonal {
-                                Text(task.courseCode)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(isDone ? .secondary : accentTextColor)
-                                Text("•")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(NikuDateFormatter.deadlineLabel(
-                                for: task.dueDate,
-                                relativeTo: referenceDate,
-                                isCompleted: isDone,
-                                calendar: calendar
-                            ))
-                            .font(.caption)
-                            .foregroundStyle(overdue ? Color.red : Color.secondary)
+                    HStack(spacing: 6) {
+                        if !task.isPersonal {
+                            Text(task.courseCode)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(isDone ? .secondary : accentTextColor)
+                            Text("•")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        Text(NikuDateFormatter.deadlineLabel(
+                            for: task.dueDate,
+                            relativeTo: referenceDate,
+                            isCompleted: isDone,
+                            calendar: calendar
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(overdue ? Color.red : Color.secondary)
                     }
-
-                    Spacer(minLength: 4)
-
-                    ActivityTypeBadge(type: task.type)
                 }
-                .contentShape(Rectangle())
+
+                Spacer(minLength: 4)
+
+                ActivityTypeBadge(type: task.type)
             }
-            .buttonStyle(.plain)
+            .frame(minHeight: 44)
+            .nikuCard(padding: 12)
+            .contentShape(Rectangle())
         }
-        .nikuCard(padding: 12)
+        .buttonStyle(.plain)
     }
 }
 #endif

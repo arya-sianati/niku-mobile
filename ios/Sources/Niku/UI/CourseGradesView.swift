@@ -9,7 +9,7 @@ public struct CourseGradesView: View {
     public let course: Course
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isAnalyzeExpanded = false
+    @State private var isAnalysisExpanded = false
 
     public init(store: NikuStore, course: Course) {
         self.store = store
@@ -24,90 +24,182 @@ public struct CourseGradesView: View {
         let rows = store.gradableRows(forCourseId: course.id)
         let trendPoints = store.gradeTrendPoints(forCourseId: course.id)
         let classSummary = store.courseClassComparison(forCourseId: course.id)
+        let insights = store.academicInsights(forCourseId: course.id)
 
         List {
-            // 1. Prominent Overall Grade Card
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Overall Standing")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Text(String(format: "%.1f%%", course.currentPercentage))
-                                .font(.largeTitle.weight(.bold))
-                                .foregroundStyle(accentText)
-                        }
-                        Spacer()
-                        Text(course.letterGrade)
-                            .font(.title.weight(.bold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(accent.opacity(0.15))
-                            .foregroundStyle(accentText)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
+            // 1. Overall Grade
+            overallGradeSection(rows: rows, accent: accent, accentText: accentText)
 
-                    let gradedCount = rows.filter {
-                        if case .graded = $0.status { return true }
-                        return false
-                    }.count
-                    Text("\(gradedCount) of \(rows.count) gradable items scored • \(course.credits) Credits")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 6)
-            }
+            // 2. Gradable Activities
+            gradableActivitiesSection(rows: rows, accentText: accentText)
 
-            // 2. Expandable Analyze Section (Apple Charts + Permitted Class Comparison)
-            Section {
-                DisclosureGroup(isExpanded: Binding(
-                    get: { isAnalyzeExpanded },
-                    set: { value in
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            isAnalyzeExpanded = value
-                        }
-                    }
-                )) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if !weights.isEmpty {
-                            categoryWeightsBlock(weights: weights, accent: accent, accentText: accentText)
-                        }
+            // 3. Class Statistics (separate section after Gradable Activities; strictly gated by classStatsPermitted)
+            classStatisticsSection(rows: rows, summary: classSummary, accentText: accentText)
 
-                        if !trendPoints.isEmpty {
-                            gradeTrendBlock(points: trendPoints, accent: accent, accentText: accentText)
-                        }
-
-                        classComparisonBlock(summary: classSummary, accentText: accentText)
-                    }
-                    .padding(.vertical, 8)
-                } label: {
-                    Label("Analyze & Class Comparison", systemImage: "chart.xyaxis.line")
-                        .font(.headline)
-                }
-            }
-
-            // 3. Complete List of Gradable Activities
-            Section("Gradable Activities (\(rows.count))") {
-                if rows.isEmpty {
-                    Text("No graded or pending gradebook items yet.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(rows) { row in
-                        if let linkedId = row.linkedActivityId {
-                            NavigationLink(value: AppRoute.taskDetail(taskId: linkedId)) {
-                                GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accentText: accentText)
-                            }
-                        } else {
-                            GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accentText: accentText)
-                        }
-                    }
-                }
-            }
+            // 4. Analysis (separate expandable section at the bottom, collapsed by default)
+            analysisSection(
+                weights: weights,
+                trendPoints: trendPoints,
+                insights: insights,
+                accent: accent,
+                accentText: accentText
+            )
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
         #endif
+        .onChange(of: course.id) { _, _ in
+            isAnalysisExpanded = false
+        }
+    }
+
+    @ViewBuilder
+    private func overallGradeSection(
+        rows: [GradableActivityRow],
+        accent: Color,
+        accentText: Color
+    ) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Overall Standing")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(String(format: "%.1f%%", course.currentPercentage))
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(accentText)
+                    }
+                    Spacer()
+                    Text(course.letterGrade)
+                        .font(.title.weight(.bold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(accent.opacity(0.15))
+                        .foregroundStyle(accentText)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                let gradedCount = rows.filter {
+                    if case .graded = $0.status { return true }
+                    return false
+                }.count
+                Text("\(gradedCount) of \(rows.count) gradable items scored • \(course.credits) Credits")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    @ViewBuilder
+    private func gradableActivitiesSection(
+        rows: [GradableActivityRow],
+        accentText: Color
+    ) -> some View {
+        Section("Gradable Activities (\(rows.count))") {
+            if rows.isEmpty {
+                Text("No graded or pending gradebook items yet.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(rows) { row in
+                    if let linkedId = row.linkedActivityId {
+                        NavigationLink(value: AppRoute.taskDetail(taskId: linkedId)) {
+                            GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accentText: accentText)
+                        }
+                    } else {
+                        GradableRowCard(row: row, courseStatsPermitted: course.classStatsPermitted, accentText: accentText)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func classStatisticsSection(
+        rows: [GradableActivityRow],
+        summary: ClassStatistics?,
+        accentText: Color
+    ) -> some View {
+        Section("Class Statistics") {
+            if !course.classStatsPermitted {
+                Label(
+                    "Class comparison statistics are restricted by the instructor for \(course.code).",
+                    systemImage: "lock.fill"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 2)
+            } else if let summary {
+                let permittedCount = rows.filter { $0.classStatsPermitted && $0.classStatistics != nil }.count
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        statMetric(label: "Class Avg", value: String(format: "%.1f%%", summary.meanPercent), tint: .secondary)
+                        statMetric(label: "Median", value: String(format: "%.1f%%", summary.medianPercent), tint: .secondary)
+                        statMetric(label: "High", value: String(format: "%.0f%%", summary.highPercent), tint: accentText)
+                        statMetric(label: "Low", value: String(format: "%.0f%%", summary.lowPercent), tint: .secondary)
+                    }
+
+                    Text("Summary across \(permittedCount) instructor-permitted graded \(permittedCount == 1 ? "item" : "items").")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            } else {
+                Label(
+                    "Class comparison statistics are unavailable for \(course.code) right now.",
+                    systemImage: "chart.bar.xaxis"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func analysisSection(
+        weights: [GradeCategoryWeight],
+        trendPoints: [CourseGradeTrendPoint],
+        insights: [String],
+        accent: Color,
+        accentText: Color
+    ) -> some View {
+        Section {
+            DisclosureGroup(isExpanded: Binding(
+                get: { isAnalysisExpanded },
+                set: { value in
+                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                        isAnalysisExpanded = value
+                    }
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !weights.isEmpty {
+                        categoryWeightsBlock(weights: weights, accent: accent, accentText: accentText)
+                    }
+
+                    if !trendPoints.isEmpty {
+                        gradeTrendBlock(points: trendPoints, accent: accent, accentText: accentText)
+                    }
+
+                    if !insights.isEmpty {
+                        academicInsightsBlock(insights: insights, accentText: accentText)
+                    }
+                }
+                .padding(.vertical, 8)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Analysis", systemImage: "chart.xyaxis.line")
+                        .font(.headline)
+                    if !isAnalysisExpanded {
+                        Text("Category weights, grade trend charts & insights")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -244,26 +336,22 @@ public struct CourseGradesView: View {
     }
 
     @ViewBuilder
-    private func classComparisonBlock(summary: ClassStatistics?, accentText: Color) -> some View {
+    private func academicInsightsBlock(insights: [String], accentText: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Class Comparison")
+            Text("Academic Insights")
                 .font(.subheadline.weight(.semibold))
 
-            if course.classStatsPermitted, let summary {
-                HStack(spacing: 12) {
-                    statMetric(label: "Class Avg", value: String(format: "%.1f%%", summary.meanPercent), tint: .secondary)
-                    statMetric(label: "Median", value: String(format: "%.1f%%", summary.medianPercent), tint: .secondary)
-                    statMetric(label: "High", value: String(format: "%.0f%%", summary.highPercent), tint: accentText)
-                    statMetric(label: "Low", value: String(format: "%.0f%%", summary.lowPercent), tint: .secondary)
+            ForEach(insights, id: \.self) { insight in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(accentText)
+                        .padding(.top, 2)
+                        .accessibilityHidden(true)
+                    Text(insight)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.top, 2)
-            } else {
-                Label(
-                    "Class comparison statistics are restricted or unavailable for \(course.code).",
-                    systemImage: "lock.fill"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
         }
     }
