@@ -1,0 +1,642 @@
+#if os(iOS)
+import SwiftUI
+import UIKit
+import PDFKit
+import AVKit
+import AVFoundation
+import WebKit
+
+// MARK: - PDFKit Viewer
+
+struct NativePDFViewer: View {
+    let session: ViewerSession
+    let viewerManager: ViewerManager
+    let store: NikuStore
+
+    @State private var fileURL: URL?
+    @State private var loadError: String?
+
+    var body: some View {
+        Group {
+            if session.resource.simulateUnsupportedFormat {
+                ViewerFallbackView(
+                    icon: "exclamationmark.triangle.fill",
+                    title: "Unsupported or Unavailable PDF",
+                    message: "This sample file demonstrates safe fallback handling when a Brightspace PDF cannot be decoded.",
+                    externalURLString: session.resource.urlString
+                )
+            } else if let loadError {
+                ViewerFallbackView(
+                    icon: "wifi.slash",
+                    title: "Could Not Open PDF",
+                    message: loadError,
+                    externalURLString: session.resource.urlString
+                )
+            } else if let fileURL {
+                VStack(spacing: 0) {
+                    PDFKitRepresentableView(
+                        url: fileURL,
+                        initialPageIndex: session.state.pdfPageIndex,
+                        onPageChange: { pageIndex, totalPages in
+                            viewerManager.updateState(for: session.id) { state in
+                                state.pdfPageIndex = pageIndex
+                                state.pdfTotalPages = max(1, totalPages)
+                            }
+                        }
+                    )
+
+                    HStack(spacing: 12) {
+                        Label(
+                            "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
+                            systemImage: "doc.richtext"
+                        )
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("Cached offline")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.bar)
+                }
+            } else {
+                ProgressView("Preparing sample PDF…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: session.id) {
+            loadError = nil
+            do {
+                let url = try DemoMediaCacheService.demoPDFURL(
+                    for: session.resource,
+                    cacheDirectory: viewerManager.cacheDirectoryURL
+                )
+                fileURL = url
+                store.refreshDiskCacheSize()
+            } catch {
+                loadError = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct PDFKitRepresentableView: UIViewRepresentable {
+    let url: URL
+    let initialPageIndex: Int
+    let onPageChange: @MainActor (Int, Int) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPageChange: onPageChange)
+    }
+
+    func makeUIView(context: Context) -> PDFView {
+        let pdfView = PDFView()
+        pdfView.autoScales = true
+        pdfView.displayMode = .singlePageContinuous
+        pdfView.displayDirection = .vertical
+        pdfView.backgroundColor = .systemGroupedBackground
+
+        if let document = PDFDocument(url: url) {
+            pdfView.document = document
+            let clamped = min(max(0, initialPageIndex), max(0, document.pageCount - 1))
+            if let page = document.page(at: clamped) {
+                pdfView.go(to: page)
+            }
+            let total = document.pageCount
+            Task { @MainActor in
+                onPageChange(clamped, total)
+            }
+        }
+
+        context.coordinator.attach(to: pdfView)
+        return pdfView
+    }
+
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        context.coordinator.onPageChange = onPageChange
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var onPageChange: @MainActor (Int, Int) -> Void
+        private weak var pdfView: PDFView?
+        nonisolated(unsafe) private var observer: NSObjectProtocol?
+
+        init(onPageChange: @MainActor @escaping (Int, Int) -> Void) {
+            self.onPageChange = onPageChange
+        }
+
+        func attach(to pdfView: PDFView) {
+            self.pdfView = pdfView
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observer = NotificationCenter.default.addObserver(
+                forName: Notification.Name.PDFViewPageChanged,
+                object: pdfView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, let pdfView = self.pdfView,
+                          let doc = pdfView.document,
+                          let currentPage = pdfView.currentPage else { return }
+                    let idx = doc.index(for: currentPage)
+                    if idx != NSNotFound {
+                        self.onPageChange(idx, doc.pageCount)
+                    }
+                }
+            }
+        }
+
+        deinit {
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+    }
+}
+
+// MARK: - Rich Document / Notes Reader
+
+struct NativeDocumentViewer: View {
+    let session: ViewerSession
+    let viewerManager: ViewerManager
+
+    var body: some View {
+        let rawText = session.resource.bodyNotes.isEmpty
+            ? session.resource.summary
+            : session.resource.bodyNotes
+
+        if session.resource.simulateUnsupportedFormat || rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ViewerFallbackView(
+                icon: "doc.questionmark.fill",
+                title: "Document Preview Unavailable",
+                message: "This document format cannot be rendered offline. You can open the original resource link in the system browser.",
+                externalURLString: session.resource.urlString
+            )
+        } else {
+            VStack(spacing: 0) {
+                RichDocumentTextView(
+                    title: session.resource.title,
+                    subtitle: session.resource.subtitle,
+                    markdownBody: rawText,
+                    initialOffsetY: session.state.documentScrollOffset,
+                    onScrollOffsetChange: { newY in
+                        viewerManager.updateState(for: session.id) { state in
+                            state.documentScrollOffset = newY
+                        }
+                    }
+                )
+
+                HStack {
+                    Label("Document Reader", systemImage: "doc.text")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if session.state.documentScrollOffset > 10 {
+                        Text("Scroll position saved")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.bar)
+            }
+        }
+    }
+}
+
+private struct RichDocumentTextView: UIViewRepresentable {
+    let title: String
+    let subtitle: String
+    let markdownBody: String
+    let initialOffsetY: Double
+    let onScrollOffsetChange: @MainActor (Double) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(initialOffsetY: initialOffsetY, onScrollOffsetChange: onScrollOffsetChange)
+    }
+
+    func makeUIView(context: Context) -> UITextView {
+        let textView = UITextView()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.backgroundColor = .systemBackground
+        textView.textContainerInset = UIEdgeInsets(top: 20, left: 18, bottom: 32, right: 18)
+        textView.attributedText = buildAttributedContent()
+        textView.delegate = context.coordinator
+
+        let targetY = max(0, initialOffsetY)
+        if targetY > 0 {
+            DispatchQueue.main.async {
+                textView.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
+                context.coordinator.didApplyInitialOffset = true
+            }
+        } else {
+            context.coordinator.didApplyInitialOffset = true
+        }
+
+        return textView
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        context.coordinator.onScrollOffsetChange = onScrollOffsetChange
+    }
+
+    private func buildAttributedContent() -> NSAttributedString {
+        let result = NSMutableAttributedString()
+
+        let titleFont = UIFont.preferredFont(forTextStyle: .title2)
+        let boldTitle = UIFont.systemFont(ofSize: titleFont.pointSize, weight: .bold)
+        result.append(NSAttributedString(string: "\(title)\n", attributes: [
+            .font: boldTitle,
+            .foregroundColor: UIColor.label
+        ]))
+
+        result.append(NSAttributedString(string: "\(subtitle)\n\n", attributes: [
+            .font: UIFont.preferredFont(forTextStyle: .subheadline),
+            .foregroundColor: UIColor.secondaryLabel
+        ]))
+
+        let lines = markdownBody.components(separatedBy: .newlines)
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body)
+        let headingFont = UIFont.systemFont(ofSize: bodyFont.pointSize + 2, weight: .semibold)
+        let majorHeadingFont = UIFont.systemFont(ofSize: bodyFont.pointSize + 4, weight: .bold)
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("## ") {
+                let heading = String(trimmed.dropFirst(3))
+                result.append(NSAttributedString(string: "\n\(heading)\n", attributes: [
+                    .font: headingFont,
+                    .foregroundColor: UIColor.label
+                ]))
+            } else if trimmed.hasPrefix("# ") {
+                let heading = String(trimmed.dropFirst(2))
+                result.append(NSAttributedString(string: "\n\(heading)\n", attributes: [
+                    .font: majorHeadingFont,
+                    .foregroundColor: UIColor.label
+                ]))
+            } else {
+                let paragraphStyle = NSMutableParagraphStyle()
+                paragraphStyle.lineSpacing = 4
+                paragraphStyle.paragraphSpacing = 6
+
+                if let parsed = try? AttributedString(markdown: trimmed) {
+                    let mutable = NSMutableAttributedString(parsed)
+                    let fullRange = NSRange(location: 0, length: mutable.length)
+                    mutable.addAttribute(.foregroundColor, value: UIColor.label, range: fullRange)
+                    mutable.addAttribute(.paragraphStyle, value: paragraphStyle, range: fullRange)
+                    mutable.enumerateAttribute(.font, in: fullRange) { value, range, _ in
+                        if value == nil {
+                            mutable.addAttribute(.font, value: bodyFont, range: range)
+                        }
+                    }
+                    result.append(mutable)
+                    result.append(NSAttributedString(string: "\n"))
+                } else {
+                    result.append(NSAttributedString(string: "\(trimmed)\n", attributes: [
+                        .font: bodyFont,
+                        .foregroundColor: UIColor.label,
+                        .paragraphStyle: paragraphStyle
+                    ]))
+                }
+            }
+        }
+        return result
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var didApplyInitialOffset = false
+        let initialOffsetY: Double
+        var onScrollOffsetChange: @MainActor (Double) -> Void
+
+        init(initialOffsetY: Double, onScrollOffsetChange: @MainActor @escaping (Double) -> Void) {
+            self.initialOffsetY = initialOffsetY
+            self.onScrollOffsetChange = onScrollOffsetChange
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard didApplyInitialOffset else { return }
+            let y = max(0, Double(scrollView.contentOffset.y))
+            onScrollOffsetChange(y)
+        }
+    }
+}
+
+// MARK: - AVKit Video Viewer
+
+struct NativeVideoViewer: View {
+    let session: ViewerSession
+    let viewerManager: ViewerManager
+    let store: NikuStore
+
+    @State private var player: AVPlayer?
+    @State private var loadError: String?
+    @State private var isLoading = true
+
+    var body: some View {
+        Group {
+            if session.resource.simulateUnsupportedFormat {
+                ViewerFallbackView(
+                    icon: "film.stack",
+                    title: "Video Playback Unavailable",
+                    message: "Simulated unsupported or offline video stream. Open externally or retry once network access is restored.",
+                    externalURLString: session.resource.urlString
+                )
+            } else if let loadError {
+                ViewerFallbackView(
+                    icon: "exclamationmark.triangle",
+                    title: "Video Could Not Be Loaded",
+                    message: loadError,
+                    externalURLString: session.resource.urlString
+                )
+            } else if let player {
+                VStack(spacing: 0) {
+                    VideoPlayer(player: player)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.black)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(session.resource.title)
+                            .font(.subheadline.weight(.semibold))
+                        if !session.resource.summary.isEmpty {
+                            Text(session.resource.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Local demo MP4 cached cleanly • Playback timestamp is preserved across minimize/restore.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground))
+                }
+            } else {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Generating offline demo video clip…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: session.id) {
+            await preparePlayer()
+        }
+        .onDisappear {
+            if let player {
+                let currentSeconds = player.currentTime().seconds
+                if currentSeconds.isFinite && currentSeconds >= 0 {
+                    viewerManager.updateState(for: session.id) { state in
+                        state.videoPlaybackSeconds = currentSeconds
+                    }
+                }
+                player.pause()
+            }
+        }
+    }
+
+    @MainActor
+    private func preparePlayer() async {
+        isLoading = true
+        loadError = nil
+        do {
+            let url = try await DemoMediaCacheService.demoVideoURL(
+                for: session.resource,
+                cacheDirectory: viewerManager.cacheDirectoryURL
+            )
+            store.refreshDiskCacheSize()
+            let acquiredPlayer = viewerManager.retainedVideoPlayer(for: session.id, url: url)
+            let savedSeconds = session.state.videoPlaybackSeconds
+            if savedSeconds > 0.2 {
+                let targetTime = CMTime(seconds: savedSeconds, preferredTimescale: 600)
+                await acquiredPlayer.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            self.player = acquiredPlayer
+            self.isLoading = false
+        } catch {
+            self.loadError = error.localizedDescription
+            self.isLoading = false
+        }
+    }
+}
+
+// MARK: - WKWebView Retained Pool Viewer + LockDown Browser Block Screen
+
+struct NativeWebViewer: View {
+    let session: ViewerSession
+    let viewerManager: ViewerManager
+
+    @State private var webSnapshotState = WebNavigationSnapshot()
+
+    var body: some View {
+        if session.resource.requiresLockDownBrowser {
+            LockDownBrowserRestrictedView(resource: session.resource)
+        } else {
+            VStack(spacing: 0) {
+                if webSnapshotState.isLoading {
+                    ProgressView(value: webSnapshotState.estimatedProgress)
+                        .progressViewStyle(.linear)
+                }
+
+                if let errorDescription = webSnapshotState.offlineErrorMessage {
+                    ViewerFallbackView(
+                        icon: "wifi.slash",
+                        title: "Page Unavailable Offline",
+                        message: "\(errorDescription)\n\nYou can load a local Brightspace offline preview or open the link in the system browser.",
+                        externalURLString: session.resource.urlString,
+                        secondaryButtonTitle: "Load Offline Preview",
+                        onSecondaryAction: {
+                            viewerManager.loadOfflineFallbackHTML(for: session)
+                            webSnapshotState.offlineErrorMessage = nil
+                        }
+                    )
+                } else {
+                    RetainedWKWebViewRepresentable(
+                        session: session,
+                        viewerManager: viewerManager,
+                        navigationSnapshot: $webSnapshotState
+                    )
+                }
+
+                Divider()
+                HStack(spacing: 20) {
+                    Button {
+                        viewerManager.webView(for: session.id)?.goBack()
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                    }
+                    .disabled(!webSnapshotState.canGoBack)
+                    .accessibilityLabel("Back")
+
+                    Button {
+                        viewerManager.webView(for: session.id)?.goForward()
+                    } label: {
+                        Image(systemName: "chevron.forward")
+                    }
+                    .disabled(!webSnapshotState.canGoForward)
+                    .accessibilityLabel("Forward")
+
+                    Button {
+                        viewerManager.reloadWebView(for: session)
+                        webSnapshotState.offlineErrorMessage = nil
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Reload")
+
+                    Spacer()
+
+                    if session.state.hasActiveQuizOrForm {
+                        Label("Form Active", systemImage: "exclamationmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(CourseColorToken.amber.color)
+                    }
+
+                    if let externalURL = systemBrowserURL(for: session) {
+                        Button {
+                            UIApplication.shared.open(externalURL)
+                        } label: {
+                            Label("System Browser", systemImage: "safari")
+                                .font(.subheadline.weight(.medium))
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.bar)
+            }
+        }
+    }
+
+    private func systemBrowserURL(for session: ViewerSession) -> URL? {
+        let raw = session.state.webCurrentURLString ?? session.resource.urlString
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+}
+
+struct WebNavigationSnapshot: Equatable {
+    var isLoading: Bool = false
+    var estimatedProgress: Double = 0
+    var canGoBack: Bool = false
+    var canGoForward: Bool = false
+    var offlineErrorMessage: String?
+}
+
+private struct RetainedWKWebViewRepresentable: UIViewRepresentable {
+    let session: ViewerSession
+    let viewerManager: ViewerManager
+    @Binding var navigationSnapshot: WebNavigationSnapshot
+
+    func makeUIView(context: Context) -> WKWebView {
+        viewerManager.acquireWebView(for: session) { updatedSnapshot in
+            navigationSnapshot = updatedSnapshot
+        }
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        viewerManager.bindNavigationSnapshotCallback(for: session.id) { updatedSnapshot in
+            navigationSnapshot = updatedSnapshot
+        }
+    }
+}
+
+private struct LockDownBrowserRestrictedView: View {
+    let resource: ViewerResource
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.largeTitle)
+                        .foregroundStyle(CourseColorToken.rose.color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Respondus LockDown Browser Required")
+                            .font(.headline)
+                        Text(resource.title)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Text("Proctored UCM assessments configured with Respondus LockDown Browser cannot be launched inside Niku's in-app WebView, cannot be minimized to the floating bar, and do not bypass exam security controls.")
+                    .font(.body)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What you can do:")
+                        .font(.subheadline.weight(.semibold))
+                    Label("Open Brightspace on your managed Windows/macOS computer or iPad with Respondus LockDown Browser installed.", systemImage: "desktopcomputer")
+                    Label("Review your syllabus, formula sheet, and checklist items here beforehand.", systemImage: "checklist")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                Text("Demo Mode Notice: Brightspace LMS proctoring APIs are not connected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(20)
+        }
+    }
+}
+
+private struct ViewerFallbackView: View {
+    let icon: String
+    let title: String
+    let message: String
+    let externalURLString: String
+    var secondaryButtonTitle: String? = nil
+    var onSecondaryAction: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 42))
+                .foregroundStyle(.secondary)
+            Text(title)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+
+            if let secondaryButtonTitle, let onSecondaryAction {
+                Button(secondaryButtonTitle) {
+                    onSecondaryAction()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            if let url = URL(string: externalURLString),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                Button("Open in System Browser") {
+                    UIApplication.shared.open(url)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+    }
+}
+#endif

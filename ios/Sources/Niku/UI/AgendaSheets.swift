@@ -144,11 +144,18 @@ public struct ContentItemPreviewView: View {
     public let store: NikuStore
     public let courseId: String
     public let contentId: String
+    public var onOpenInViewer: ((ContentItem) -> Void)?
 
-    public init(store: NikuStore, courseId: String, contentId: String) {
+    public init(
+        store: NikuStore,
+        courseId: String,
+        contentId: String,
+        onOpenInViewer: ((ContentItem) -> Void)? = nil
+    ) {
         self.store = store
         self.courseId = courseId
         self.contentId = contentId
+        self.onOpenInViewer = onOpenInViewer
     }
 
     public var body: some View {
@@ -207,10 +214,15 @@ public struct ContentItemPreviewView: View {
                     }
                 }
 
-                Section {
-                    Text("Native in-app PDF, Video, Document, and Web viewers arrive in Phase C.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if let onOpenInViewer {
+                    Section {
+                        Button {
+                            onOpenInViewer(item)
+                        } label: {
+                            Label("Open in Native Viewer", systemImage: viewerIcon(for: item.kind))
+                                .font(.headline)
+                        }
+                    }
                 }
             } else {
                 Text("Content item not found.")
@@ -221,6 +233,15 @@ public struct ContentItemPreviewView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+    }
+
+    private func viewerIcon(for kind: ContentItemKind) -> String {
+        switch kind {
+        case .pdf: return "doc.richtext.fill"
+        case .document, .reading: return "doc.text.fill"
+        case .video: return "play.rectangle.fill"
+        case .webLink, .quizLink: return "safari.fill"
+        }
     }
 
     private func iconName(for kind: ContentItemKind) -> String {

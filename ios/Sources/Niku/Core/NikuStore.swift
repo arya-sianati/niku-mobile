@@ -16,20 +16,24 @@ public final class NikuStore {
 
     /// Active reference timestamp (defaults to current time in app; injectable in tests).
     public var referenceDate: Date
+    public private(set) var diskCacheBytes: Int64 = 0
 
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
+    public let diskCacheDirectoryURL: URL
     public let calendar: Calendar
 
     public init(
         dataProvider: any AcademicDataProvider = DemoAcademicRepository(),
         persistence: any PersistenceBackend = ApplicationSupportPersistenceBackend(),
+        diskCacheDirectoryURL: URL = DiskCacheManager.defaultViewerCacheDirectoryURL(),
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
         preloadedSnapshot: AcademicSnapshot? = nil
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
+        self.diskCacheDirectoryURL = diskCacheDirectoryURL
         self.referenceDate = referenceDate
         self.calendar = calendar
 
@@ -84,6 +88,7 @@ public final class NikuStore {
         if needsPersist {
             persist()
         }
+        self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
     }
 
     public func refresh(at newReferenceDate: Date = Date()) async {
@@ -471,11 +476,19 @@ public final class NikuStore {
         )
     }
 
+    public var totalCacheBytes: Int64 {
+        persistedState.simulatedCacheBytes + diskCacheBytes
+    }
+
     public var formattedCacheSize: String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useKB, .useMB, .useGB]
         formatter.countStyle = .file
-        return formatter.string(fromByteCount: persistedState.simulatedCacheBytes)
+        return formatter.string(fromByteCount: totalCacheBytes)
+    }
+
+    public func refreshDiskCacheSize() {
+        diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
     }
 
     // MARK: - Mutations (Persisted vs Session-Only)
@@ -684,6 +697,8 @@ public final class NikuStore {
 
     public func clearCache() {
         persistedState.simulatedCacheBytes = 0
+        DiskCacheManager.clearDirectory(at: diskCacheDirectoryURL)
+        diskCacheBytes = 0
         persist()
     }
 

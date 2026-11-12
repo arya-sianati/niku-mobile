@@ -193,10 +193,13 @@ public struct SettingsView: View {
                     store.clearCache()
                     cacheClearedFeedback = true
                 }
-                .disabled(store.persistedState.simulatedCacheBytes == 0)
+                .disabled(store.totalCacheBytes == 0)
+                .onAppear {
+                    store.refreshDiskCacheSize()
+                }
 
                 if cacheClearedFeedback {
-                    Text("Demo offline cache cleared.")
+                    Text("Demo offline & viewer cache cleared.")
                         .font(.caption)
                         .foregroundStyle(CourseColorToken.emerald.color)
                 }

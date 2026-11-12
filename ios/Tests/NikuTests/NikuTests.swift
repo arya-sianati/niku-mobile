@@ -625,3 +625,153 @@ struct PhaseCTests {
         #expect(!(store.activity(id: "act-cs4120-poc")?.referenceAttachments.isEmpty ?? true))
     }
 }
+
+@Suite("Phase D: Viewer Stack State, Pool Eviction, Quiz Guard & Disk Cache")
+@MainActor
+struct PhaseDTests {
+    private func sampleResource(id: String, kind: ViewerKind = .pdf, isQuiz: Bool = false) -> ViewerResource {
+        ViewerResource(
+            id: id,
+            title: "Resource \(id)",
+            subtitle: "CS 4120 • Sample",
+            kind: kind,
+            courseId: "cs4120",
+            courseColor: .cobalt,
+            urlString: "https://brightspace.ucm.demo/\(id)",
+            summary: "Summary \(id)",
+            bodyNotes: "Notes \(id)",
+            isQuizOrFormCandidate: isQuiz
+        )
+    }
+
+    @Test("Minimize, restore, most-recent ordering, duplicate-open reuse, and preserved viewer state")
+    func testViewerMinimizeRestoreAndStatePreservation() {
+        let t0 = makeReferenceDate(hour: 10, minute: 0)
+        var stack = ViewerStackState()
+
+        let pdf = sampleResource(id: "r-pdf", kind: .pdf)
+        let video = sampleResource(id: "r-video", kind: .video)
+
+        // Open PDF at t0, advance to page 2 of 4, then minimize at t1
+        _ = stack.open(pdf, at: t0)
+        stack.updateState(for: "r-pdf") { state in
+            state.pdfPageIndex = 1
+            state.pdfTotalPages = 4
+        }
+        #expect(stack.activeSession?.id == "r-pdf")
+        stack.minimizeActive(at: t0.addingTimeInterval(60))
+        #expect(stack.activeSession == nil)
+        #expect(stack.minimizedSessions.map(\.id) == ["r-pdf"])
+        #expect(stack.mostRecentMinimizedSession?.state.progressSummary(for: .pdf) == "Page 2 of 4")
+
+        // Open Video at t2, advance playback to 2.5s, minimize at t3 -> Video becomes most recent minimized
+        _ = stack.open(video, at: t0.addingTimeInterval(120))
+        stack.updateState(for: "r-video") { state in
+            state.videoPlaybackSeconds = 2.5
+        }
+        stack.minimizeActive(at: t0.addingTimeInterval(180))
+        #expect(stack.minimizedSessions.map(\.id) == ["r-video", "r-pdf"])
+        #expect(stack.mostRecentMinimizedSession?.id == "r-video")
+
+        // Restoring PDF removes it from minimized bar while keeping its saved page 2 of 4; minimizing puts it back on top
+        stack.restore(sessionId: "r-pdf", at: t0.addingTimeInterval(240))
+        #expect(stack.activeSession?.id == "r-pdf")
+        #expect(stack.activeSession?.state.pdfPageIndex == 1)
+        #expect(stack.minimizedSessions.map(\.id) == ["r-video"])
+
+        // Opening an already-existing minimized resource reuses its live session without creating duplicates
+        let reopenResult = stack.open(video, at: t0.addingTimeInterval(300))
+        #expect(reopenResult.evictedSessionIds.isEmpty)
+        #expect(stack.sessions.count == 2)
+        #expect(stack.activeSession?.state.videoPlaybackSeconds == 2.5)
+    }
+
+    @Test("Bounded viewer pool caps retained sessions at 5 and evicts LRU session")
+    func testBoundedPoolEvictionAtMaxSessions() {
+        let t0 = makeReferenceDate(hour: 11, minute: 0)
+        var stack = ViewerStackState()
+        #expect(ViewerStackState.maxSessions == 5)
+
+        for i in 1...5 {
+            let res = sampleResource(id: "web-\(i)", kind: .web)
+            let result = stack.open(res, at: t0.addingTimeInterval(Double(i * 10)))
+            #expect(result.evictedSessionIds.isEmpty)
+            stack.minimizeActive(at: t0.addingTimeInterval(Double(i * 10 + 5)))
+        }
+        #expect(stack.sessions.count == 5)
+
+        // Touch web-1 so web-2 becomes least-recently accessed
+        stack.restore(sessionId: "web-1", at: t0.addingTimeInterval(100))
+        stack.minimizeActive(at: t0.addingTimeInterval(105))
+
+        // Opening a 6th viewer must evict web-2 (LRU) and return its ID
+        let sixthResult = stack.open(sampleResource(id: "web-6", kind: .web), at: t0.addingTimeInterval(120))
+        #expect(stack.sessions.count == 5)
+        #expect(sixthResult.evictedSessionIds == ["web-2"])
+        #expect(stack.sessions.contains { $0.id == "web-2" } == false)
+        #expect(stack.activeSession?.id == "web-6")
+    }
+
+    @Test("Closing viewer with active quiz or form warns before discarding and notes termination loss")
+    func testActiveQuizCloseConfirmationGuard() {
+        let t0 = makeReferenceDate(hour: 12, minute: 0)
+        var stack = ViewerStackState()
+
+        let quiz = sampleResource(id: "quiz-1", kind: .web, isQuiz: true)
+        _ = stack.open(quiz, at: t0)
+        stack.updateState(for: "quiz-1") { $0.hasActiveQuizOrForm = true }
+        stack.minimizeActive(at: t0.addingTimeInterval(10))
+
+        // Non-active session closes immediately without confirmation
+        let doc = sampleResource(id: "doc-1", kind: .document)
+        _ = stack.open(doc, at: t0.addingTimeInterval(20))
+        let docClose = stack.requestClose(sessionId: "doc-1")
+        #expect(docClose == .closed(evictedSessionId: "doc-1"))
+
+        // Active quiz session requires explicit confirmation and warns about app termination
+        let quizClose = stack.requestClose(sessionId: "quiz-1")
+        if case .requiresConfirmation(let session, let message) = quizClose {
+            #expect(session.id == "quiz-1")
+            #expect(message.localizedCaseInsensitiveContains("termination"))
+            // Session must remain intact until confirmForceClose is called
+            #expect(stack.sessions.contains { $0.id == "quiz-1" })
+        } else {
+            Issue.record("Expected requiresConfirmation for active quiz session, got \(quizClose)")
+        }
+
+        stack.confirmForceClose(sessionId: "quiz-1")
+        #expect(stack.sessions.contains { $0.id == "quiz-1" } == false)
+    }
+
+    @Test("DiskCacheManager measures and clears real files in cache directory and updates NikuStore")
+    func testDiskCacheSizeMeasurementAndClearCache() throws {
+        let tempCacheDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("niku-cache-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempCacheDir) }
+
+        DiskCacheManager.ensureDirectoryExists(at: tempCacheDir)
+        let pdfFile = tempCacheDir.appendingPathComponent("lecture9.pdf")
+        let mp4File = tempCacheDir.appendingPathComponent("walkthrough.mp4")
+        try Data(repeating: 0x25, count: 4096).write(to: pdfFile)
+        try Data(repeating: 0x00, count: 8192).write(to: mp4File)
+
+        let measuredBytes = DiskCacheManager.directorySizeBytes(at: tempCacheDir)
+        #expect(measuredBytes == 12_288)
+
+        let store = NikuStore(
+            persistence: InMemoryPersistenceBackend(),
+            diskCacheDirectoryURL: tempCacheDir,
+            referenceDate: makeReferenceDate()
+        )
+        #expect(store.diskCacheBytes == 12_288)
+        #expect(store.totalCacheBytes == store.persistedState.simulatedCacheBytes + 12_288)
+
+        store.clearCache()
+        #expect(store.diskCacheBytes == 0)
+        #expect(store.persistedState.simulatedCacheBytes == 0)
+        #expect(store.totalCacheBytes == 0)
+        #expect(DiskCacheManager.directorySizeBytes(at: tempCacheDir) == 0)
+        #expect(FileManager.default.fileExists(atPath: pdfFile.path) == false)
+        #expect(FileManager.default.fileExists(atPath: mp4File.path) == false)
+    }
+}

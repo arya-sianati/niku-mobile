@@ -132,7 +132,7 @@ public struct TaskDetailView: View {
         .alert("Brightspace Web Demo", isPresented: $showingPhaseCQuizNotice) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("In-app WKWebView quiz runner opens in Phase D.")
+            Text("In-app WKWebView quiz runner requires an active ViewerManager context.")
         }
     }
 
