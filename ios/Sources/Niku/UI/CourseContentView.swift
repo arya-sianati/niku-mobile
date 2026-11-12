@@ -12,7 +12,7 @@ public struct CourseContentView: View {
 
     public var body: some View {
         let rootModules = store.rootModules(forCourseId: course.id)
-        let accent = store.courseColor(for: course.id).color
+        let accent = store.courseColor(for: course.id).textColor
 
         List {
             if rootModules.isEmpty {
@@ -74,7 +74,8 @@ public struct CourseModuleDetailView: View {
         let module = store.module(id: moduleId)
         let submodules = store.submodules(forParentModuleId: moduleId, courseId: courseId)
         let items = store.contentItems(forModuleId: moduleId)
-        let accent = store.courseColor(for: courseId).color
+        let accentToken = store.courseColor(for: courseId)
+        let accentText = accentToken.textColor
 
         ScrollViewReader { proxy in
             List {
@@ -96,7 +97,7 @@ public struct CourseModuleDetailView: View {
                         ForEach(submodules) { sub in
                             let progress = store.moduleCompletionProgress(moduleId: sub.id, courseId: courseId)
                             NavigationLink(value: AppRoute.courseModule(courseId: courseId, moduleId: sub.id)) {
-                                ModuleFolderRow(module: sub, progress: progress, accent: accent)
+                                ModuleFolderRow(module: sub, progress: progress, accent: accentText)
                             }
                         }
                     }
@@ -109,11 +110,11 @@ public struct CourseModuleDetailView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(items) { item in
-                            let highlightColor: Color? = item.id == highlightedContentId ? accent.opacity(0.14) : nil
+                            let highlightColor: Color? = item.id == highlightedContentId ? accentToken.color.opacity(0.14) : nil
                             ContentItemRow(
                                 item: item,
                                 isCompleted: store.isContentCompleted(item.id),
-                                accent: accent,
+                                accent: accentText,
                                 onToggleCompleted: {
                                     withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
                                         store.toggleContentCompletion(contentId: item.id)
@@ -197,7 +198,7 @@ private struct ContentItemRow: View {
             Button(action: onToggleCompleted) {
                 Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isCompleted ? CourseColorToken.emerald.color : Color.secondary)
+                    .foregroundStyle(isCompleted ? CourseColorToken.emerald.textColor : Color.secondary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isCompleted ? "Mark \(item.title) incomplete" : "Mark \(item.title) complete")

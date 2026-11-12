@@ -52,8 +52,8 @@ import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.SectionHeader
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
-import com.niku.app.ui.theme.toColor
 
 @Composable
 fun CourseMoreTab(
@@ -131,7 +131,7 @@ fun CourseMoreTab(
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = null,
-                                        tint = colorToken.toColor(),
+                                        tint = colorToken.accessibleInk(isDark),
                                         modifier = Modifier
                                             .padding(8.dp)
                                             .size(20.dp)
@@ -261,7 +261,7 @@ private fun CourseMoreToolSubscreen(
     isDark: Boolean,
     state: NikuStateHolder
 ) {
-    val accent = colorToken.toColor()
+    val accent = colorToken.accessibleInk(isDark)
     val (title, _, _) = describeMoreTool(kind, bundle)
 
     Column(modifier = Modifier.fillMaxSize()) {

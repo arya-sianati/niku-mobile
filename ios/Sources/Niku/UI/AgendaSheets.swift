@@ -32,7 +32,7 @@ public struct ClassSessionDetailSheet: View {
                             HStack(spacing: 6) {
                                 Text(item.session.courseCode)
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(item.courseColor.color)
+                                    .foregroundStyle(item.courseColor.textColor)
                                 Text("• \(item.session.sessionType)")
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
@@ -105,7 +105,7 @@ public struct ExternalEventDetailSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.event.category.uppercased())
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(CourseColorToken.teal.color)
+                            .foregroundStyle(CourseColorToken.teal.textColor)
                         Text(item.event.title)
                             .font(.headline)
                     }
@@ -161,7 +161,7 @@ public struct ContentItemPreviewView: View {
     public var body: some View {
         let course = store.course(id: courseId)
         let item = store.contentItem(id: contentId)
-        let color = store.courseColor(for: courseId).color
+        let colorToken = store.courseColor(for: courseId)
 
         List {
             if let item {
@@ -169,7 +169,7 @@ public struct ContentItemPreviewView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if let course {
                             HStack(spacing: 6) {
-                                CourseColorDot(color: color)
+                                CourseColorDot(color: colorToken.color)
                                 Text("\(course.code) • \(course.title)")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
@@ -182,8 +182,8 @@ public struct ContentItemPreviewView: View {
                                 .font(.caption.weight(.medium))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(color.opacity(0.14))
-                                .foregroundStyle(color)
+                                .background(colorToken.color.opacity(0.14))
+                                .foregroundStyle(colorToken.textColor)
                                 .clipShape(Capsule())
                             Text(item.durationOrSizeLabel)
                                 .font(.caption)
@@ -207,7 +207,7 @@ public struct ContentItemPreviewView: View {
                     } label: {
                         HStack {
                             Image(systemName: completed ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(completed ? CourseColorToken.emerald.color : .secondary)
+                                .foregroundStyle(completed ? CourseColorToken.emerald.textColor : .secondary)
                             Text(completed ? "Marked as Reviewed" : "Mark as Reviewed")
                                 .foregroundStyle(.primary)
                         }

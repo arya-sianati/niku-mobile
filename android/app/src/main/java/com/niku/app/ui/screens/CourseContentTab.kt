@@ -406,7 +406,7 @@ private fun ContentTopicRow(
     onToggleCompleted: () -> Unit,
     onOpen: () -> Unit
 ) {
-    val accent = colorToken.toColor()
+    val accent = colorToken.accessibleInk(isDark)
     Row(
         modifier = Modifier
             .fillMaxWidth()

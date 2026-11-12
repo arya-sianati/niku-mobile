@@ -12,7 +12,7 @@ public struct CourseMoreView: View {
 
     public var body: some View {
         let tools = store.enabledMoreTools(forCourseId: course.id)
-        let accent = store.courseColor(for: course.id).color
+        let accentToken = store.courseColor(for: course.id)
 
         List {
             Section {
@@ -21,9 +21,9 @@ public struct CourseMoreView: View {
                         HStack(spacing: 12) {
                             Image(systemName: iconName(for: tool))
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(accentToken.textColor)
                                 .frame(width: 28, height: 28)
-                                .background(accent.opacity(0.14))
+                                .background(accentToken.color.opacity(0.14))
                                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -78,7 +78,7 @@ public struct CourseMoreToolDetailView: View {
 
     public var body: some View {
         let moreData = store.moreData(forCourseId: courseId)
-        let accent = store.courseColor(for: courseId).color
+        let accent = store.courseColor(for: courseId).textColor
 
         List {
             switch tool {
@@ -108,7 +108,7 @@ public struct CourseMoreToolDetailView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(checked ? CourseColorToken.emerald.color : .secondary)
+                                    .foregroundStyle(checked ? CourseColorToken.emerald.textColor : .secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title)
                                         .font(.subheadline.weight(.semibold))
@@ -152,7 +152,7 @@ public struct CourseMoreToolDetailView: View {
                         if let submitted {
                             Label("Response Recorded (Demo): \(submitted)", systemImage: "checkmark.seal.fill")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(CourseColorToken.emerald.color)
+                                .foregroundStyle(CourseColorToken.emerald.textColor)
                         } else {
                             Button("Submit Survey (Demo)") {
                                 store.submitSurvey(surveyId: survey.id, option: currentChoice)
@@ -181,7 +181,7 @@ public struct CourseMoreToolDetailView: View {
                             if let label = award.earnedDateLabel {
                                 Text(label)
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(award.earned ? CourseColorToken.emerald.color : .secondary)
+                                    .foregroundStyle(award.earned ? CourseColorToken.emerald.textColor : .secondary)
                             }
                         }
                     }

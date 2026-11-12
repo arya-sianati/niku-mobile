@@ -462,7 +462,7 @@ struct MinimizedViewerBar: View {
 
                         Image(systemName: recent.resource.kind.systemImageName)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle((recent.resource.courseColor ?? .cobalt).color)
+                            .foregroundStyle((recent.resource.courseColor ?? .cobalt).textColor)
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(recent.resource.title)
@@ -554,7 +554,7 @@ struct MinimizedViewersSwitcherSheet: View {
                                             .frame(width: 4, height: 34)
 
                                         Image(systemName: session.resource.kind.systemImageName)
-                                            .foregroundStyle((session.resource.courseColor ?? .cobalt).color)
+                                            .foregroundStyle((session.resource.courseColor ?? .cobalt).textColor)
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(session.resource.title)

@@ -281,7 +281,7 @@ public struct CourseCustomizationView: View {
                                     store.toggleCourseFavorite(courseId: course.id)
                                 } label: {
                                     Image(systemName: isFav ? "star.fill" : "star")
-                                        .foregroundStyle(isFav ? CourseColorToken.amber.color : .secondary)
+                                        .foregroundStyle(isFav ? CourseColorToken.amber.textColor : .secondary)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(isFav ? "Unfavorite \(course.code)" : "Favorite \(course.code)")

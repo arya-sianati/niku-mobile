@@ -213,7 +213,7 @@ public struct TaskDetailView: View {
                 HStack(spacing: 12) {
                     Image(systemName: isManual ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
-                        .foregroundStyle(isManual ? CourseColorToken.emerald.color : .secondary)
+                        .foregroundStyle(isManual ? CourseColorToken.emerald.textColor : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(isManual ? "Marked Done in Planner" : "Mark Done in Planner")
                             .font(.body.weight(.medium))
@@ -247,7 +247,7 @@ public struct TaskDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Submitted (Simulated Demo)", systemImage: "checkmark.seal.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(CourseColorToken.emerald.color)
+                        .foregroundStyle(CourseColorToken.emerald.textColor)
                     Text("Recorded \(NikuDateFormatter.shortDateTime(submittedAt))")
                         .font(.caption)
                         .foregroundStyle(.secondary)

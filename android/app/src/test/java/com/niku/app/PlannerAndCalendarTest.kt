@@ -201,4 +201,38 @@ class PlannerAndCalendarTest {
         assertFalse(reloaded.persisted.calendarShowWeekends)
         assertEquals(5, reloaded.visibleWeekDaysForOffset(0).size)
     }
+
+    @Test
+    fun calendarShowWeekendsFalseClampsWeekendSelectionAndJumpTodayToWeekdays() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(
+            DemoAcademicRepository(timeZone = tz),
+            store,
+            FixedClock(wednesday1300),
+            tz
+        )
+
+        // Selecting Saturday then hiding weekends clamps back to Friday
+        state.selectCalendarDate(DayKey(2026, 11, 14))
+        state.setCalendarShowWeekends(false)
+        assertEquals(DayKey(2026, 11, 13), state.calendarSelectedDate)
+
+        // Selecting Sunday with weekends enabled, then disabling weekends, clamps forward to Monday
+        state.setCalendarShowWeekends(true)
+        state.selectCalendarDate(DayKey(2026, 11, 8))
+        state.setCalendarShowWeekends(false)
+        assertEquals(DayKey(2026, 11, 9), state.calendarSelectedDate)
+
+        // Jumping to today on a weekend when weekends are hidden lands on nearest weekday in the same week
+        val saturdayState = NikuStateHolder(
+            DemoAcademicRepository(timeZone = tz),
+            store,
+            FixedClock(DateMath.atTimeMillis(DayKey(2026, 11, 14), 10, 0, timeZone = tz)),
+            tz
+        )
+        assertEquals(DayKey(2026, 11, 13), saturdayState.calendarSelectedDate)
+        saturdayState.selectCalendarDate(DayKey(2026, 11, 10))
+        saturdayState.jumpCalendarToToday()
+        assertEquals(DayKey(2026, 11, 13), saturdayState.calendarSelectedDate)
+    }
 }
