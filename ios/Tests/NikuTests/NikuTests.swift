@@ -480,3 +480,148 @@ struct UpdatesAndReminderTests {
         #expect(store.notificationGroups.allSatisfy { $0.items.contains { $0.isImportant } })
     }
 }
+
+@Suite("Phase C: Content, Activities, Grades, Task Detail & Adaptive More")
+@MainActor
+struct PhaseCTests {
+    @Test("Module -> submodule hierarchy, recursive progress, and default-completed toggle OFF persistence")
+    func testContentHierarchyAndCompletionPersistence() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let backend = InMemoryPersistenceBackend()
+        let store1 = NikuStore(persistence: backend, referenceDate: ref)
+
+        let roots = store1.rootModules(forCourseId: "cs4120")
+        #expect(roots.map(\.id) == ["mod-cs4120-w8", "mod-cs4120-w9"])
+
+        let submodules = store1.submodules(forParentModuleId: "mod-cs4120-w8", courseId: "cs4120")
+        #expect(submodules.map(\.id) == ["mod-cs4120-w8-sub"])
+
+        // mod-cs4120-w8 has cnt-cs4120-slides9 (default false) + submodule items cnt-cs4120-video (true) & cnt-cs4120-hig (true)
+        let initialProgress = store1.moduleCompletionProgress(moduleId: "mod-cs4120-w8", courseId: "cs4120")
+        #expect(initialProgress.completed == 2)
+        #expect(initialProgress.total == 3)
+        #expect(store1.isContentCompleted("cnt-cs4120-slides9") == false)
+        #expect(store1.isContentCompleted("cnt-cs4120-video") == true)
+
+        // Toggle default-completed video OFF and slides9 ON
+        store1.toggleContentCompletion(contentId: "cnt-cs4120-slides9")
+        store1.toggleContentCompletion(contentId: "cnt-cs4120-video")
+        let updatedProgress = store1.moduleCompletionProgress(moduleId: "mod-cs4120-w8", courseId: "cs4120")
+        #expect(updatedProgress.completed == 2)
+
+        // Reload fresh store from same persistence backend to verify seeded items remain toggled OFF
+        let store2 = NikuStore(persistence: backend, referenceDate: ref)
+        #expect(store2.isContentCompleted("cnt-cs4120-slides9") == true)
+        #expect(store2.isContentCompleted("cnt-cs4120-video") == false)
+    }
+
+    @Test("Course activities Menu filter and chronological ordering")
+    func testCourseActivityFilteringAndSorting() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let all = store.courseActivities(forCourseId: "cs4300", filter: .all)
+        #expect(all.count == 3)
+        for idx in 0..<(all.count - 1) {
+            #expect(all[idx].dueDate <= all[idx + 1].dueDate)
+        }
+
+        let incomplete = store.courseActivities(forCourseId: "cs4300", filter: .incomplete)
+        #expect(incomplete.count == 2)
+        #expect(incomplete.allSatisfy { !$0.isCompletedForPlanner })
+
+        let quizzesAndExams = store.courseActivities(forCourseId: "math3010", filter: .quizzesAndExams)
+        #expect(quizzesAndExams.contains { $0.id == "act-math3010-exam2" })
+    }
+
+    @Test("Grades statuses, Analyze trend points, and permitted vs restricted class stats")
+    func testGradesAndRestrictedClassStats() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // CS 4120 permits class stats for graded items, hides unavailable stats on ungraded grd-cs4120-3
+        let cs4120Rows = store.gradableRows(forCourseId: "cs4120")
+        #expect(cs4120Rows.contains {
+            if case .graded = $0.status { return true }
+            return false
+        })
+        #expect(cs4120Rows.contains { $0.id == "grd-cs4120-3" && $0.status == .notSubmitted && $0.classStatistics == nil })
+
+        let cs4120Comparison = store.courseClassComparison(forCourseId: "cs4120")
+        #expect(cs4120Comparison != nil)
+
+        let cs4120Trend = store.gradeTrendPoints(forCourseId: "cs4120")
+        #expect(cs4120Trend.count >= 2)
+        #expect(cs4120Trend.contains { $0.classAveragePercent != nil })
+
+        // Submitting act-cs4120-poc locally flips grd-cs4120-3 from Not Submitted -> Submitted — Awaiting Grade
+        store.submitDemoActivity(activityId: "act-cs4120-poc", text: "Demo POC archive", attachmentLabel: "NikuPOC.zip")
+        let updatedRows = store.gradableRows(forCourseId: "cs4120")
+        #expect(updatedRows.first { $0.id == "grd-cs4120-3" }?.status == .submittedAwaitingGrade)
+
+        // Overdue status reflected on unsubmitted past-due activity (act-math3010-hw6 -> grd-math3010-2)
+        let mathRows = store.gradableRows(forCourseId: "math3010")
+        #expect(mathRows.first { $0.id == "grd-math3010-2" }?.status == .overdue)
+
+        // ENGL 2100 has classStatsPermitted == false -> MUST NEVER expose or fabricate class stats
+        let englRows = store.gradableRows(forCourseId: "engl2100")
+        #expect(!englRows.isEmpty)
+        #expect(englRows.allSatisfy { $0.classStatsPermitted == false && $0.classStatistics == nil })
+        #expect(store.courseClassComparison(forCourseId: "engl2100") == nil)
+        let englTrend = store.gradeTrendPoints(forCourseId: "engl2100")
+        #expect(englTrend.allSatisfy { $0.classAveragePercent == nil })
+    }
+
+    @Test("Adaptive More tools vary per course and checklists/surveys persist across reloads")
+    func testAdaptiveMoreToolsAndPersistence() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let backend = InMemoryPersistenceBackend()
+        let store1 = NikuStore(persistence: backend, referenceDate: ref)
+
+        let cs4120Tools = store1.enabledMoreTools(forCourseId: "cs4120")
+        let cs4300Tools = store1.enabledMoreTools(forCourseId: "cs4300")
+        let mathTools = store1.enabledMoreTools(forCourseId: "math3010")
+        let englTools = store1.enabledMoreTools(forCourseId: "engl2100")
+
+        #expect(cs4120Tools != cs4300Tools)
+        #expect(cs4300Tools != mathTools)
+        #expect(mathTools != englTools)
+        #expect(cs4120Tools.contains(.deviceLabQueue) && !cs4300Tools.contains(.deviceLabQueue))
+        #expect(cs4300Tools.contains(.sqlSandbox) && !cs4120Tools.contains(.sqlSandbox))
+        #expect(mathTools.contains(.tutoringLab))
+        #expect(englTools.contains(.writingCenter))
+
+        // Seeded default-checked checklist item can be toggled OFF cleanly
+        #expect(store1.isChecklistItemCompleted("chk-cs4120-1") == true)
+        #expect(store1.isChecklistItemCompleted("chk-cs4120-2") == false)
+        store1.toggleChecklistItem("chk-cs4120-1")
+        store1.toggleChecklistItem("chk-cs4120-2")
+        store1.submitSurvey(surveyId: "srv-cs4300-mid", option: "More B+ tree worked examples")
+
+        let store2 = NikuStore(persistence: backend, referenceDate: ref)
+        #expect(store2.isChecklistItemCompleted("chk-cs4120-1") == false)
+        #expect(store2.isChecklistItemCompleted("chk-cs4120-2") == true)
+        #expect(store2.submittedSurveyOption(for: "srv-cs4300-mid") == "More B+ tree worked examples")
+    }
+
+    @Test("TaskDetail demo submission stays distinct from manual completion & exam exposes LockDown restriction")
+    func testTaskDetailSubmissionDraftAndLockDownFlags() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        store.saveTaskDraft(activityId: "act-cs4120-poc", text: "Draft notes", attachmentLabel: "Draft.zip")
+        #expect(store.draft(for: "act-cs4120-poc")?.text == "Draft notes")
+
+        // Submitting clears draft and sets Brightspace submitted state, while leaving manual completion false until checked
+        store.submitDemoActivity(activityId: "act-cs4120-poc", text: "Final POC notes", attachmentLabel: "POC.zip")
+        #expect(store.draft(for: "act-cs4120-poc") == nil)
+        #expect(store.brightspaceSubmissionStatus(for: "act-cs4120-poc").isSubmitted == true)
+        #expect(store.isManuallyCompleted("act-cs4120-poc") == false)
+
+        // LockDown Browser exam flag & attachment metadata present
+        let exam = store.activity(id: "act-math3010-exam2")
+        #expect(exam?.requiresLockDownBrowser == true)
+        #expect(exam?.quizWebURL != nil)
+        #expect(!(store.activity(id: "act-cs4120-poc")?.referenceAttachments.isEmpty ?? true))
+    }
+}

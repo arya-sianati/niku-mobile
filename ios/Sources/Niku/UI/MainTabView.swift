@@ -77,6 +77,10 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 CourseDetailView(store: store, courseId: courseId, initialCategory: initialCategory)
             case .courseInfo(let courseId):
                 CourseInfoView(store: store, courseId: courseId)
+            case .courseModule(let courseId, let moduleId):
+                CourseModuleDetailView(store: store, courseId: courseId, moduleId: moduleId)
+            case .courseMoreTool(let courseId, let tool):
+                CourseMoreToolDetailView(store: store, courseId: courseId, tool: tool)
             case .taskDetail(let taskId):
                 TaskDetailView(store: store, taskId: taskId)
             case .contentPreview(let courseId, let contentId):

@@ -4,23 +4,43 @@ import SwiftUI
 public struct TaskDetailView: View {
     public let store: NikuStore
     public let taskId: String
+    public var onOpenAttachment: ((ReferenceAttachment, Course?) -> Void)?
+    public var onOpenQuizWeb: ((Activity, Course?) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var draftText: String = ""
     @State private var attachmentLabel: String = ""
     @State private var replyText: String = ""
     @State private var showingEditPersonalSheet = false
+    @State private var showingSubmitConfirm = false
     @State private var confirmationBanner: String?
+    @State private var previewAttachment: ReferenceAttachment?
+    @State private var showingPhaseCQuizNotice = false
 
-    public init(store: NikuStore, taskId: String) {
+    private static let sampleAttachmentChoices = [
+        "patel_navigation_prototype.zip",
+        "sql_benchmark_report.pdf",
+        "lab_trace_screenshots.png",
+        "proposal_final_draft.docx",
+    ]
+
+    public init(
+        store: NikuStore,
+        taskId: String,
+        onOpenAttachment: ((ReferenceAttachment, Course?) -> Void)? = nil,
+        onOpenQuizWeb: ((Activity, Course?) -> Void)? = nil
+    ) {
         self.store = store
         self.taskId = taskId
+        self.onOpenAttachment = onOpenAttachment
+        self.onOpenQuizWeb = onOpenQuizWeb
     }
 
     public var body: some View {
         let task = store.plannerTaskItem(id: taskId)
         let activity = store.activity(id: taskId)
         let personal = store.personalTask(id: taskId)
+        let course = task?.courseId.flatMap { store.course(id: $0) }
 
         List {
             if let task {
@@ -28,11 +48,17 @@ public struct TaskDetailView: View {
                 plannerChecklistSection(task: task)
 
                 if let activity {
-                    brightspaceStatusSection(activity: activity)
-                    instructionsSection(activity: activity)
+                    brightspaceStatusSection(activity: activity, course: course)
+                    instructionsAndRubricSection(activity: activity)
+
+                    if !activity.referenceAttachments.isEmpty {
+                        referenceAttachmentsSection(attachments: activity.referenceAttachments, course: course)
+                    }
 
                     if activity.type == .discussion {
                         discussionSection(activity: activity)
+                    } else if activity.type == .quiz || activity.type == .exam {
+                        quizExamSection(activity: activity, course: course)
                     } else if activity.type == .assignment || activity.type == .project {
                         submissionDraftSection(activity: activity)
                     }
@@ -59,7 +85,58 @@ public struct TaskDetailView: View {
                 EditPersonalTaskSheet(store: store, task: personal)
             }
         }
+        .sheet(item: $previewAttachment) { attachment in
+            NavigationStack {
+                List {
+                    Section("Attachment") {
+                        Text(attachment.title)
+                            .font(.headline)
+                        LabeledContent("Format", value: attachment.kind.displayName)
+                        LabeledContent("Size", value: attachment.durationOrSizeLabel)
+                    }
+                    Section("Summary") {
+                        Text(attachment.summary)
+                        if !attachment.bodyNotes.isEmpty {
+                            Text(attachment.bodyNotes)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .navigationTitle("Reference Attachment")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { previewAttachment = nil }
+                    }
+                }
+            }
+        }
+        .alert("Submit (Simulated Demo)?", isPresented: $showingSubmitConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Confirm Demo Submission") {
+                guard let activity else { return }
+                let cleanText = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+                store.submitDemoActivity(
+                    activityId: activity.id,
+                    text: cleanText.isEmpty ? "Simulated demo submission recorded" : cleanText,
+                    attachmentLabel: attachmentLabel.isEmpty ? nil : attachmentLabel
+                )
+                confirmationBanner = "Simulated Demo submission recorded locally (NOT sent to Brightspace)."
+            }
+        } message: {
+            Text("This records a simulated demo submission locally in Niku only. It does NOT submit work to Brightspace.")
+        }
+        .alert("Brightspace Web Demo", isPresented: $showingPhaseCQuizNotice) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("In-app WKWebView quiz runner opens in Phase D.")
+        }
     }
+
+    // MARK: - Sections
 
     @ViewBuilder
     private func headerSection(task: PlannerTaskItem, activity: Activity?) -> some View {
@@ -128,33 +205,35 @@ public struct TaskDetailView: View {
                             .foregroundStyle(.primary)
                         Text(task.isPersonal
                              ? "Personal task completion stored locally."
-                             : "Personal Planner checklist only — does not submit to Brightspace.")
+                             : "Personal Planner checklist only — does NOT submit work to Brightspace.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
             .accessibilityLabel(isManual ? "Marked done in Planner" : "Mark done in Planner")
-            .accessibilityHint("Toggles local Planner completion without submitting to Brightspace")
         } header: {
             Text("Planner Checklist")
         }
     }
 
     @ViewBuilder
-    private func brightspaceStatusSection(activity: Activity) -> some View {
+    private func brightspaceStatusSection(activity: Activity, course: Course?) -> some View {
         let status = store.brightspaceSubmissionStatus(for: activity.id)
-        Section("Brightspace Submission Status") {
+        let linkedGrade = store.gradeItem(forActivity: activity)
+        let classStatsPermitted = (course?.classStatsPermitted ?? false) && (linkedGrade?.classStatsPermitted ?? false)
+
+        Section("Brightspace Submission & Grade") {
             switch status {
             case .notSubmitted:
                 Label("Not Submitted on Brightspace", systemImage: "tray")
                     .foregroundStyle(.secondary)
             case .submitted(let submittedAt, let fileLabel):
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Submitted (Demo)", systemImage: "checkmark.seal.fill")
+                    Label("Submitted (Simulated Demo)", systemImage: "checkmark.seal.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(CourseColorToken.emerald.color)
-                    Text("Submitted \(NikuDateFormatter.shortDateTime(submittedAt))")
+                    Text("Recorded \(NikuDateFormatter.shortDateTime(submittedAt))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let fileLabel, !fileLabel.isEmpty {
@@ -162,8 +241,11 @@ public struct TaskDetailView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Text("Simulated Demo — stored locally only; not transmitted to Brightspace.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-            case .graded(let submittedAt, let score, let maxScore, let feedback):
+            case .graded(let submittedAt, _, _, let feedback):
                 VStack(alignment: .leading, spacing: 6) {
                     Label(status.statusLabel, systemImage: "graduationcap.fill")
                         .font(.subheadline.weight(.semibold))
@@ -176,23 +258,26 @@ public struct TaskDetailView: View {
                             .font(.subheadline)
                             .padding(.top, 2)
                     }
-                    let _ = score
-                    let _ = maxScore
                 }
             }
 
-            if let limit = activity.quizTimeLimitMinutes {
-                LabeledContent("Time Limit", value: "\(limit) minutes")
-            }
-            if let attempts = activity.quizAttemptsAllowed {
-                LabeledContent("Attempts Allowed", value: "\(attempts)")
+            if let linkedGrade {
+                if classStatsPermitted, let stats = linkedGrade.classStatistics {
+                    Text(String(format: "Class Stats — Avg: %.1f%% • Median: %.1f%% • High: %.0f%% • Low: %.0f%%", stats.meanPercent, stats.medianPercent, stats.highPercent, stats.lowPercent))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Class comparison statistics are restricted or unavailable for this item.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
 
     @ViewBuilder
-    private func instructionsSection(activity: Activity) -> some View {
-        Section("Instructions") {
+    private func instructionsAndRubricSection(activity: Activity) -> some View {
+        Section("Instructions & Rubric") {
             Text(activity.instructions)
                 .font(.body)
             if !activity.rubricHighlights.isEmpty {
@@ -206,13 +291,69 @@ public struct TaskDetailView: View {
     }
 
     @ViewBuilder
+    private func referenceAttachmentsSection(attachments: [ReferenceAttachment], course: Course?) -> some View {
+        Section("Reference Attachments") {
+            ForEach(attachments) { attachment in
+                Button {
+                    if let onOpenAttachment {
+                        onOpenAttachment(attachment, course)
+                    } else {
+                        previewAttachment = attachment
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: attachmentIcon(for: attachment.kind))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(NikuTheme.accentBlue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(attachment.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(attachment.durationOrSizeLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func submissionDraftSection(activity: Activity) -> some View {
         let status = store.brightspaceSubmissionStatus(for: activity.id)
         if !status.isSubmitted {
-            Section("Demo Draft & Submission") {
+            Section {
                 TextField("Submission notes or response...", text: $draftText, axis: .vertical)
                     .lineLimit(3...6)
-                TextField("Optional attachment filename (e.g. report.pdf)", text: $attachmentLabel)
+
+                HStack {
+                    Menu {
+                        ForEach(Self.sampleAttachmentChoices, id: \.self) { sample in
+                            Button(sample) {
+                                attachmentLabel = sample
+                            }
+                        }
+                        if !attachmentLabel.isEmpty {
+                            Divider()
+                            Button("Clear Attachment", role: .destructive) {
+                                attachmentLabel = ""
+                            }
+                        }
+                    } label: {
+                        Label(
+                            attachmentLabel.isEmpty ? "Attach Sample File" : attachmentLabel,
+                            systemImage: "paperclip"
+                        )
+                        .font(.subheadline.weight(.medium))
+                    }
+                    Spacer()
+                }
 
                 if let confirmationBanner {
                     Text(confirmationBanner)
@@ -233,16 +374,58 @@ public struct TaskDetailView: View {
 
                     Spacer()
 
-                    Button("Submit (Demo)") {
-                        let cleanText = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        store.submitDemoActivity(
-                            activityId: activity.id,
-                            text: cleanText.isEmpty ? "Demo submission recorded" : cleanText,
-                            attachmentLabel: attachmentLabel.isEmpty ? nil : attachmentLabel
-                        )
-                        confirmationBanner = "Demo submission recorded to Brightspace status."
+                    Button("Submit (Simulated Demo)") {
+                        showingSubmitConfirm = true
                     }
                     .buttonStyle(.borderedProminent)
+                }
+            } header: {
+                Text("Assignment Submission (Simulated Demo)")
+            } footer: {
+                Text("Demo submission updates local Niku state only. Official Brightspace submissions require institution API authorization.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func quizExamSection(activity: Activity, course: Course?) -> some View {
+        Section("Assessment Access") {
+            if let limit = activity.quizTimeLimitMinutes {
+                LabeledContent("Time Limit", value: "\(limit) minutes")
+            }
+            if let attempts = activity.quizAttemptsAllowed {
+                LabeledContent("Attempts Allowed", value: "\(attempts)")
+            }
+
+            if activity.requiresLockDownBrowser {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Respondus LockDown Browser Required", systemImage: "lock.shield.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.red)
+                    Text("This proctored assessment cannot be completed in a standard mobile browser or inside Niku. Attempting to open it triggers the institutional proctoring restriction notice.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Check Brightspace Assessment Portal") {
+                        if let onOpenQuizWeb {
+                            onOpenQuizWeb(activity, course)
+                        } else {
+                            showingPhaseCQuizNotice = true
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                }
+                .padding(.vertical, 4)
+            } else {
+                Button {
+                    if let onOpenQuizWeb {
+                        onOpenQuizWeb(activity, course)
+                    } else {
+                        showingPhaseCQuizNotice = true
+                    }
+                } label: {
+                    Label("Open Quiz in Brightspace Web (Demo)", systemImage: "safari")
+                        .font(.subheadline.weight(.semibold))
                 }
             }
         }
@@ -272,7 +455,7 @@ public struct TaskDetailView: View {
             }
 
             HStack {
-                TextField("Write a reply...", text: $replyText, axis: .vertical)
+                TextField("Write a local demo reply...", text: $replyText, axis: .vertical)
                 Button("Post") {
                     store.addDiscussionReply(activityId: activity.id, body: replyText)
                     replyText = ""
@@ -299,6 +482,17 @@ public struct TaskDetailView: View {
                 store.deletePersonalTask(id: personal.id)
                 dismiss()
             }
+        }
+    }
+
+    private func attachmentIcon(for kind: ContentItemKind) -> String {
+        switch kind {
+        case .pdf: return "doc.richtext"
+        case .document: return "doc.text"
+        case .video: return "play.rectangle"
+        case .webLink: return "link"
+        case .reading: return "book"
+        case .quizLink: return "checklist"
         }
     }
 }

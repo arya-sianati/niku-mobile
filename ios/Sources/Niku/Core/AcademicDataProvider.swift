@@ -33,6 +33,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
         let classSessions = buildClassSessions(from: startOfToday, now: referenceDate)
         let externalEvents = buildExternalEvents(from: startOfToday)
         let notifications = buildNotifications(from: startOfToday, now: referenceDate)
+        let moreDataByCourseId = buildMoreData()
 
         return AcademicSnapshot(
             config: institutionConfig,
@@ -46,7 +47,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
             gradeItems: gradeItems,
             classSessions: classSessions,
             externalEvents: externalEvents,
-            notifications: notifications
+            notifications: notifications,
+            moreDataByCourseId: moreDataByCourseId
         )
     }
 
@@ -102,7 +104,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 letterGrade: "A",
                 defaultColor: .cobalt,
                 defaultFavorite: true,
-                brightspaceCourseCode: "UCM-FA26-CS4120-01"
+                brightspaceCourseCode: "UCM-FA26-CS4120-01",
+                classStatsPermitted: true,
+                enabledMoreTools: [.groups, .checklists, .awards, .people, .deviceLabQueue]
             ),
             Course(
                 id: "cs4300",
@@ -121,7 +125,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 letterGrade: "A-",
                 defaultColor: .emerald,
                 defaultFavorite: true,
-                brightspaceCourseCode: "UCM-FA26-CS4300-02"
+                brightspaceCourseCode: "UCM-FA26-CS4300-02",
+                classStatsPermitted: true,
+                enabledMoreTools: [.groups, .surveys, .people, .sqlSandbox]
             ),
             Course(
                 id: "math3010",
@@ -140,7 +146,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 letterGrade: "B+",
                 defaultColor: .violet,
                 defaultFavorite: false,
-                brightspaceCourseCode: "UCM-FA26-MATH3010-01"
+                brightspaceCourseCode: "UCM-FA26-MATH3010-01",
+                classStatsPermitted: true,
+                enabledMoreTools: [.checklists, .surveys, .tutoringLab]
             ),
             Course(
                 id: "engl2100",
@@ -159,7 +167,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 letterGrade: "A",
                 defaultColor: .amber,
                 defaultFavorite: false,
-                brightspaceCourseCode: "UCM-FA26-ENGL2100-03"
+                brightspaceCourseCode: "UCM-FA26-ENGL2100-03",
+                classStatsPermitted: false,
+                enabledMoreTools: [.groups, .checklists, .surveys, .awards, .people, .writingCenter]
             ),
             // Spring 2026 Archived Courses
             Course(
@@ -179,7 +189,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 letterGrade: "A",
                 defaultColor: .teal,
                 defaultFavorite: false,
-                brightspaceCourseCode: "UCM-SP26-CS3500-01"
+                brightspaceCourseCode: "UCM-SP26-CS3500-01",
+                classStatsPermitted: false,
+                enabledMoreTools: [.awards, .people]
             ),
             Course(
                 id: "math2410",
@@ -198,7 +210,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 letterGrade: "B+",
                 defaultColor: .rose,
                 defaultFavorite: false,
-                brightspaceCourseCode: "UCM-SP26-MATH2410-02"
+                brightspaceCourseCode: "UCM-SP26-MATH2410-02",
+                classStatsPermitted: false,
+                enabledMoreTools: [.awards, .people]
             ),
         ]
     }
@@ -301,8 +315,10 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
 
             ContentModule(id: "mod-cs4300-m4", courseId: "cs4300", parentModuleId: nil, title: "Module 4: Indexing & Query Plans", summary: "B+ trees, hash indexes, and query optimizer cost models", sortOrder: 1),
             ContentModule(id: "mod-cs4300-m5", courseId: "cs4300", parentModuleId: nil, title: "Module 5: Transactions & Isolation", summary: "ACID guarantees, serializability, and MVCC", sortOrder: 2),
+            ContentModule(id: "mod-cs4300-m5-sub", courseId: "cs4300", parentModuleId: "mod-cs4300-m5", title: "Isolation Assessments & Practice", summary: "Quick check quiz link and MVCC trace notes", sortOrder: 3),
 
             ContentModule(id: "mod-math3010-c5", courseId: "math3010", parentModuleId: nil, title: "Chapter 5: Eigenvalues & Diagonalization", summary: "Characteristic equations, eigenspaces, and similarity", sortOrder: 1),
+            ContentModule(id: "mod-math3010-c5-sub", courseId: "math3010", parentModuleId: "mod-math3010-c5", title: "Exam 2 Proctored Prep", summary: "LockDown Browser check and worked eigenvalue proofs", sortOrder: 2),
             ContentModule(id: "mod-engl2100-u3", courseId: "engl2100", parentModuleId: nil, title: "Unit 3: Engineering Proposals & Specs", summary: "Audience analysis, executive summaries, and API docs", sortOrder: 1),
         ]
 
@@ -317,7 +333,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 urlString: "https://example.edu/demo/cs4120/lecture-9-navigation.pdf",
                 durationOrSizeLabel: "4.2 MB • PDF",
                 updatedAt: date(dayOffset: 0, hour: 9, minute: 30, from: startOfToday),
-                defaultCompleted: false
+                defaultCompleted: false,
+                bodyNotes: "Multi-page slide deck covering NavigationStack value routing, TabView badges, presentationDetents, and safe-area insets."
             ),
             ContentItem(
                 id: "cnt-cs4120-video",
@@ -325,9 +342,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 moduleId: "mod-cs4120-w8-sub",
                 title: "Walkthrough: Decoupling Store State from Views",
                 kind: .video,
-                summary: "14-minute recorded coding walkthrough demonstrating pure Swift domain engines.",
+                summary: "Recorded coding walkthrough demonstrating pure Swift domain engines and cross-platform Swift Testing.",
                 urlString: "https://example.edu/demo/cs4120/store-walkthrough.mp4",
-                durationOrSizeLabel: "14:20 • Video",
+                durationOrSizeLabel: "0:06 Sample • Video",
                 updatedAt: date(dayOffset: -2, hour: 11, minute: 0, from: startOfToday),
                 defaultCompleted: true
             ),
@@ -353,7 +370,27 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 urlString: "https://example.edu/demo/cs4120/lab6-spec.docx",
                 durationOrSizeLabel: "640 KB • Document",
                 updatedAt: date(dayOffset: -1, hour: 16, minute: 0, from: startOfToday),
-                defaultCompleted: false
+                defaultCompleted: false,
+                bodyNotes: """
+                # Lab 6 Specification: Offline JSON Persistence
+
+                ## 1. Architecture Goals
+                - Keep domain models and business logic in pure Foundation files so `swift test` validates rules deterministically on Linux.
+                - Separate local Planner completion checkboxes from Brightspace submission state so students never confuse a personal checkmark with an LMS submission.
+
+                ## 2. Fresh-Launch vs In-Session Rules
+                - **Calendar Selected Date**: Persists while switching tabs in-session, resets to Today on fresh app launch.
+                - **Updates Filter**: Starts on `Unread` on fresh launch, persists in-session.
+                - **Planner Segment**: Persists across launches (`To-Do` or `Calendar`).
+
+                ## 3. Caching & Storage Locations
+                - Store persisted user state in `Application Support/Niku/niku_persisted_state_v1.json`.
+                - Store generated demo PDFs and video assets inside `Caches/NikuViewerCache/` so Settings -> Clear Cache cleanly reclaims storage.
+
+                ## 4. Verification Checklist
+                - Encode and decode full `NikuPersistedState` round-trip without timestamp drift.
+                - Verify `ReminderScheduler` never schedules a notification at or after a task's deadline and shifts around quiet hours (10:00 PM – 7:00 AM).
+                """
             ),
             ContentItem(
                 id: "cnt-cs4300-btree",
@@ -365,7 +402,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 urlString: "https://example.edu/demo/cs4300/btree-notes.pdf",
                 durationOrSizeLabel: "2.8 MB • PDF",
                 updatedAt: date(dayOffset: -2, hour: 10, minute: 0, from: startOfToday),
-                defaultCompleted: true
+                defaultCompleted: true,
+                bodyNotes: "B+ tree insertion splits, leaf sibling pointers, and composite index column ordering."
             ),
             ContentItem(
                 id: "cnt-cs4300-mvcc",
@@ -377,7 +415,34 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 urlString: "https://example.edu/demo/cs4300/mvcc-reading",
                 durationOrSizeLabel: "10 min read",
                 updatedAt: date(dayOffset: -1, hour: 8, minute: 0, from: startOfToday),
-                defaultCompleted: false
+                defaultCompleted: false,
+                bodyNotes: """
+                # Snapshot Isolation & Write Skew
+
+                ## Overview
+                Multi-Version Concurrency Control (MVCC) lets readers observe a consistent snapshot of the database without blocking writers.
+
+                ## Key Anomalies to Watch
+                1. **Dirty Reads**: Prevented under Read Committed and higher levels.
+                2. **Non-Repeatable Reads**: Prevented under Snapshot Isolation because each transaction reads from a fixed commit timestamp.
+                3. **Write Skew**: Can occur under Snapshot Isolation when two concurrent transactions read an overlapping precondition and update disjoint rows.
+
+                ## When Serializable Is Needed
+                Use `SERIALIZABLE` (SSI in PostgreSQL) whenever business invariants span multiple rows checked before mutation.
+                """
+            ),
+            ContentItem(
+                id: "cnt-cs4300-quizlink",
+                courseId: "cs4300",
+                moduleId: "mod-cs4300-m5-sub",
+                title: "Quiz 3 Launch Link: Transaction Isolation & MVCC",
+                kind: .quizLink,
+                summary: "Direct link to Quiz 3 activity details and interactive Brightspace Web demo quiz.",
+                urlString: "https://brightspace.ucm.demo/cs4300/quiz3",
+                durationOrSizeLabel: "30 min • Quiz",
+                updatedAt: date(dayOffset: 0, hour: 8, minute: 0, from: startOfToday),
+                defaultCompleted: false,
+                linkedActivityId: "act-cs4300-quiz3"
             ),
             ContentItem(
                 id: "cnt-math3010-eigen",
@@ -389,7 +454,22 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 urlString: "https://example.edu/demo/math3010/eigen-worked.pdf",
                 durationOrSizeLabel: "1.9 MB • PDF",
                 updatedAt: date(dayOffset: -1, hour: 16, minute: 45, from: startOfToday),
-                defaultCompleted: false
+                defaultCompleted: false,
+                bodyNotes: "Step-by-step characteristic polynomial factorizations and eigenbasis verification."
+            ),
+            ContentItem(
+                id: "cnt-math3010-exam-link",
+                courseId: "math3010",
+                moduleId: "mod-math3010-c5-sub",
+                title: "Exam 2 Portal (Respondus LockDown Browser Required)",
+                kind: .quizLink,
+                summary: "Proctored assessment notice and Exam 2 details.",
+                urlString: "https://brightspace.ucm.demo/math3010/exam2",
+                durationOrSizeLabel: "75 min • Proctored",
+                updatedAt: date(dayOffset: -2, hour: 13, minute: 0, from: startOfToday),
+                defaultCompleted: false,
+                linkedActivityId: "act-math3010-exam2",
+                requiresLockDownBrowser: true
             ),
             ContentItem(
                 id: "cnt-engl2100-guide",
@@ -401,7 +481,15 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 urlString: "https://example.edu/demo/engl2100/exec-summary-checklist.docx",
                 durationOrSizeLabel: "310 KB • Document",
                 updatedAt: date(dayOffset: -4, hour: 12, minute: 0, from: startOfToday),
-                defaultCompleted: true
+                defaultCompleted: true,
+                bodyNotes: """
+                # Executive Summary Structure Checklist
+
+                - **Problem Statement**: State the operational bottleneck in 2 crisp sentences.
+                - **Proposed Solution**: Summarize architecture impact without burying readers in low-level implementation details.
+                - **Resource & Timeline Estimate**: Include engineering weeks, risks, and rollback plan.
+                - **Measurable Outcomes**: Cite concrete latency, reliability, or cost targets.
+                """
             ),
         ]
 
@@ -460,7 +548,19 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     "Gram-Schmidt basis computation (20 pts)",
                     "Least-squares residual verification (20 pts)",
                 ],
-                brightspaceStatus: .notSubmitted
+                brightspaceStatus: .notSubmitted,
+                referenceAttachments: [
+                    ReferenceAttachment(
+                        id: "att-math3010-hw6",
+                        title: "Worksheet 6 Reference Formula Sheet",
+                        kind: .pdf,
+                        urlString: "https://example.edu/demo/math3010/ws6-formulas.pdf",
+                        durationOrSizeLabel: "1.1 MB • PDF",
+                        summary: "Projection formulas and orthogonality checklist.",
+                        bodyNotes: "Gram-Schmidt projection identities and normal equations."
+                    ),
+                ],
+                gradeItemId: "grd-math3010-2"
             ),
 
             // DUE TODAY (unfinished, end of day)
@@ -478,7 +578,33 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     "Responsive native UI & accessibility (35 pts)",
                     "Persistence state restoration rules (25 pts)",
                 ],
-                brightspaceStatus: .notSubmitted
+                brightspaceStatus: .notSubmitted,
+                referenceAttachments: [
+                    ReferenceAttachment(
+                        id: "att-cs4120-poc-rubric",
+                        title: "Prototype Architecture Grading Rubric",
+                        kind: .pdf,
+                        urlString: "https://example.edu/demo/cs4120/poc-rubric.pdf",
+                        durationOrSizeLabel: "820 KB • PDF",
+                        summary: "Detailed scoring breakdown for navigation, persistence, and unit tests.",
+                        bodyNotes: "Rubric expectations for pure domain architecture and SwiftUI views."
+                    ),
+                    ReferenceAttachment(
+                        id: "att-cs4120-poc-spec",
+                        title: "Persistence & State Rules Spec",
+                        kind: .document,
+                        urlString: "https://example.edu/demo/cs4120/persistence-spec.md",
+                        durationOrSizeLabel: "42 KB • Notes",
+                        summary: "Summary of fresh-launch vs in-session persistence guarantees.",
+                        bodyNotes: """
+                        # Prototype Persistence Checklist
+                        - Store Planner segment, To-Do grouping, course colors/favorites, and drafts in Application Support JSON.
+                        - Reset Calendar selected date to Today and Updates filter to Unread on fresh launch.
+                        - Keep manual Planner completions strictly separate from Brightspace submission records.
+                        """
+                    ),
+                ],
+                gradeItemId: "grd-cs4120-3"
             ),
 
             // DUE TODAY (already submitted on Brightspace so completed vs unfinished and Brightspace-submitted state are visible!)
@@ -494,7 +620,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 brightspaceStatus: .submitted(
                     submittedAt: calendar.date(byAdding: .hour, value: -5, to: now) ?? date(dayOffset: 0, hour: 11, minute: 30, from: startOfToday),
                     attachmentName: "patel_lab4_query_trace.pdf"
-                )
+                ),
+                gradeItemId: "grd-cs4300-2"
             ),
 
             // DUE TOMORROW
@@ -509,7 +636,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 locationOrMode: "Brightspace Online Quiz",
                 brightspaceStatus: .notSubmitted,
                 quizTimeLimitMinutes: 30,
-                quizAttemptsAllowed: 1
+                quizAttemptsAllowed: 1,
+                quizWebURL: "https://brightspace.ucm.demo/cs4300/quiz3",
+                gradeItemId: "grd-cs4300-3"
             ),
 
             // DUE IN +2 DAYS
@@ -572,12 +701,14 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 title: "Midterm Exam 2: Vector Spaces & Eigenvalues",
                 type: .exam,
                 dueDate: date(dayOffset: 8, hour: 10, minute: 30, from: startOfToday),
-                instructions: "In-person closed-book exam during regular lecture in Morris Science 108. Bring student ID and pencil.",
+                instructions: "Proctored exam requiring Respondus LockDown Browser (or in-person seating in Morris Science 108). Standard mobile browsers are blocked by UCM exam proctoring settings.",
                 pointsPossible: 150,
-                locationOrMode: "Morris Science 108 (In-Person)",
+                locationOrMode: "Morris Science 108 / Respondus LockDown Browser",
                 brightspaceStatus: .notSubmitted,
                 quizTimeLimitMinutes: 75,
-                quizAttemptsAllowed: 1
+                quizAttemptsAllowed: 1,
+                requiresLockDownBrowser: true,
+                quizWebURL: "https://brightspace.ucm.demo/math3010/exam2"
             ),
 
             // DUE IN +10 DAYS
@@ -590,7 +721,18 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 instructions: "Submit your revised 6-page technical proposal incorporating peer review edits and an executive budget summary.",
                 pointsPossible: 120,
                 locationOrMode: "Brightspace Assignment",
-                brightspaceStatus: .notSubmitted
+                brightspaceStatus: .notSubmitted,
+                referenceAttachments: [
+                    ReferenceAttachment(
+                        id: "att-engl2100-prop-guide",
+                        title: "Executive Summary Structure Checklist",
+                        kind: .document,
+                        urlString: "https://example.edu/demo/engl2100/exec-summary-checklist.docx",
+                        durationOrSizeLabel: "310 KB • Document",
+                        summary: "Rubric checklist for engineering proposals.",
+                        bodyNotes: "Verify problem framing, budget table, risk matrix, and measurable milestones."
+                    ),
+                ]
             ),
 
             // PREVIOUSLY GRADED ITEMS (Earlier in Fall 2026)
@@ -608,7 +750,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     score: 48,
                     maxScore: 50,
                     feedback: "Excellent hierarchy and clean accessibility labels."
-                )
+                ),
+                gradeItemId: "grd-cs4120-1"
             ),
 
             // ARCHIVED SPRING 2026 ITEM
@@ -660,6 +803,19 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
 
         let items: [GradeItem] = [
             GradeItem(
+                id: "grd-cs4120-0",
+                courseId: "cs4120",
+                categoryId: "wt-cs4120-labs",
+                title: "Lab 2: State & Navigation Flows",
+                pointsEarned: 47,
+                pointsPossible: 50,
+                weightPercent: 10,
+                gradedAt: date(dayOffset: -21, hour: 14, minute: 0, from: startOfToday),
+                instructorFeedback: "Well-structured view hierarchy.",
+                classStatistics: ClassStatistics(meanPercent: 85.0, medianPercent: 86.0, highPercent: 100.0, lowPercent: 60.0),
+                classStatsPermitted: true
+            ),
+            GradeItem(
                 id: "grd-cs4120-1",
                 courseId: "cs4120",
                 categoryId: "wt-cs4120-labs",
@@ -669,7 +825,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 10,
                 gradedAt: date(dayOffset: -5, hour: 15, minute: 0, from: startOfToday),
                 instructorFeedback: "Excellent hierarchy and clean accessibility labels.",
-                classStatistics: ClassStatistics(meanPercent: 86.4, medianPercent: 88.0, highPercent: 100.0, lowPercent: 64.0)
+                classStatistics: ClassStatistics(meanPercent: 86.4, medianPercent: 88.0, highPercent: 100.0, lowPercent: 64.0),
+                classStatsPermitted: true,
+                linkedActivityId: "act-cs4120-lab3"
             ),
             GradeItem(
                 id: "grd-cs4120-2",
@@ -681,7 +839,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 15,
                 gradedAt: date(dayOffset: -14, hour: 11, minute: 20, from: startOfToday),
                 instructorFeedback: "Strong lifecycle analysis; review background task scheduling details.",
-                classStatistics: ClassStatistics(meanPercent: 81.5, medianPercent: 83.0, highPercent: 98.0, lowPercent: 55.0)
+                classStatistics: ClassStatistics(meanPercent: 81.5, medianPercent: 83.0, highPercent: 98.0, lowPercent: 55.0),
+                classStatsPermitted: true
             ),
             GradeItem(
                 id: "grd-cs4120-3",
@@ -693,7 +852,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 15,
                 gradedAt: nil,
                 instructorFeedback: nil,
-                classStatistics: nil // Not yet graded/available
+                classStatistics: nil,
+                classStatsPermitted: false,
+                linkedActivityId: "act-cs4120-poc"
             ),
             GradeItem(
                 id: "grd-cs4300-1",
@@ -705,7 +866,36 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 15,
                 gradedAt: date(dayOffset: -10, hour: 14, minute: 0, from: startOfToday),
                 instructorFeedback: "Clean BCNF decomposition and foreign key constraints.",
-                classStatistics: ClassStatistics(meanPercent: 84.2, medianPercent: 86.0, highPercent: 99.0, lowPercent: 61.0)
+                classStatistics: ClassStatistics(meanPercent: 84.2, medianPercent: 86.0, highPercent: 99.0, lowPercent: 61.0),
+                classStatsPermitted: true
+            ),
+            GradeItem(
+                id: "grd-cs4300-2",
+                courseId: "cs4300",
+                categoryId: "wt-cs4300-labs",
+                title: "Lab 4: Query Plan Trace Check-in",
+                pointsEarned: nil,
+                pointsPossible: 20,
+                weightPercent: 5,
+                gradedAt: nil,
+                instructorFeedback: nil,
+                classStatistics: nil,
+                classStatsPermitted: false,
+                linkedActivityId: "act-cs4300-lab4"
+            ),
+            GradeItem(
+                id: "grd-cs4300-3",
+                courseId: "cs4300",
+                categoryId: "wt-cs4300-quiz",
+                title: "Quiz 3: Transaction Isolation & MVCC",
+                pointsEarned: nil,
+                pointsPossible: 30,
+                weightPercent: 10,
+                gradedAt: nil,
+                instructorFeedback: nil,
+                classStatistics: nil,
+                classStatsPermitted: false,
+                linkedActivityId: "act-cs4300-quiz3"
             ),
             GradeItem(
                 id: "grd-math3010-1",
@@ -717,7 +907,22 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 30,
                 gradedAt: date(dayOffset: -12, hour: 16, minute: 30, from: startOfToday),
                 instructorFeedback: "Solid row-reduction accuracy; double-check determinant sign flips.",
-                classStatistics: ClassStatistics(meanPercent: 78.9, medianPercent: 80.5, highPercent: 97.0, lowPercent: 48.0)
+                classStatistics: ClassStatistics(meanPercent: 78.9, medianPercent: 80.5, highPercent: 97.0, lowPercent: 48.0),
+                classStatsPermitted: true
+            ),
+            GradeItem(
+                id: "grd-math3010-2",
+                courseId: "math3010",
+                categoryId: "wt-math3010-ps",
+                title: "Worksheet 6: Orthogonal Projections",
+                pointsEarned: nil,
+                pointsPossible: 40,
+                weightPercent: 10,
+                gradedAt: nil,
+                instructorFeedback: nil,
+                classStatistics: nil,
+                classStatsPermitted: false,
+                linkedActivityId: "act-math3010-hw6"
             ),
             // Intentionally omitted/restricted classStatistics for ENGL 2100 so UI & tests never fabricate unavailable stats!
             GradeItem(
@@ -730,7 +935,21 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 25,
                 gradedAt: date(dayOffset: -7, hour: 10, minute: 15, from: startOfToday),
                 instructorFeedback: "Clear endpoint examples and error schema table.",
-                classStatistics: nil
+                classStatistics: nil,
+                classStatsPermitted: false
+            ),
+            GradeItem(
+                id: "grd-engl2100-2",
+                courseId: "engl2100",
+                categoryId: "wt-engl2100-drafts",
+                title: "Usability Critique Memo",
+                pointsEarned: 97,
+                pointsPossible: 100,
+                weightPercent: 15,
+                gradedAt: date(dayOffset: -16, hour: 9, minute: 45, from: startOfToday),
+                instructorFeedback: "Concise executive takeaway.",
+                classStatistics: nil,
+                classStatsPermitted: false
             ),
             GradeItem(
                 id: "grd-cs3500-1",
@@ -742,7 +961,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 weightPercent: 30,
                 gradedAt: date(dayOffset: -180, hour: 14, minute: 0, from: startOfToday),
                 instructorFeedback: "Clean priority queue implementation and thorough test suite.",
-                classStatistics: nil
+                classStatistics: nil,
+                classStatsPermitted: false,
+                linkedActivityId: "act-cs3500-final"
             ),
         ]
 
@@ -1064,6 +1285,179 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 isImportant: false,
                 defaultRead: true,
                 target: .activity(courseId: "engl2100", activityId: "act-engl2100-peer")
+            ),
+        ]
+    }
+
+    // MARK: - Course-Specific Adaptive More Data
+
+    private func buildMoreData() -> [String: CourseMoreData] {
+        [
+            "cs4120": CourseMoreData(
+                groups: [
+                    CourseGroupInfo(
+                        id: "grp-cs4120-1",
+                        groupName: "Mobile Pod 4 — Team Niku",
+                        topic: "Offline-First Academic Planner Architecture",
+                        members: ["Jordan Patel (You)", "Maya Lin", "Devon Brooks"]
+                    ),
+                ],
+                checklistItems: [
+                    CourseChecklistItem(id: "chk-cs4120-1", title: "Verify Linux Swift Testing coverage", detail: "Ensure all pure domain helpers run cleanly via `swift test`.", defaultChecked: true),
+                    CourseChecklistItem(id: "chk-cs4120-2", title: "Audit Dynamic Type scaling", detail: "Check Course Overview and Task Detail at Accessibility Large.", defaultChecked: false),
+                    CourseChecklistItem(id: "chk-cs4120-3", title: "Confirm physical iPhone USB sideload", detail: "Test Demo Mode launch and tab persistence.", defaultChecked: false),
+                ],
+                awards: [
+                    CourseAward(id: "awd-cs4120-1", title: "Clean Architecture Architect", criteria: "Score 90%+ on Lab 3 & Midterm Exam 1", earned: true, earnedDateLabel: "Earned earlier this term"),
+                    CourseAward(id: "awd-cs4120-2", title: "Zero-Regression Tester", criteria: "Pass full prototype milestone suite", earned: false, earnedDateLabel: "In Progress"),
+                ],
+                people: [
+                    CoursePerson(id: "ppl-cs4120-1", name: "Dr. Elena Vance", role: "Instructor", email: "evance.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4120-2", name: "Samir Kulkarni", role: "Graduate TA", email: "skulkarni.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4120-3", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4120-4", name: "Maya Lin", role: "Student", email: "mlin.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4120-5", name: "Devon Brooks", role: "Student", email: "dbrooks.sample@ucm.demo"),
+                ],
+                specialtyTools: [
+                    CourseToolSpecialtyInfo(
+                        id: "spc-cs4120-lab",
+                        tool: .deviceLabQueue,
+                        headline: "WCM 118 Physical Device Bench",
+                        details: "Check out physical iOS and Android test handsets during open lab hours.",
+                        highlights: [
+                            "iPhone 16 Pro (iOS 18+) — Station A",
+                            "Pixel 8 / Moto G Play (Android 14) — Station B",
+                            "Open Lab Hours: Mon–Thu 4:00 PM – 8:00 PM",
+                        ]
+                    ),
+                ]
+            ),
+            "cs4300": CourseMoreData(
+                groups: [
+                    CourseGroupInfo(
+                        id: "grp-cs4300-1",
+                        groupName: "DB Benchmark Group B",
+                        topic: "Composite B+ Tree Selectivity Study",
+                        members: ["Jordan Patel (You)", "Alex Rivera", "Priya Nair"]
+                    ),
+                ],
+                surveys: [
+                    CourseSurvey(
+                        id: "srv-cs4300-mid",
+                        title: "Mid-Semester Query Lab Pace Survey",
+                        prompt: "How is the pacing of PostgreSQL indexing and concurrency labs?",
+                        options: ["Just right", "Slightly fast — want more trace examples", "Could move faster"],
+                        closesLabel: "Open this week"
+                    ),
+                ],
+                people: [
+                    CoursePerson(id: "ppl-cs4300-1", name: "Prof. Marcus Sterling", role: "Instructor", email: "msterling.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4300-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4300-3", name: "Alex Rivera", role: "Student", email: "arivera.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs4300-4", name: "Priya Nair", role: "Student", email: "pnair.sample@ucm.demo"),
+                ],
+                specialtyTools: [
+                    CourseToolSpecialtyInfo(
+                        id: "spc-cs4300-sql",
+                        tool: .sqlSandbox,
+                        headline: "Enrollment Benchmark Schema Reference",
+                        details: "Quick reference for tables used in Lab 4 and the SQL Indexing Benchmark.",
+                        highlights: [
+                            "enrollments(id PK, student_id, course_id, term_code, enrolled_at)",
+                            "Suggested index: CREATE INDEX idx_enr_term_course ON enrollments(term_code, course_id)",
+                            "Use EXPLAIN (ANALYZE, BUFFERS) to capture heap hit counts",
+                        ]
+                    ),
+                ]
+            ),
+            "math3010": CourseMoreData(
+                checklistItems: [
+                    CourseChecklistItem(id: "chk-math3010-1", title: "Review Gram-Schmidt worksheet corrections", detail: "Verify unit-length normalization step.", defaultChecked: false),
+                    CourseChecklistItem(id: "chk-math3010-2", title: "Install Respondus LockDown Browser on laptop", detail: "Required before Exam 2 proctoring window.", defaultChecked: true),
+                ],
+                surveys: [
+                    CourseSurvey(
+                        id: "srv-math3010-review",
+                        title: "Exam 2 Review Session Topic Poll",
+                        prompt: "Which Chapter 5 topic would you like prioritized during Friday's review?",
+                        options: ["Characteristic polynomials & multiplicity", "Diagonalization & eigenspace bases", "Orthogonal diagonalization"],
+                        closesLabel: "Closes Friday 9:00 AM"
+                    ),
+                ],
+                specialtyTools: [
+                    CourseToolSpecialtyInfo(
+                        id: "spc-math3010-tutor",
+                        tool: .tutoringLab,
+                        headline: "Morris Science Math Help Center",
+                        details: "Drop-in peer & faculty assistance for Linear Algebra problem sets.",
+                        highlights: [
+                            "Location: Morris Science Room 114",
+                            "Drop-in Hours: Mon–Thu 1:00 PM – 5:00 PM",
+                            "Bring step-by-step row-reduction work for fastest feedback",
+                        ]
+                    ),
+                ]
+            ),
+            "engl2100": CourseMoreData(
+                groups: [
+                    CourseGroupInfo(
+                        id: "grp-engl2100-1",
+                        groupName: "Peer Review Pair 7",
+                        topic: "API Migration Proposal Critique",
+                        members: ["Jordan Patel (You)", "Maya Lin"]
+                    ),
+                ],
+                checklistItems: [
+                    CourseChecklistItem(id: "chk-engl2100-1", title: "Complete peer review checklist for Maya Lin", detail: "Post constructive feedback in Discussion Board.", defaultChecked: false),
+                    CourseChecklistItem(id: "chk-engl2100-2", title: "Finalize executive budget summary table", detail: "Keep page 1 scannable in under 60 seconds.", defaultChecked: false),
+                ],
+                surveys: [
+                    CourseSurvey(
+                        id: "srv-engl2100-style",
+                        title: "Preferred Style Guide Check-in",
+                        prompt: "Which technical documentation style guide are you targeting for your final proposal?",
+                        options: ["IEEE Engineering Style", "Google Developer Documentation Style", "Microsoft Writing Style Guide"],
+                        closesLabel: "Open until project deadline"
+                    ),
+                ],
+                awards: [
+                    CourseAward(id: "awd-engl2100-1", title: "Crystal Clear Brief", criteria: "95%+ on API Reference Documentation Brief", earned: true, earnedDateLabel: "Earned last week"),
+                ],
+                people: [
+                    CoursePerson(id: "ppl-engl2100-1", name: "Prof. Hannah Miller", role: "Instructor", email: "hmiller.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-engl2100-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-engl2100-3", name: "Maya Lin", role: "Peer Partner", email: "mlin.sample@ucm.demo"),
+                ],
+                specialtyTools: [
+                    CourseToolSpecialtyInfo(
+                        id: "spc-engl2100-writing",
+                        tool: .writingCenter,
+                        headline: "UCM Technical Writing & Peer Center",
+                        details: "Book 25-minute proposal clarity and executive-summary consultations.",
+                        highlights: [
+                            "Location: Wood Hall 210 & Virtual Demo",
+                            "Focus: Conciseness, risk matrices, and executive framing",
+                        ]
+                    ),
+                ]
+            ),
+            "cs3500": CourseMoreData(
+                awards: [
+                    CourseAward(id: "awd-cs3500-1", title: "Graph Algorithms Honors", criteria: "95/100 on Graph Shortest Paths Capstone", earned: true, earnedDateLabel: "Spring 2026"),
+                ],
+                people: [
+                    CoursePerson(id: "ppl-cs3500-1", name: "Dr. Aris Thorne", role: "Instructor", email: "athorne.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-cs3500-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                ]
+            ),
+            "math2410": CourseMoreData(
+                awards: [
+                    CourseAward(id: "awd-math2410-1", title: "Proof Foundations Completion", criteria: "Completed Discrete Mathematics", earned: true, earnedDateLabel: "Spring 2026"),
+                ],
+                people: [
+                    CoursePerson(id: "ppl-math2410-1", name: "Dr. Samuel Brooks", role: "Instructor", email: "sbrooks.sample@ucm.demo"),
+                    CoursePerson(id: "ppl-math2410-2", name: "Jordan Patel", role: "Student (You)", email: "j.patel.sample@ucm.demo"),
+                ]
             ),
         ]
     }

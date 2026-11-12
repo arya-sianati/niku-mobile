@@ -57,10 +57,31 @@ public final class NikuStore {
             self.persistedState = NikuPersistedState()
         }
 
+        var needsPersist = false
         if !self.persistedState.hasSeededInitialNotifications {
             let defaultReadIds = Set(self.snapshot.notifications.filter(\.defaultRead).map(\.id))
             self.persistedState.readNotificationIds.formUnion(defaultReadIds)
             self.persistedState.hasSeededInitialNotifications = true
+            needsPersist = true
+        }
+        if !self.persistedState.hasSeededInitialContent {
+            let defaultCompletedContent = Set(self.snapshot.contentItems.filter(\.defaultCompleted).map(\.id))
+            self.persistedState.completedContentIds.formUnion(defaultCompletedContent)
+            self.persistedState.hasSeededInitialContent = true
+            needsPersist = true
+        }
+        if !self.persistedState.hasSeededInitialChecklists {
+            let defaultChecklistIds = Set(
+                self.snapshot.moreDataByCourseId.values
+                    .flatMap(\.checklistItems)
+                    .filter(\.defaultChecked)
+                    .map(\.id)
+            )
+            self.persistedState.completedChecklistItemIds.formUnion(defaultChecklistIds)
+            self.persistedState.hasSeededInitialChecklists = true
+            needsPersist = true
+        }
+        if needsPersist {
             persist()
         }
     }
@@ -144,8 +165,38 @@ public final class NikuStore {
             .sorted { $0.sortOrder < $1.sortOrder }
     }
 
+    public func rootModules(forCourseId courseId: String) -> [ContentModule] {
+        modules(forCourseId: courseId).filter { $0.parentModuleId == nil }
+    }
+
+    public func submodules(forParentModuleId parentId: String, courseId: String) -> [ContentModule] {
+        modules(forCourseId: courseId).filter { $0.parentModuleId == parentId }
+    }
+
+    public func module(id: String) -> ContentModule? {
+        snapshot.modules.first { $0.id == id }
+    }
+
     public func contentItems(forCourseId courseId: String) -> [ContentItem] {
         snapshot.contentItems.filter { $0.courseId == courseId }
+    }
+
+    public func contentItems(forModuleId moduleId: String) -> [ContentItem] {
+        snapshot.contentItems.filter { $0.moduleId == moduleId }
+    }
+
+    /// Computes (completedCount, totalCount) recursively across a module and its submodules.
+    public func moduleCompletionProgress(moduleId: String, courseId: String) -> (completed: Int, total: Int) {
+        let directItems = contentItems(forModuleId: moduleId)
+        let childModules = submodules(forParentModuleId: moduleId, courseId: courseId)
+        var completed = directItems.filter { isContentCompleted($0.id) }.count
+        var total = directItems.count
+        for child in childModules {
+            let childProgress = moduleCompletionProgress(moduleId: child.id, courseId: courseId)
+            completed += childProgress.completed
+            total += childProgress.total
+        }
+        return (completed, total)
     }
 
     public func contentItem(id: String) -> ContentItem? {
@@ -153,10 +204,7 @@ public final class NikuStore {
     }
 
     public func isContentCompleted(_ contentId: String) -> Bool {
-        if persistedState.completedContentIds.contains(contentId) {
-            return true
-        }
-        return contentItem(id: contentId)?.defaultCompleted ?? false
+        persistedState.completedContentIds.contains(contentId)
     }
 
     public func activity(id: String) -> Activity? {
@@ -193,6 +241,80 @@ public final class NikuStore {
 
     public func gradeItems(forCourseId courseId: String) -> [GradeItem] {
         snapshot.gradeItems.filter { $0.courseId == courseId }
+    }
+
+    public func courseActivities(forCourseId courseId: String, filter: CourseActivityFilter = .all) -> [PlannerTaskItem] {
+        let items = allPlannerTasks(includeArchivedTerms: true).filter { $0.courseId == courseId }
+        return CourseGradesLogic.filteredActivities(activities: items, filter: filter)
+    }
+
+    public func gradableRows(forCourseId courseId: String) -> [GradableActivityRow] {
+        guard let course = course(id: courseId) else { return [] }
+        return CourseGradesLogic.gradableRows(
+            course: course,
+            gradeItems: gradeItems(forCourseId: courseId),
+            weights: gradeWeights(forCourseId: courseId),
+            activities: activities(forCourseId: courseId),
+            taskSubmissions: persistedState.taskSubmissions,
+            referenceDate: referenceDate
+        )
+    }
+
+    public func gradeTrendPoints(forCourseId courseId: String) -> [CourseGradeTrendPoint] {
+        guard let course = course(id: courseId) else { return [] }
+        return CourseGradesLogic.gradeTrendPoints(
+            course: course,
+            rows: gradableRows(forCourseId: courseId)
+        )
+    }
+
+    public func courseClassComparison(forCourseId courseId: String) -> ClassStatistics? {
+        guard let course = course(id: courseId) else { return nil }
+        return CourseGradesLogic.courseClassComparisonSummary(
+            course: course,
+            rows: gradableRows(forCourseId: courseId)
+        )
+    }
+
+    public func gradeItem(forActivity activity: Activity) -> GradeItem? {
+        if let gradeItemId = activity.gradeItemId,
+           let matched = snapshot.gradeItems.first(where: { $0.id == gradeItemId }) {
+            return matched
+        }
+        return snapshot.gradeItems.first { $0.linkedActivityId == activity.id }
+    }
+
+    // MARK: - Course More Tools
+
+    public func enabledMoreTools(forCourseId courseId: String) -> [CourseMoreToolKind] {
+        guard let course = course(id: courseId) else { return [] }
+        return CourseGradesLogic.enabledTools(for: course)
+    }
+
+    public func moreData(forCourseId courseId: String) -> CourseMoreData {
+        snapshot.moreDataByCourseId[courseId] ?? CourseMoreData()
+    }
+
+    public func isChecklistItemCompleted(_ itemId: String) -> Bool {
+        persistedState.completedChecklistItemIds.contains(itemId)
+    }
+
+    public func toggleChecklistItem(_ itemId: String) {
+        if persistedState.completedChecklistItemIds.contains(itemId) {
+            persistedState.completedChecklistItemIds.remove(itemId)
+        } else {
+            persistedState.completedChecklistItemIds.insert(itemId)
+        }
+        persist()
+    }
+
+    public func submittedSurveyOption(for surveyId: String) -> String? {
+        persistedState.submittedSurveySelections[surveyId]
+    }
+
+    public func submitSurvey(surveyId: String, option: String) {
+        persistedState.submittedSurveySelections[surveyId] = option
+        persist()
     }
 
     // MARK: - Task, Planner & Home Queries

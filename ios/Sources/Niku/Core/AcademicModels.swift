@@ -74,6 +74,8 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let defaultColor: CourseColorToken
     public let defaultFavorite: Bool
     public let brightspaceCourseCode: String
+    public let classStatsPermitted: Bool
+    public let enabledMoreTools: [CourseMoreToolKind]
 
     public init(
         id: String,
@@ -92,7 +94,9 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
         letterGrade: String,
         defaultColor: CourseColorToken,
         defaultFavorite: Bool,
-        brightspaceCourseCode: String
+        brightspaceCourseCode: String,
+        classStatsPermitted: Bool = true,
+        enabledMoreTools: [CourseMoreToolKind] = [.groups, .checklists, .surveys, .awards, .people]
     ) {
         self.id = id
         self.termId = termId
@@ -111,6 +115,8 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.defaultColor = defaultColor
         self.defaultFavorite = defaultFavorite
         self.brightspaceCourseCode = brightspaceCourseCode
+        self.classStatsPermitted = classStatsPermitted
+        self.enabledMoreTools = enabledMoreTools
     }
 }
 
@@ -148,6 +154,7 @@ public enum ContentItemKind: String, Codable, CaseIterable, Hashable, Sendable {
     case video
     case webLink
     case reading
+    case quizLink
 
     public var displayName: String {
         switch self {
@@ -156,6 +163,7 @@ public enum ContentItemKind: String, Codable, CaseIterable, Hashable, Sendable {
         case .video: return "Video"
         case .webLink: return "Web Link"
         case .reading: return "Reading"
+        case .quizLink: return "Quiz Link"
         }
     }
 }
@@ -171,6 +179,10 @@ public struct ContentItem: Identifiable, Codable, Equatable, Hashable, Sendable 
     public let durationOrSizeLabel: String
     public let updatedAt: Date
     public let defaultCompleted: Bool
+    public let linkedActivityId: String?
+    public let bodyNotes: String
+    public let requiresLockDownBrowser: Bool
+    public let simulateUnsupportedFormat: Bool
 
     public init(
         id: String,
@@ -182,7 +194,11 @@ public struct ContentItem: Identifiable, Codable, Equatable, Hashable, Sendable 
         urlString: String,
         durationOrSizeLabel: String,
         updatedAt: Date,
-        defaultCompleted: Bool
+        defaultCompleted: Bool,
+        linkedActivityId: String? = nil,
+        bodyNotes: String = "",
+        requiresLockDownBrowser: Bool = false,
+        simulateUnsupportedFormat: Bool = false
     ) {
         self.id = id
         self.courseId = courseId
@@ -194,6 +210,38 @@ public struct ContentItem: Identifiable, Codable, Equatable, Hashable, Sendable 
         self.durationOrSizeLabel = durationOrSizeLabel
         self.updatedAt = updatedAt
         self.defaultCompleted = defaultCompleted
+        self.linkedActivityId = linkedActivityId
+        self.bodyNotes = bodyNotes
+        self.requiresLockDownBrowser = requiresLockDownBrowser
+        self.simulateUnsupportedFormat = simulateUnsupportedFormat
+    }
+}
+
+public struct ReferenceAttachment: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let kind: ContentItemKind
+    public let urlString: String
+    public let durationOrSizeLabel: String
+    public let summary: String
+    public let bodyNotes: String
+
+    public init(
+        id: String,
+        title: String,
+        kind: ContentItemKind,
+        urlString: String,
+        durationOrSizeLabel: String,
+        summary: String,
+        bodyNotes: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.urlString = urlString
+        self.durationOrSizeLabel = durationOrSizeLabel
+        self.summary = summary
+        self.bodyNotes = bodyNotes
     }
 }
 
@@ -300,6 +348,10 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let starterDiscussionPosts: [DiscussionPost]
     public let quizTimeLimitMinutes: Int?
     public let quizAttemptsAllowed: Int?
+    public let referenceAttachments: [ReferenceAttachment]
+    public let requiresLockDownBrowser: Bool
+    public let quizWebURL: String?
+    public let gradeItemId: String?
 
     public init(
         id: String,
@@ -314,7 +366,11 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
         brightspaceStatus: BrightspaceSubmissionStatus = .notSubmitted,
         starterDiscussionPosts: [DiscussionPost] = [],
         quizTimeLimitMinutes: Int? = nil,
-        quizAttemptsAllowed: Int? = nil
+        quizAttemptsAllowed: Int? = nil,
+        referenceAttachments: [ReferenceAttachment] = [],
+        requiresLockDownBrowser: Bool = false,
+        quizWebURL: String? = nil,
+        gradeItemId: String? = nil
     ) {
         self.id = id
         self.courseId = courseId
@@ -329,6 +385,10 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.starterDiscussionPosts = starterDiscussionPosts
         self.quizTimeLimitMinutes = quizTimeLimitMinutes
         self.quizAttemptsAllowed = quizAttemptsAllowed
+        self.referenceAttachments = referenceAttachments
+        self.requiresLockDownBrowser = requiresLockDownBrowser
+        self.quizWebURL = quizWebURL
+        self.gradeItemId = gradeItemId
     }
 }
 
@@ -375,6 +435,8 @@ public struct GradeItem: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// Intentionally nil when instructor or Brightspace omits/restricts class statistics.
     /// Never fabricate unavailable stats.
     public let classStatistics: ClassStatistics?
+    public let classStatsPermitted: Bool
+    public let linkedActivityId: String?
 
     public init(
         id: String,
@@ -386,7 +448,9 @@ public struct GradeItem: Identifiable, Codable, Equatable, Hashable, Sendable {
         weightPercent: Double,
         gradedAt: Date?,
         instructorFeedback: String?,
-        classStatistics: ClassStatistics?
+        classStatistics: ClassStatistics?,
+        classStatsPermitted: Bool = true,
+        linkedActivityId: String? = nil
     ) {
         self.id = id
         self.courseId = courseId
@@ -398,6 +462,8 @@ public struct GradeItem: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.gradedAt = gradedAt
         self.instructorFeedback = instructorFeedback
         self.classStatistics = classStatistics
+        self.classStatsPermitted = classStatsPermitted
+        self.linkedActivityId = linkedActivityId
     }
 }
 
@@ -556,6 +622,163 @@ public struct NotificationItem: Identifiable, Codable, Equatable, Hashable, Send
     }
 }
 
+public enum CourseMoreToolKind: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case groups
+    case checklists
+    case surveys
+    case awards
+    case people
+    case deviceLabQueue
+    case sqlSandbox
+    case tutoringLab
+    case writingCenter
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .groups: return "Groups"
+        case .checklists: return "Checklists"
+        case .surveys: return "Surveys"
+        case .awards: return "Awards & Certificates"
+        case .people: return "People"
+        case .deviceLabQueue: return "Device Testing Lab"
+        case .sqlSandbox: return "SQL Schema Reference"
+        case .tutoringLab: return "Math Help Center"
+        case .writingCenter: return "Peer Writing Center"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .groups: return "Project teams and lab partners"
+        case .checklists: return "Milestone preparation checklists"
+        case .surveys: return "Course feedback and midterm polls"
+        case .awards: return "Earned course badges and milestones"
+        case .people: return "Instructor, TAs, and enrolled roster"
+        case .deviceLabQueue: return "iOS & Android physical hardware sign-out"
+        case .sqlSandbox: return "PostgreSQL sample schema & EXPLAIN tips"
+        case .tutoringLab: return "Drop-in linear algebra tutoring hours"
+        case .writingCenter: return "Technical documentation review appointments"
+        }
+    }
+}
+
+public struct CourseGroupInfo: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let groupName: String
+    public let topic: String
+    public let members: [String]
+
+    public init(id: String, groupName: String, topic: String, members: [String]) {
+        self.id = id
+        self.groupName = groupName
+        self.topic = topic
+        self.members = members
+    }
+}
+
+public struct CourseChecklistItem: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let detail: String
+    public let defaultChecked: Bool
+
+    public init(id: String, title: String, detail: String, defaultChecked: Bool = false) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.defaultChecked = defaultChecked
+    }
+}
+
+public struct CourseSurvey: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let prompt: String
+    public let options: [String]
+    public let closesLabel: String
+
+    public init(id: String, title: String, prompt: String, options: [String], closesLabel: String) {
+        self.id = id
+        self.title = title
+        self.prompt = prompt
+        self.options = options
+        self.closesLabel = closesLabel
+    }
+}
+
+public struct CourseAward: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let criteria: String
+    public let earned: Bool
+    public let earnedDateLabel: String?
+
+    public init(id: String, title: String, criteria: String, earned: Bool, earnedDateLabel: String?) {
+        self.id = id
+        self.title = title
+        self.criteria = criteria
+        self.earned = earned
+        self.earnedDateLabel = earnedDateLabel
+    }
+}
+
+public struct CoursePerson: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let role: String
+    public let email: String
+
+    public init(id: String, name: String, role: String, email: String) {
+        self.id = id
+        self.name = name
+        self.role = role
+        self.email = email
+    }
+}
+
+public struct CourseToolSpecialtyInfo: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let tool: CourseMoreToolKind
+    public let headline: String
+    public let details: String
+    public let highlights: [String]
+
+    public init(id: String, tool: CourseMoreToolKind, headline: String, details: String, highlights: [String]) {
+        self.id = id
+        self.tool = tool
+        self.headline = headline
+        self.details = details
+        self.highlights = highlights
+    }
+}
+
+public struct CourseMoreData: Codable, Equatable, Hashable, Sendable {
+    public let groups: [CourseGroupInfo]
+    public let checklistItems: [CourseChecklistItem]
+    public let surveys: [CourseSurvey]
+    public let awards: [CourseAward]
+    public let people: [CoursePerson]
+    public let specialtyTools: [CourseToolSpecialtyInfo]
+
+    public init(
+        groups: [CourseGroupInfo] = [],
+        checklistItems: [CourseChecklistItem] = [],
+        surveys: [CourseSurvey] = [],
+        awards: [CourseAward] = [],
+        people: [CoursePerson] = [],
+        specialtyTools: [CourseToolSpecialtyInfo] = []
+    ) {
+        self.groups = groups
+        self.checklistItems = checklistItems
+        self.surveys = surveys
+        self.awards = awards
+        self.people = people
+        self.specialtyTools = specialtyTools
+    }
+}
+
 public struct AcademicSnapshot: Equatable, Sendable {
     public let config: InstitutionConfig
     public let terms: [AcademicTerm]
@@ -569,6 +792,7 @@ public struct AcademicSnapshot: Equatable, Sendable {
     public let classSessions: [ClassSession]
     public let externalEvents: [ExternalEvent]
     public let notifications: [NotificationItem]
+    public let moreDataByCourseId: [String: CourseMoreData]
 
     public init(
         config: InstitutionConfig,
@@ -582,7 +806,8 @@ public struct AcademicSnapshot: Equatable, Sendable {
         gradeItems: [GradeItem],
         classSessions: [ClassSession],
         externalEvents: [ExternalEvent],
-        notifications: [NotificationItem]
+        notifications: [NotificationItem],
+        moreDataByCourseId: [String: CourseMoreData] = [:]
     ) {
         self.config = config
         self.terms = terms
@@ -596,5 +821,6 @@ public struct AcademicSnapshot: Equatable, Sendable {
         self.classSessions = classSessions
         self.externalEvents = externalEvents
         self.notifications = notifications
+        self.moreDataByCourseId = moreDataByCourseId
     }
 }

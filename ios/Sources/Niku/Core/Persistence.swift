@@ -181,6 +181,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     /// Kept strictly distinct from Brightspace submission state.
     public var manualCompletionItemIds: Set<String>
     public var completedContentIds: Set<String>
+    public var hasSeededInitialContent: Bool
+    public var completedChecklistItemIds: Set<String>
+    public var hasSeededInitialChecklists: Bool
+    public var submittedSurveySelections: [String: String]
     public var taskDrafts: [String: TaskDraft]
     public var taskSubmissions: [String: TaskSubmissionRecord]
     public var discussionReplies: [String: [DiscussionReply]]
@@ -200,6 +204,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         personalTasks: [PersonalTask] = [],
         manualCompletionItemIds: Set<String> = [],
         completedContentIds: Set<String> = [],
+        hasSeededInitialContent: Bool = false,
+        completedChecklistItemIds: Set<String> = [],
+        hasSeededInitialChecklists: Bool = false,
+        submittedSurveySelections: [String: String] = [:],
         taskDrafts: [String: TaskDraft] = [:],
         taskSubmissions: [String: TaskSubmissionRecord] = [:],
         discussionReplies: [String: [DiscussionReply]] = [:],
@@ -218,6 +226,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.personalTasks = personalTasks
         self.manualCompletionItemIds = manualCompletionItemIds
         self.completedContentIds = completedContentIds
+        self.hasSeededInitialContent = hasSeededInitialContent
+        self.completedChecklistItemIds = completedChecklistItemIds
+        self.hasSeededInitialChecklists = hasSeededInitialChecklists
+        self.submittedSurveySelections = submittedSurveySelections
         self.taskDrafts = taskDrafts
         self.taskSubmissions = taskSubmissions
         self.discussionReplies = discussionReplies

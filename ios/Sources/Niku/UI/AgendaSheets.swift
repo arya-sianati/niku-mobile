@@ -230,6 +230,7 @@ public struct ContentItemPreviewView: View {
         case .video: return "play.rectangle"
         case .webLink: return "link"
         case .reading: return "book"
+        case .quizLink: return "checklist"
         }
     }
 }

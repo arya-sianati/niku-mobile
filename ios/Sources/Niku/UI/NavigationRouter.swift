@@ -64,6 +64,8 @@ public enum CourseCategoryTab: String, CaseIterable, Identifiable, Hashable, Sen
 public enum AppRoute: Hashable, Sendable {
     case course(courseId: String, initialCategory: CourseCategoryTab = .overview)
     case courseInfo(courseId: String)
+    case courseModule(courseId: String, moduleId: String)
+    case courseMoreTool(courseId: String, tool: CourseMoreToolKind)
     case taskDetail(taskId: String)
     case contentPreview(courseId: String, contentId: String)
     case courseCustomization

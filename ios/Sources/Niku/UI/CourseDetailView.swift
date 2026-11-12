@@ -29,41 +29,13 @@ public struct CourseDetailView: View {
                 case .overview:
                     CourseOverviewView(store: store, course: course)
                 case .content:
-                    PhaseCCategoryStubView(
-                        course: course,
-                        accent: accent,
-                        icon: "folder.fill",
-                        title: "Course Content",
-                        summary: "\(store.modules(forCourseId: course.id).count) modules and \(store.contentItems(forCourseId: course.id).count) content items indexed from Brightspace.",
-                        phaseNote: "Full module tree and native PDF, document, video, and web viewers are coming in Phase C."
-                    )
+                    CourseContentView(store: store, course: course)
                 case .activities:
-                    PhaseCCategoryStubView(
-                        course: course,
-                        accent: accent,
-                        icon: "checklist",
-                        title: "Course Activities",
-                        summary: "\(store.activities(forCourseId: course.id).count) assignments, discussions, quizzes, and exams loaded for \(course.code).",
-                        phaseNote: "Full course-scoped activity filters, rubric drawers, and quiz runner arrive in Phase C. You can still view upcoming tasks from Overview or Planner."
-                    )
+                    CourseActivitiesView(store: store, course: course)
                 case .grades:
-                    PhaseCCategoryStubView(
-                        course: course,
-                        accent: accent,
-                        icon: "chart.bar.fill",
-                        title: "Course Grades",
-                        summary: "Current Standing: \(String(format: "%.1f%%", course.currentPercentage)) (\(course.letterGrade)) across \(store.gradeWeights(forCourseId: course.id).count) weighted categories.",
-                        phaseNote: "Interactive category weights, grade item breakdowns, and class statistics charts arrive in Phase C."
-                    )
+                    CourseGradesView(store: store, course: course)
                 case .more:
-                    PhaseCCategoryStubView(
-                        course: course,
-                        accent: accent,
-                        icon: "ellipsis.circle.fill",
-                        title: "More Course Tools",
-                        summary: "Instructor contacts, syllabus outline, and course settings for \(course.code).",
-                        phaseNote: "Extended syllabus documents, classlist directory, and course-level tools arrive in Phase C."
-                    )
+                    CourseMoreView(store: store, course: course)
                 }
             } else {
                 Spacer()
@@ -422,46 +394,6 @@ public struct CourseInfoView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-    }
-}
-
-private struct PhaseCCategoryStubView: View {
-    let course: Course
-    let accent: Color
-    let icon: String
-    let title: String
-    let summary: String
-    let phaseNote: String
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
-                        Image(systemName: icon)
-                            .font(.title2)
-                            .foregroundStyle(accent)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title)
-                                .font(.headline)
-                            Text("\(course.code) • \(course.title)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Text(summary)
-                        .font(.subheadline)
-
-                    Text(phaseNote)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .nikuCard()
-            }
-            .padding(16)
-        }
     }
 }
 #endif
