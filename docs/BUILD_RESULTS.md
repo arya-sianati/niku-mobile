@@ -4,7 +4,66 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Latest Verification: Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
+## 1. Latest Verification: Milestone 3B (Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`)
+
+Verified sequentially on `main` (`baced78`, clean working tree) with physical iPhone hardware deployment and desktop preview, Android emulator verification, and approved final UI corrections:
+
+| Platform | Verification Command | Result & Timing | Test Coverage | Artifact / Device Target |
+| :--- | :--- | :--- | :--- | :--- |
+| **iOS** | `cd ios && source ../env.sh >/dev/null && swift test && xtool dev build`<br>`xtool dev --usb` (device install) | `swift test`: Exit `0` (**0.519s**, **0** warnings)<br>`xtool dev build`: Exit `0` (**`1.66s`**, **0** warnings / **0** errors)<br>`xtool dev --usb`: Exit `0` (**inst 100%, verify 100%**) | **29 / 29 tests** in **7 suites** passed (`0` skipped, `0` failures; Linux Swift Testing on `x86_64-unknown-linux-gnu`) | `ios/xtool/Niku.app`<br>**Physical iPhone** (`iPhone18,1`, iOS `27.2`, Build `24B119`, UDID `00008150-00041D993CF2401C`) |
+| **Android** | `cd android && source ../env.sh >/dev/null && ./gradlew testDebugUnitTest assembleDebug --rerun-tasks` | Exit `0` (**`BUILD SUCCESSFUL in 15s`**, `22 actionable tasks: 22 executed`, **0** Kotlin warnings / errors) | **27 / 27 unit tests** across **5 suites** passed (`0` skipped, `0` failures, `0` errors) | `android/app/build/outputs/apk/debug/app-debug.apk` (`9.9M`)<br>**Android Emulator** (`Niku_Pixel8_API34`, Android 34 / API 34) |
+
+### Milestone 3B UI Fixes & Feature Verification
+
+* **Home Upcoming Deadlines (Check Circles Removed):**
+  * Removed completion check circles from Upcoming Deadlines on both iOS (`HomeUpcomingSectionView`) and Android (`HomeScreen.kt` via `showCompletionToggle = false`).
+  * Preserved exact task row dimensions, typography, spacing, padding, tag chips, overdue-first ordering, and 5-task limit.
+  * Entire task row remains interactive and opens full-screen `TaskDetailView` / `TaskDetailScreen`.
+  * Completion circles remain fully functional in Planner To-Do (`PlannerView` / `PlannerScreen`) and Task Detail.
+* **Course Grades Screen (Strict 4-Part Section Order):**
+  * Reordered Grades screen on both iOS (`CourseGradesView.swift`) and Android (`CourseGradesTab.kt`) into exact required order:
+    1. **OVERALL GRADE:** Published standing card (e.g. `94.2% A`), points earned vs possible, and GPA weight.
+    2. **GRADABLE ACTIVITIES:** Complete list of course assignments, discussions, quizzes with earned/max points, status chips, and feedback indicators; tapping any item opens unified Task Detail.
+    3. **CLASS STATISTICS:** Placed after Gradable Activities. Shows instructor-permitted statistics (mean, median, high, low) for permitted courses (`CS 4120`, `ENGL 2100`). For restricted courses (`MATH 3010`, `MATH 2410`), displays a clear instructor-restricted explanation with a lock icon and strictly suppresses fabricated statistics.
+    4. **ANALYSIS:** Bottom expandable section, **collapsed by default** (`isAnalyzeExpanded = false` / `analyzeExpanded = false`). When expanded, displays category weights breakdown and score trend charts. Does not duplicate the full Class Statistics card.
+
+### Physical iPhone Hardware Deployment & Live Desktop Preview (`iPhone18,1`, iOS 27.2)
+
+* **Physical Device Setup:**
+  * Physical iPhone (`iPhone18,1`, iOS `27.2`, Build `24B119`, UDID `00008150-00041D993CF2401C`) connected via `usbipd-win` (`Bus 001 Device 006: ID 05ac:12a8`).
+  * Isolated, persistent ZLP-free usbmuxd running cleanly (`/home/arya/.local/opt/usbmuxd-wsl-zlp/sbin/usbmuxd -f -v` on `/var/run/usbmuxd`).
+  * App built and installed directly onto physical hardware via `xtool dev --usb` (`unpack 100%`, `prep 100%`, `prov 100%`, `sign 100%`, `pkg 100%`, `conn 100%`, `inst 100%`, `verify 100%`).
+* **Live Desktop Preview Server (`scripts/ios-preview.sh --mode web --open`):**
+  * Streamed live H.265/HEVC display output to Windows Google Chrome via WebCodecs on `http://127.0.0.1:8080/`.
+  * Automated remote touch interaction driven via HTTP POST `/touch` with normalized UInt16 coordinates (`x: 0..65535`, `y: 0..65535`).
+* **Physical Device Visual Verification (37 Screenshots):**
+  * Captured 37 high-resolution screenshots via `pymobiledevice3 developer dvt screenshot` in `scratch/screenshots/ios/m3b/`:
+    * `02_home_tab.png`, `37_home_final.png`: Home tab with greeting, Today summary (2 overdue, 1 due today, 0 classes left, 2 unread), upcoming deadlines without check circles, and course shortcuts.
+    * `04_courses_tab.png`, `05_cs4120_overview.png`: Courses list with term switcher, course cards, single horizontal category pill bar, and course overview.
+    * `08_cs4120_grades_screen.png`, `10_cs4120_grades_scrolled.png`: CS 4120 Grades showing Overall Grade (`94.2% A`), Gradable Activities list, and Class Statistics (mean 87.4%, median 89.0%, high 98.5%, low 64.0%).
+    * `11_cs4120_analysis_expanded.png`, `12_cs4120_analysis_charts.png`: Analysis section expanded, showing category weights bar chart and score progression trend chart.
+    * `13_task_detail.png`: Full Task Detail view opened by tapping Home task row; completion toggle and submission flow intact.
+    * `19_math3010_grades_top.png`, `20_math3010_grades_scrolled.png`, `21_math3010_analysis_expanded.png`: MATH 3010 Grades showing Overall Grade (`88.5% B+`), Gradable Activities, instructor-restricted notice with lock icon in Class Statistics, and collapsed-by-default Analysis.
+    * `26_updates_tab.png`: Updates tab opening on Unread filter by default, with grouped announcements and unread badge.
+    * `27_planner_tab.png`, `28_planner_calendar_tab.png`: Planner To-Do view with intact completion circles; Calendar weekly strip with numeric deadline badges.
+    * `29_new_task_sheet.png`: New Personal Task sheet defaulting to Tomorrow at 5:00 PM.
+    * `34_pdf_viewer.png`, `35_minimized_viewer.png`, `36_minimized_closed.png`: In-app PDF viewer displaying Lecture 9 slides, minimizing to docked `MinimizedViewerBar` above the bottom tab bar, and dismissing cleanly.
+
+### Android Emulator Verification (`Niku_Pixel8_API34`)
+
+* **Host & Launch:** Windows Android SDK `Niku_Pixel8_API34` emulator started via [`scripts/android-preview-emulator.sh`](../scripts/android-preview-emulator.sh).
+* **Test & Build:** 27 / 27 unit tests passed in 15s across 5 suites (`AcademicDataTest`, `CourseDetailsAndMoreTest`, `PlannerAndCalendarTest`, `UpdatesAndReminderTest`, `ViewerSessionAndCacheTest`); debug APK assembled cleanly (`9.9M`).
+* **Visual Verification (10 Screenshots):**
+  * Captured in `scratch/screenshots/android/m3b/`:
+    * `01_home_light.png`, `02_home_dark.png`: Verified Home upcoming tasks have no check circles.
+    * `04_cs4120_grades_scrolled.png`: Verified CS 4120 4-section order (Overall Grade -> Gradable Activities -> Class Statistics -> Analysis collapsed).
+    * `05_cs4120_grades_analysis_expanded.png`: Verified Analysis expanded with category weights and score trend Canvas charts.
+    * `07_math3010_grades_scrolled.png`, `08b_math3010_grades_analysis_expanded.png`: Verified MATH 3010 restricted Class Statistics card and collapsed/expanded Analysis.
+* **Clean Shutdown:** Emulator stopped cleanly with zero lingering processes or orphaned sockets.
+
+---
+
+## 2. Historical Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
 
 Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0–P2 polish and cross-platform parity updates:
 

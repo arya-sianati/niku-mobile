@@ -22,7 +22,7 @@ Concise presenter and QA walkthrough for verifying the **Niku** academic compani
 
 - [ ] **Sections & Clean Feed:** Home renders greeting + date + `UCM` + `Demo / Sample Data` chip -> **Today Summary** (4 interactive stat cards routing to Planner / Updates) -> **Upcoming Deadlines** -> **Remaining Classes Today** (conditional) -> **Courses** shortcut cards. Verify **no Recent Updates feed** clutters Home.
 - [ ] **0-Remaining-Classes Hiding:** When all classes for today have concluded (for example, late evening when `remainingClasses.isEmpty` / empty list), verify the entire **Remaining Classes Today** section hides cleanly with no empty placeholder card (`HomeView.swift` / `HomeScreen.kt`).
-- [ ] **Checklist Separation:** Tapping the completion circle on an upcoming task in Home toggles local Planner completion without falsely changing the Brightspace submission status.
+- [ ] **Home Task Rows (No Check Circles):** Upcoming Deadlines display clean task rows with course tag, due date/time, activity badge, and accent pill without completion check circles (preserving row size, spacing, density, and 5-task limit). Tapping any task row opens the full-screen Task Detail. (Completion circles remain accessible in Planner To-Do and Task Detail).
 
 ---
 
@@ -36,9 +36,14 @@ Concise presenter and QA walkthrough for verifying the **Niku** academic compani
   - Drill down `Module` -> `Submodule` -> content topic and back via breadcrumb/back control (including Android system Back stepping up one folder level inside the course).
   - Toggle topic completion checkmarks and confirm parent module/submodule completion counts update.
 - [ ] **Activities Filter:** Open **Activities** and switch the compact menu/dropdown filter (**All Activities**, **Incomplete Only**, **Assignments**, **Discussions**, **Quizzes**, **Exams**, **Projects**); verify tasks filter cleanly without adding extra horizontal bars.
-- [ ] **Grades & Analyze (`classStatsPermitted`):**
-  - Open **CS 4120 -> Grades** (or **ENGL 2100 -> Grades**, where `classStatsPermitted = true`): confirm **Analyze** starts **collapsed by default** on both platforms (`isAnalyzeExpanded = false` / `analyzeExpanded = false`), then tap to expand and confirm weighted category breakdown, graded vs ungraded items, and class comparison visualization (`Charts` in `CourseGradesView` on iOS; `Canvas` charts in `CourseGradesTab` on Android).
-  - Open **MATH 3010 -> Grades** across **both** iOS and Android (or archived **MATH 2410**) where `classStatsPermitted` is `false`: confirm class comparison charts and graded-item stats are **hidden** and Niku displays Brightspace's instructor-restricted notice without fabricating statistics.
+- [ ] **Grades Section Order & Analyze (`classStatsPermitted`):**
+  - Verify exact 4-part vertical section order: **1. OVERALL GRADE**, **2. GRADABLE ACTIVITIES**, **3. CLASS STATISTICS**, **4. ANALYSIS (collapsed by default)**.
+  - Open **CS 4120 -> Grades** (or **ENGL 2100 -> Grades**, where `classStatsPermitted = true`):
+    - **Overall Grade:** Shows prominent published course grade (`94.2% A`).
+    - **Gradable Activities:** Shows all activities, scores, status; tapping any row opens Task Detail.
+    - **Class Statistics:** Shows permitted class stats (mean, median, high, low).
+    - **Analysis:** Collapsed by default (`> Analysis & Weights`); tap to expand category weights, breakdowns, and trend charts (without duplicate Class Statistics card).
+  - Open **MATH 3010 -> Grades** across **both** iOS and Android (or archived **MATH 2410**) where `classStatsPermitted` is `false`: confirm Class Statistics displays Brightspace's instructor-restricted notice with lock icon without fabricating statistics, and Analysis starts collapsed by default.
 - [ ] **Adaptive More Tools:** Compare **More** across courses to confirm tools adapt per course (`CourseMoreData` / `CourseMoreToolsBundle`) instead of showing identical blank stubs:
   - `CS 4120`: Groups, Checklists, Awards, People, and Device Lab specialty tool
   - `CS 4300`: Groups, Surveys, People, and SQL/Schema reference tool (no Awards)
