@@ -36,7 +36,7 @@ Usage: android-preview-emulator.sh <command> [options]
 
 Commands:
   start                 Start Windows adb -a server + visible Android emulator and wait for boot
-  stop                  Gracefully stop running emulator(s) via adb emu kill
+  stop                  Gracefully stop running Windows emulator(s) and Windows adb server
   status                Check Windows WHPX/ADB socket, WSL2 adb reachability, and emulator status
   deploy [--build]      Install debug APK (building with Gradle if --build or missing) and launch Niku
   screenshot [name]     Capture a PNG screenshot via adb exec-out screencap -p into --out-dir
@@ -158,20 +158,77 @@ cmd_start() {
 
 cmd_stop() {
   ensure_prereqs
+  local host
+  host="$(win_host_ip)"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] ADB_SERVER_SOCKET=tcp:$(win_host_ip):$ADB_PORT $WSL_ADB emu kill"
+    echo "[dry-run] Windows adb.exe -P $ADB_PORT -s <emulator-serial> emu kill (with ANDROID_USER_HOME=$WIN_USER_HOME)"
+    echo "[dry-run] Windows adb.exe -P $ADB_PORT kill-server"
     return 0
   fi
-  local serials
-  serials="$(wsl_adb devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" {print $1}')"
-  if [[ -z "$serials" ]]; then
-    echo "No running emulator device found on ADB_SERVER_SOCKET=tcp:$(win_host_ip):$ADB_PORT."
-    return 0
+
+  local serials=""
+  if timeout 1 bash -c "</dev/tcp/${host}/${ADB_PORT}" >/dev/null 2>&1; then
+    serials="$(timeout 3 env ADB_SERVER_SOCKET="tcp:${host}:${ADB_PORT}" "$WSL_ADB" devices 2>/dev/null | awk 'NR>1 && $1 ~ /^emulator-/ {print $1}' || true)"
   fi
+
+  local stopped_any=0
   for serial in $serials; do
-    echo "Stopping $serial..."
-    wsl_adb -s "$serial" emu kill || true
+    stopped_any=1
+    echo "Stopping $serial via Windows adb.exe..."
+    run_ps "
+      \$env:ANDROID_SDK_ROOT = '$WIN_SDK_ROOT';
+      \$env:ANDROID_HOME = '$WIN_SDK_ROOT';
+      \$env:ANDROID_USER_HOME = '$WIN_USER_HOME';
+      \$env:ANDROID_AVD_HOME = '$WIN_AVD_HOME';
+      & '$WIN_SDK_ROOT\\platform-tools\\adb.exe' -P $ADB_PORT -s '$serial' emu kill;
+      exit 0
+    " || true
   done
+
+  local has_win_procs
+  has_win_procs="$(run_ps "
+    \$e = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue;
+    \$a = Get-Process adb -ErrorAction SilentlyContinue;
+    if (\$e -or \$a) { Write-Output 'yes' } else { Write-Output 'no' }
+    exit 0
+  " | tr -d '\r')"
+
+  if [[ "$stopped_any" -eq 0 && "$has_win_procs" == "no" ]]; then
+    echo "No running Android emulator or Windows adb.exe process found."
+    return 0
+  fi
+
+  if [[ "$stopped_any" -eq 0 ]]; then
+    run_ps "
+      Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue | ForEach-Object { [void]\$_.CloseMainWindow() };
+      exit 0
+    " || true
+  fi
+
+  echo "Waiting for Windows emulator process to exit cleanly..."
+  run_ps "
+    \$deadline = (Get-Date).AddSeconds(25);
+    while ((Get-Date) -lt \$deadline) {
+      if (-not (Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue)) { break }
+      Start-Sleep -Milliseconds 500;
+    }
+    \$leftover = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue;
+    if (\$leftover) {
+      Write-Warning 'Emulator did not exit within 25s after emu kill; terminating remaining qemu-system-x86_64 process(es).';
+      \$leftover | Stop-Process -Force -ErrorAction SilentlyContinue;
+    }
+    if (Get-Process adb -ErrorAction SilentlyContinue) {
+      \$env:ANDROID_SDK_ROOT = '$WIN_SDK_ROOT';
+      \$env:ANDROID_HOME = '$WIN_SDK_ROOT';
+      \$env:ANDROID_USER_HOME = '$WIN_USER_HOME';
+      \$env:ANDROID_AVD_HOME = '$WIN_AVD_HOME';
+      & '$WIN_SDK_ROOT\\platform-tools\\adb.exe' -P $ADB_PORT kill-server | Out-Null;
+      Start-Sleep -Milliseconds 400;
+      Get-Process adb -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue;
+    }
+    exit 0
+  "
+  echo "Android emulator and Windows adb.exe stopped cleanly."
 }
 
 cmd_status() {
@@ -186,10 +243,15 @@ cmd_status() {
     Write-Host '=== Windows Processes & Sockets ===';
     if (\$emu) { Write-Host (\$emu | Format-Table -AutoSize | Out-String).TrimEnd() } else { Write-Host 'Emulator: not running' }
     if (\$adbProc) { Write-Host (\$adbProc | Format-Table -AutoSize | Out-String).TrimEnd() } else { Write-Host 'Windows adb.exe: not running' }
-    (netstat -ano -p TCP | Select-String ':$ADB_PORT\s') | ForEach-Object { Write-Host \$_.Line }
+    (netstat -ano -p TCP | Select-String ':$ADB_PORT\s') | ForEach-Object { Write-Host \$_.Line };
+    exit 0
   "
   echo "=== WSL2 ADB Devices (ADB_SERVER_SOCKET=tcp:$host:$ADB_PORT) ==="
-  timeout 5 env ADB_SERVER_SOCKET="tcp:${host}:${ADB_PORT}" "$WSL_ADB" devices -l || echo "Unable to reach Windows ADB server at tcp:${host}:${ADB_PORT}"
+  if timeout 1 bash -c "</dev/tcp/${host}/${ADB_PORT}" >/dev/null 2>&1; then
+    timeout 5 env ADB_SERVER_SOCKET="tcp:${host}:${ADB_PORT}" "$WSL_ADB" devices -l || echo "Unable to reach Windows ADB server at tcp:${host}:${ADB_PORT}"
+  else
+    echo "Windows ADB server is not listening on tcp:${host}:${ADB_PORT}"
+  fi
 }
 
 resolve_apk_path() {
