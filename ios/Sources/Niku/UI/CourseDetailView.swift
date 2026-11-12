@@ -213,31 +213,36 @@ public struct CourseOverviewView: View {
             }
 
             if let announcement {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        if announcement.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.caption2)
-                                .foregroundStyle(accent)
-                        }
-                        Text(announcement.title)
-                            .font(.subheadline.weight(.semibold))
-                    }
-
-                    Text("\(announcement.authorName) • \(NikuDateFormatter.shortDateTime(announcement.publishedAt))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text(announcement.body)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .nikuCard()
-                .onTapGesture {
+                Button {
                     showingAnnouncementsSheet = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            if announcement.isPinned {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(accent)
+                            }
+                            Text(announcement.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+
+                        Text("\(announcement.authorName) • \(NikuDateFormatter.shortDateTime(announcement.publishedAt))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Text(announcement.body)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .nikuCard()
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens all course announcements")
             } else {
                 Text("No announcements posted yet.")
                     .font(.subheadline)

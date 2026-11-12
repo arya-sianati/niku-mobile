@@ -6,6 +6,7 @@ public struct PlannerView: View {
     @Binding public var path: NavigationPath
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var weeklyStripHeight: CGFloat = 86
     @State private var showingNewPersonalTaskSheet = false
     @State private var selectedClassItem: CalendarClassAgendaItem?
     @State private var selectedEventItem: CalendarEventAgendaItem?
@@ -256,7 +257,7 @@ public struct PlannerView: View {
             #if os(iOS)
             .tabViewStyle(.page(indexDisplayMode: .never))
             #endif
-            .frame(height: 82)
+            .frame(height: weeklyStripHeight)
             .background(NikuTheme.cardBackground)
 
             Divider()

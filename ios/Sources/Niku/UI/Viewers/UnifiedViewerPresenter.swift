@@ -127,7 +127,9 @@ public final class ViewerManager {
     ) -> WKWebView {
         if let existing = webViews[session.id], let coordinator = webCoordinators[session.id] {
             coordinator.onSnapshotChange = onSnapshotChange
-            coordinator.emitCurrentSnapshot()
+            Task { @MainActor in
+                coordinator.emitCurrentSnapshot()
+            }
             return existing
         }
 

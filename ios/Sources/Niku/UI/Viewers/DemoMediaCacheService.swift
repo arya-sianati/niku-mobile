@@ -18,7 +18,7 @@ public enum DemoMediaCacheService {
         cacheDirectory: URL = DiskCacheManager.defaultViewerCacheDirectoryURL()
     ) throws -> URL {
         DiskCacheManager.ensureDirectoryExists(at: cacheDirectory)
-        let filename = "\(sanitizedFilename(resource.id)).pdf"
+        let filename = "\(sanitizedFilename(resource.id))-v2.pdf"
         let fileURL = cacheDirectory.appendingPathComponent(filename)
 
         if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -38,9 +38,15 @@ public enum DemoMediaCacheService {
             let margin: CGFloat = 48
             let contentWidth = pageBounds.width - (margin * 2)
 
+            // PDF pages use an explicit white paper canvas regardless of device Light/Dark mode.
+            let darkInk = UIColor(red: 0.08, green: 0.10, blue: 0.14, alpha: 1.0)
+            let secondaryInk = UIColor(red: 0.34, green: 0.38, blue: 0.45, alpha: 1.0)
+            let bodyInk = UIColor(red: 0.20, green: 0.23, blue: 0.28, alpha: 1.0)
+            let footerInk = UIColor(red: 0.42, green: 0.46, blue: 0.52, alpha: 1.0)
+
             let titleAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 22, weight: .bold),
-                .foregroundColor: UIColor.label
+                .foregroundColor: darkInk
             ]
             let headerAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 11, weight: .semibold),
@@ -48,24 +54,28 @@ public enum DemoMediaCacheService {
             ]
             let subtitleAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 13, weight: .medium),
-                .foregroundColor: UIColor.secondaryLabel
+                .foregroundColor: secondaryInk
             ]
             let sectionAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 16, weight: .bold),
-                .foregroundColor: UIColor.label
+                .foregroundColor: darkInk
             ]
             let bodyAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 12.5, weight: .regular),
-                .foregroundColor: UIColor.darkGray
+                .foregroundColor: bodyInk
             ]
             let footerAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 10, weight: .regular),
-                .foregroundColor: UIColor.gray
+                .foregroundColor: footerInk
             ]
 
             for pageIndex in 0..<totalPages {
                 context.beginPage()
                 let cg = context.cgContext
+
+                // Explicit white page background for crisp contrast in both Light and Dark modes
+                cg.setFillColor(UIColor.white.cgColor)
+                cg.fill(pageBounds)
 
                 // Subtle top accent bar
                 cg.setFillColor(UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1.0).cgColor)
