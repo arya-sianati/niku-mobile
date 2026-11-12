@@ -30,8 +30,7 @@ struct RepositoryConfigTests {
     @Test("DemoAcademicRepository populates Fall 2026 (4) and Spring 2026 (2) courses with accurate details")
     func testTermsAndCourses() {
         let ref = makeReferenceDate()
-        let repo = DemoAcademicRepository()
-        let snapshot = repo.buildSnapshot(referenceDate: ref)
+        let snapshot = DemoAcademicRepository().buildSnapshot(referenceDate: ref)
 
         #expect(snapshot.terms.count == 2)
         let fall = snapshot.terms.first { $0.name == "Fall 2026" }
@@ -52,7 +51,19 @@ struct RepositoryConfigTests {
         #expect(cs4120?.letterGrade == "A")
         #expect(cs4120?.currentPercentage == 94.2)
 
-        // Verify restricted/unavailable class stats remain nil (never fabricated)
+        let cs4300 = fallCourses.first { $0.code == "CS 4300" }
+        #expect(cs4300?.defaultColor == .emerald)
+        #expect(cs4300?.defaultFavorite == true)
+
+        let math3010 = fallCourses.first { $0.code == "MATH 3010" }
+        #expect(math3010?.defaultColor == .violet)
+        #expect(math3010?.defaultFavorite == false)
+
+        let engl2100 = fallCourses.first { $0.code == "ENGL 2100" }
+        #expect(engl2100?.defaultColor == .amber)
+        #expect(engl2100?.defaultFavorite == false)
+
+        // Restricted/omitted class stats remain nil (never fabricated)
         let englGrades = snapshot.gradeItems.filter { $0.courseId == "engl2100" }
         #expect(!englGrades.isEmpty)
         #expect(englGrades.allSatisfy { $0.classStatistics == nil })
@@ -79,7 +90,7 @@ struct PersistenceAndStoreTests {
     @Test("JSON state round-trip preserves all persisted fields cleanly")
     func testJSONPersistenceRoundTrip() throws {
         let ref = makeReferenceDate()
-        var state = NikuPersistedState(
+        let state = NikuPersistedState(
             plannerSelectedSegment: .calendar,
             toDoGrouping: .course,
             showCompletedInPlanner: true,
@@ -123,8 +134,6 @@ struct PersistenceAndStoreTests {
         let data = try StateSerializer.encode(state)
         let decoded = try StateSerializer.decode(data)
         #expect(decoded == state)
-        state.simulatedCacheBytes = 0
-        #expect(decoded.simulatedCacheBytes == 12345)
     }
 
     @Test("ApplicationSupportPersistenceBackend reads and writes JSON file in temp directory")
@@ -152,7 +161,6 @@ struct PersistenceAndStoreTests {
         let backend = InMemoryPersistenceBackend()
         let store1 = NikuStore(persistence: backend, referenceDate: ref)
 
-        // Mutate session-only & persisted selections
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: ref)!
         store1.selectCalendarDate(tomorrow)
         store1.setUpdatesFilter(.all)
@@ -162,7 +170,6 @@ struct PersistenceAndStoreTests {
         #expect(store1.updatesFilter == .all)
         #expect(store1.persistedState.plannerSelectedSegment == .calendar)
 
-        // Re-launch on same backend
         let store2 = NikuStore(persistence: backend, referenceDate: ref)
         #expect(Calendar.current.isDate(store2.calendarSelectedDate, inSameDayAs: ref))
         #expect(store2.updatesFilter == .unread)
@@ -178,19 +185,298 @@ struct PersistenceAndStoreTests {
         #expect(store.isManuallyCompleted(targetId) == false)
         #expect(store.brightspaceSubmissionStatus(for: targetId).isSubmitted == false)
 
-        // Toggle manual Planner completion ON -> Brightspace must STILL be Not Submitted!
         store.toggleManualCompletion(itemId: targetId)
         #expect(store.isManuallyCompleted(targetId) == true)
         #expect(store.brightspaceSubmissionStatus(for: targetId) == .notSubmitted)
 
-        // Toggle manual completion OFF -> still Not Submitted
         store.toggleManualCompletion(itemId: targetId)
         #expect(store.isManuallyCompleted(targetId) == false)
         #expect(store.brightspaceSubmissionStatus(for: targetId) == .notSubmitted)
 
-        // Submitting on Brightspace updates submission state without toggling manualCompletionItemIds
         store.submitDemoActivity(activityId: targetId, text: "Final build attached", attachmentLabel: "proto.zip")
         #expect(store.brightspaceSubmissionStatus(for: targetId).isSubmitted == true)
         #expect(store.isManuallyCompleted(targetId) == false)
+    }
+}
+
+@Suite("Phase B: Planner, Courses & Overview Logic")
+@MainActor
+struct PlannerAndCoursesTests {
+    @Test("Personal task default due date prefills to Tomorrow")
+    func testPersonalTaskDefaultTomorrow() {
+        let ref = makeReferenceDate(hour: 19, minute: 30)
+        let defaultDate = PlannerLogic.defaultPersonalTaskDate(from: ref, calendar: .current)
+        let expectedTomorrow = Calendar.current.date(byAdding: .day, value: 1, to: ref)!
+
+        #expect(Calendar.current.isDate(defaultDate, inSameDayAs: expectedTomorrow))
+    }
+
+    @Test("To-Do defaults to Due Date grouping, hides completed by default, and prioritizes overdue/earliest")
+    func testPlannerToDoGroupingAndFiltering() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        #expect(store.persistedState.toDoGrouping == .dueDate)
+        #expect(store.persistedState.showCompletedInPlanner == false)
+
+        let upcoming = store.prioritizedUpcomingTasks
+        #expect(!upcoming.isEmpty)
+        #expect(upcoming.first?.isOverdue(relativeTo: ref) == true)
+
+        // Ensure already-submitted Brightspace item (act-cs4300-lab4) is hidden when showCompleted == false
+        let hiddenIds = Set(store.toDoSections.flatMap { $0.items.map(\.id) })
+        #expect(!hiddenIds.contains("act-cs4300-lab4"))
+        #expect(store.toDoSections.first?.title == "Overdue")
+
+        // Enabling showCompleted reveals submitted/completed items
+        store.setShowCompletedInPlanner(true)
+        let allIds = Set(store.toDoSections.flatMap { $0.items.map(\.id) })
+        #expect(allIds.contains("act-cs4300-lab4"))
+
+        // Switching grouping to Course groups by course sections and includes personal tasks
+        let personal = store.addPersonalTask(
+            title: "Pick up lab badge",
+            description: nil,
+            dueDate: PlannerLogic.defaultPersonalTaskDate(from: ref)
+        )
+        #expect(personal != nil)
+        store.setToDoGrouping(.course)
+        let sectionTitles = store.toDoSections.map(\.title)
+        #expect(sectionTitles.contains { $0.hasPrefix("CS 4120") })
+        #expect(sectionTitles.contains("Personal Tasks"))
+    }
+
+    @Test("Courses sort favorites first and Course Overview returns next 3 unfinished activities")
+    func testCoursesFavoritesAndOverviewNextThree() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let fallCourses = store.courses(forTermId: "term-fall-2026")
+        #expect(fallCourses.count == 4)
+        #expect(store.isCourseFavorite(fallCourses[0].id) == true)
+        #expect(store.isCourseFavorite(fallCourses[1].id) == true)
+        #expect(store.isCourseFavorite(fallCourses[2].id) == false)
+
+        // Toggle favorite on MATH 3010 moves it into favorites group
+        store.toggleCourseFavorite(courseId: "math3010")
+        let updatedCourses = store.courses(forTermId: "term-fall-2026")
+        #expect(updatedCourses.prefix(3).contains { $0.id == "math3010" })
+
+        let nextThree = store.nextUnfinishedActivities(forCourseId: "cs4300", limit: 3)
+        #expect(nextThree.count <= 3)
+        #expect(nextThree.allSatisfy { !$0.isCompletedForPlanner })
+    }
+
+    @Test("Drafts and discussion replies persist cleanly")
+    func testDraftsAndDiscussionPersistence() {
+        let ref = makeReferenceDate()
+        let backend = InMemoryPersistenceBackend()
+        let store1 = NikuStore(persistence: backend, referenceDate: ref)
+
+        store1.saveTaskDraft(activityId: "act-cs4120-poc", text: "WIP architecture notes", attachmentLabel: "arch.pdf")
+        store1.addDiscussionReply(activityId: "act-engl2100-peer", body: "Added checklist review for your executive summary.")
+
+        let store2 = NikuStore(persistence: backend, referenceDate: ref)
+        #expect(store2.draft(for: "act-cs4120-poc")?.text == "WIP architecture notes")
+        #expect(store2.draft(for: "act-cs4120-poc")?.attachmentLabel == "arch.pdf")
+        let posts = store2.allDiscussionPosts(for: "act-engl2100-peer")
+        #expect(posts.contains { $0.body.contains("executive summary") && $0.authorName == "Jordan Patel" })
+    }
+}
+
+@Suite("Phase B: Calendar Weekly Strip & Finished-Class Hiding")
+@MainActor
+struct CalendarTests {
+    @Test("Finished classes today auto-hide when enabled, and 0 remaining classes hides Home section")
+    func testFinishedClassesHidingAndZeroRemaining() {
+        // Midday 12:00 PM: 08:30-09:45 and 10:30-11:45 are finished; 13:30 and 15:30 remain
+        let midday = makeReferenceDate(hour: 12, minute: 0)
+        let storeMidday = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: midday)
+        #expect(storeMidday.persistedState.autoHideFinishedClassesToday == true)
+
+        let remainingMidday = storeMidday.remainingClassesToday
+        #expect(remainingMidday.count == 2)
+        #expect(remainingMidday.allSatisfy { $0.session.endTime > midday })
+
+        // Turning auto-hide OFF in Calendar shows all 4 today classes with finished ones greyed
+        storeMidday.setAutoHideFinishedClassesToday(false)
+        let allToday = storeMidday.calendarClassesForSelectedDay
+        #expect(allToday.count == 4)
+        #expect(allToday.filter(\.isGreyed).count == 2)
+
+        // Past day classes are greyed even when auto-hide is ON
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: midday)!
+        storeMidday.setAutoHideFinishedClassesToday(true)
+        storeMidday.selectCalendarDate(yesterday)
+        let pastClasses = storeMidday.calendarClassesForSelectedDay
+        #expect(pastClasses.allSatisfy { $0.isGreyed })
+
+        // Late night 22:45: 0 classes remain -> remainingClassesToday is empty so Home hides the section
+        let lateNight = makeReferenceDate(hour: 22, minute: 45)
+        let storeLate = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: lateNight)
+        #expect(storeLate.remainingClassesToday.isEmpty)
+    }
+
+    @Test("7-day weekly strip provides numeric deadline counts per day and week pagination")
+    func testWeeklyStripCountsAndPagination() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let currentWeek = store.calendarWeekDays(weekOffset: 0)
+        #expect(currentWeek.count == 7)
+        #expect(currentWeek.filter(\.isToday).count == 1)
+        #expect(currentWeek.filter(\.isSelected).count == 1)
+
+        // Today has 1 unfinished task (act-cs4120-poc); submitted act-cs4300-lab4 does not count as unfinished
+        let todayCell = currentWeek.first(where: \.isToday)
+        #expect(todayCell?.unfinishedDeadlineCount == 1)
+        #expect(todayCell?.totalDeadlineCount == 2)
+
+        // Completing today's unfinished task drops today's unfinished count to 0
+        store.toggleManualCompletion(itemId: "act-cs4120-poc")
+        let updatedWeek = store.calendarWeekDays(weekOffset: 0)
+        #expect(updatedWeek.first(where: \.isToday)?.unfinishedDeadlineCount == 0)
+
+        // Next week (+1) includes upcoming Exam 2 (+8d) / Final Engineering Proposal (+10d)
+        let nextWeek = store.calendarWeekDays(weekOffset: 1)
+        #expect(nextWeek.count == 7)
+        let nextWeekTotalDeadlines = nextWeek.reduce(0) { $0 + $1.unfinishedDeadlineCount }
+        #expect(nextWeekTotalDeadlines >= 1)
+    }
+}
+
+@Suite("Phase B: Updates Grouping & Reminder Scheduler Rules")
+@MainActor
+struct UpdatesAndReminderTests {
+    @Test("Duplicate notifications for same content group together, sort newest first, and mark read ONLY when opened")
+    func testNotificationGroupingAndMarkReadOnOpen() {
+        let ref = makeReferenceDate(hour: 18, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Fresh launch starts on .unread
+        #expect(store.updatesFilter == .unread)
+        let initialUnread = store.unreadNotificationsCount
+        #expect(initialUnread == 6) // 8 total notifications, 2 pre-read
+
+        // Grouped updates: 4 unread groups (2 duplicate pairs + 2 singletons)
+        let unreadGroups = store.notificationGroups
+        #expect(unreadGroups.count == 4)
+
+        // Verify newest-first ordering
+        for i in 0..<(unreadGroups.count - 1) {
+            #expect(unreadGroups[i].latestItem.timestamp >= unreadGroups[i + 1].latestItem.timestamp)
+        }
+
+        // Verify duplicate pair for Lecture 9 slides grouped with totalCount == 2
+        let slidesGroup = unreadGroups.first { $0.contentKey == "content:cnt-cs4120-slides9" }
+        #expect(slidesGroup?.totalCount == 2)
+        #expect(slidesGroup?.unreadCount == 2)
+
+        // Opening ONLY the slides group marks its 2 underlying notifications read
+        if let slidesGroup {
+            store.markNotificationGroupRead(slidesGroup)
+        }
+        #expect(store.unreadNotificationsCount == initialUnread - 2)
+        #expect(store.notificationGroups.contains { $0.contentKey == "content:cnt-cs4120-slides9" } == false)
+
+        // Switching to All reveals previously read items
+        store.setUpdatesFilter(.all)
+        #expect(store.notificationGroups.contains { $0.contentKey == "content:cnt-cs4120-slides9" })
+
+        // Mark All Read clears remaining unread badge to 0
+        store.markAllNotificationsRead()
+        #expect(store.unreadNotificationsCount == 0)
+        store.setUpdatesFilter(.unread)
+        #expect(store.notificationGroups.isEmpty)
+    }
+
+    @Test("ReminderScheduler NEVER schedules after deadline and avoids quiet hours (10 PM - 7 AM)")
+    func testReminderSchedulerRules() {
+        let calendar = Calendar.current
+        let now = makeReferenceDate(hour: 14, minute: 0) // 2:00 PM Nov 11
+        let settings = NotificationSettings.default
+        #expect(settings.preferredReminderHour == 8)
+        #expect(settings.preferredReminderMinute == 0)
+        #expect(settings.quietHoursStartHour == 22)
+        #expect(settings.quietHoursEndHour == 7)
+
+        func makeTask(id: String, due: Date) -> PlannerTaskItem {
+            PlannerTaskItem(
+                id: id,
+                isPersonal: false,
+                courseId: "cs4120",
+                courseCode: "CS 4120",
+                courseName: "Mobile Dev",
+                courseColor: .cobalt,
+                title: "Test Task \(id)",
+                details: "",
+                type: .assignment,
+                dueDate: due,
+                isManuallyCompleted: false,
+                brightspaceStatus: .notSubmitted
+            )
+        }
+
+        // 1. Past deadline -> NEVER schedule after deadline
+        let pastDue = now.addingTimeInterval(-3600)
+        let pastStatus = ReminderScheduler.scheduleReminder(for: makeTask(id: "past", due: pastDue), now: now, settings: settings, calendar: calendar)
+        if case .skippedPastDeadline = pastStatus {
+            // expected
+        } else {
+            Issue.record("Expected skippedPastDeadline for past due task, got \(pastStatus)")
+        }
+
+        // 2. Tomorrow 11:59 PM -> schedules at Tomorrow 8:00 AM (preferred time)
+        let tomorrowLate = calendar.date(bySettingHour: 23, minute: 59, second: 0, of: calendar.date(byAdding: .day, value: 1, to: now)!)!
+        let normalStatus = ReminderScheduler.scheduleReminder(for: makeTask(id: "tom", due: tomorrowLate), now: now, settings: settings, calendar: calendar)
+        if case .scheduled(let fireDate, let adjusted, _) = normalStatus {
+            #expect(adjusted == false)
+            #expect(calendar.component(.hour, from: fireDate) == 8)
+            #expect(fireDate < tomorrowLate)
+            #expect(!ReminderScheduler.isInQuietHours(fireDate, settings: settings, calendar: calendar))
+        } else {
+            Issue.record("Expected scheduled reminder at 8 AM, got \(normalStatus)")
+        }
+
+        // 3. Deadline Tomorrow 5:30 AM (inside quiet hours, and before 8 AM preferred time!):
+        //    8 AM tomorrow is AFTER deadline; 2h before is 3:30 AM (inside quiet hours) -> shifted to 21:55 tonight!
+        let tomorrowEarly = calendar.date(bySettingHour: 5, minute: 30, second: 0, of: calendar.date(byAdding: .day, value: 1, to: now)!)!
+        let quietAdjustedStatus = ReminderScheduler.scheduleReminder(for: makeTask(id: "early", due: tomorrowEarly), now: now, settings: settings, calendar: calendar)
+        if case .scheduled(let fireDate, let adjusted, _) = quietAdjustedStatus {
+            #expect(adjusted == true)
+            #expect(fireDate >= now)
+            #expect(fireDate < tomorrowEarly)
+            #expect(!ReminderScheduler.isInQuietHours(fireDate, settings: settings, calendar: calendar))
+        } else {
+            Issue.record("Expected quiet-hours adjusted reminder before deadline, got \(quietAdjustedStatus)")
+        }
+
+        // 4. Master toggle off -> suppressed
+        var disabledSettings = settings
+        disabledSettings.masterEnabled = false
+        let disabledStatus = ReminderScheduler.scheduleReminder(for: makeTask(id: "off", due: tomorrowLate), now: now, settings: disabledSettings, calendar: calendar)
+        if case .suppressed = disabledStatus {
+            // expected
+        } else {
+            Issue.record("Expected suppressed when masterEnabled is false, got \(disabledStatus)")
+        }
+
+        // 5. Now is 11:30 PM (quiet hours) and deadline is 6:00 AM next morning (quiet hours) -> suppressed rather than violating quiet hours or post-deadline
+        let lateNow = makeReferenceDate(hour: 23, minute: 30)
+        let dawnDue = calendar.date(bySettingHour: 6, minute: 0, second: 0, of: calendar.date(byAdding: .day, value: 1, to: lateNow)!)!
+        let trappedStatus = ReminderScheduler.scheduleReminder(for: makeTask(id: "trapped", due: dawnDue), now: lateNow, settings: settings, calendar: calendar)
+        if case .suppressed = trappedStatus {
+            // expected: neither before quiet hours (already past 22:00) nor after quiet hours (07:00 > 06:00 deadline) is valid
+        } else {
+            Issue.record("Expected suppressed when no window outside quiet hours exists before deadline, got \(trappedStatus)")
+        }
+
+        // 6. Important-only filter scopes Updates & unread badge count accurately
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: now)
+        let allUnread = store.unreadNotificationsCount
+        store.updateNotificationSettings { $0.importanceFilter = .importantOnly }
+        let importantUnread = store.unreadNotificationsCount
+        #expect(importantUnread < allUnread)
+        #expect(store.notificationGroups.allSatisfy { $0.items.contains { $0.isImportant } })
     }
 }

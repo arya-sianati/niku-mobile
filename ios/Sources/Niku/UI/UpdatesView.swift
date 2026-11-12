@@ -1,0 +1,244 @@
+#if canImport(SwiftUI)
+import SwiftUI
+
+public struct UpdatesView: View {
+    public let store: NikuStore
+    @Binding public var path: NavigationPath
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expandedGroupKeys: Set<String> = []
+
+    public init(store: NikuStore, path: Binding<NavigationPath>) {
+        self.store = store
+        self._path = path
+    }
+
+    public var body: some View {
+        let filterBinding = Binding<UpdatesFilter>(
+            get: { store.updatesFilter },
+            set: { newValue in
+                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                    store.setUpdatesFilter(newValue)
+                }
+            }
+        )
+        let groups = store.notificationGroups
+
+        VStack(spacing: 0) {
+            Picker("Filter Updates", selection: filterBinding) {
+                ForEach(UpdatesFilter.allCases) { filter in
+                    Text(filter.displayName).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(NikuTheme.cardBackground)
+
+            Divider()
+
+            if groups.isEmpty {
+                Spacer()
+                VStack(spacing: 10) {
+                    Image(systemName: "bell.slash")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(store.updatesFilter == .unread ? "No Unread Updates" : "No Updates")
+                        .font(.headline)
+                    Text(store.updatesFilter == .unread
+                         ? "Switch to All to review previously opened notifications."
+                         : "Course announcements, grades, and content changes will appear here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+                Spacer()
+            } else {
+                List {
+                    ForEach(groups) { group in
+                        NotificationGroupRow(
+                            group: group,
+                            course: store.course(id: group.courseId),
+                            courseColor: store.courseColor(for: group.courseId).color,
+                            isExpanded: expandedGroupKeys.contains(group.contentKey),
+                            onToggleExpand: {
+                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                    if expandedGroupKeys.contains(group.contentKey) {
+                                        expandedGroupKeys.remove(group.contentKey)
+                                    } else {
+                                        expandedGroupKeys.insert(group.contentKey)
+                                        // Mark read ONLY when opened/expanded to inspect
+                                        store.markNotificationGroupRead(group)
+                                    }
+                                }
+                            },
+                            onOpenGroup: {
+                                // Mark read ONLY when opened, then deep link to destination
+                                store.markNotificationGroupRead(group)
+                                navigate(to: group.latestItem.target)
+                            }
+                        )
+                    }
+                }
+                #if os(iOS)
+                .listStyle(.insetGrouped)
+                #endif
+            }
+        }
+        .background(NikuTheme.groupedBackground)
+        .navigationTitle("Updates")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            #if os(iOS)
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    path.append(AppRoute.reminderPreview)
+                } label: {
+                    Label("Reminders", systemImage: "alarm")
+                }
+                .accessibilityLabel("Open Reminder Preview")
+            }
+            #else
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    path.append(AppRoute.reminderPreview)
+                } label: {
+                    Label("Reminders", systemImage: "alarm")
+                }
+            }
+            #endif
+
+            ToolbarItem(placement: .primaryAction) {
+                Button("Mark All Read") {
+                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                        store.markAllNotificationsRead()
+                    }
+                }
+                .disabled(store.unreadNotificationsCount == 0)
+            }
+        }
+    }
+
+    private func navigate(to target: NotificationTarget) {
+        switch target {
+        case .courseOverview(let courseId):
+            path.append(AppRoute.course(courseId: courseId, initialCategory: .overview))
+        case .courseGrades(let courseId):
+            path.append(AppRoute.course(courseId: courseId, initialCategory: .grades))
+        case .activity(_, let activityId):
+            path.append(AppRoute.taskDetail(taskId: activityId))
+        case .contentItem(let courseId, let contentItemId):
+            path.append(AppRoute.contentPreview(courseId: courseId, contentId: contentItemId))
+        }
+    }
+}
+
+private struct NotificationGroupRow: View {
+    let group: NotificationGroup
+    let course: Course?
+    let courseColor: Color
+    let isExpanded: Bool
+    let onToggleExpand: () -> Void
+    let onOpenGroup: () -> Void
+
+    var body: some View {
+        let latest = group.latestItem
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: onOpenGroup) {
+                HStack(alignment: .top, spacing: 12) {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: latest.category.systemImageName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(latest.category.tintColor)
+                            .frame(width: 32, height: 32)
+                            .background(latest.category.tintColor.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                        if group.isUnread {
+                            Circle()
+                                .fill(NikuTheme.accentBlue)
+                                .frame(width: 9, height: 9)
+                                .offset(x: 3, y: -3)
+                                .accessibilityLabel("Unread")
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            CourseColorDot(color: courseColor, size: 8)
+                            Text(course?.code ?? "Course")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(courseColor)
+                            if group.totalCount > 1 {
+                                Text("• \(group.totalCount) updates")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(NikuTheme.subtleFill)
+                                    .clipShape(Capsule())
+                            }
+                            Spacer()
+                            Text(latest.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Text(latest.title)
+                            .font(.subheadline.weight(group.isUnread ? .bold : .semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+
+                        Text(latest.message)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if group.totalCount > 1 {
+                Button(action: onToggleExpand) {
+                    HStack(spacing: 4) {
+                        Text(isExpanded ? "Hide earlier updates" : "View all \(group.totalCount) grouped updates")
+                            .font(.caption.weight(.medium))
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(NikuTheme.accentBlue)
+                    .padding(.leading, 44)
+                }
+                .buttonStyle(.plain)
+
+                if isExpanded {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(group.items) { item in
+                            HStack(alignment: .top, spacing: 8) {
+                                Circle()
+                                    .fill(Color.secondary.opacity(0.4))
+                                    .frame(width: 5, height: 5)
+                                    .padding(.top, 5)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.caption.weight(.semibold))
+                                    Text(item.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.leading, 44)
+                    .padding(.top, 2)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+#endif
