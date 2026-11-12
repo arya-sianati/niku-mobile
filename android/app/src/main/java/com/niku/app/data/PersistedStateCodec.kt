@@ -1,0 +1,262 @@
+package com.niku.app.data
+
+import com.niku.app.model.AcademicTask
+import com.niku.app.model.AppearanceMode
+import com.niku.app.model.BrightspaceSubmissionStatus
+import com.niku.app.model.DiscussionReply
+import com.niku.app.model.NotificationFilterMode
+import com.niku.app.model.NotificationSettings
+import com.niku.app.model.PersistedAppState
+import com.niku.app.model.PlannerSegment
+import com.niku.app.model.TaskKind
+import com.niku.app.model.TaskSubmissionRecord
+import com.niku.app.model.TodoGrouping
+import com.niku.app.util.JsonArray
+import com.niku.app.util.JsonBool
+import com.niku.app.util.JsonCodec
+import com.niku.app.util.JsonNull
+import com.niku.app.util.JsonNumber
+import com.niku.app.util.JsonObject
+import com.niku.app.util.JsonString
+
+object PersistedStateCodec {
+
+    const val STORAGE_KEY = "niku_persisted_state_v1"
+
+    fun encode(state: PersistedAppState): String {
+        val root = JsonObject(
+            linkedMapOf(
+                "plannerLastSegment" to JsonString(state.plannerLastSegment.name),
+                "todoGrouping" to JsonString(state.todoGrouping.name),
+                "showCompletedInTodo" to JsonBool(state.showCompletedInTodo),
+                "autoHideFinishedClassesToday" to JsonBool(state.autoHideFinishedClassesToday),
+                "appearanceMode" to JsonString(state.appearanceMode.name),
+                "selectedTermId" to (state.selectedTermId?.let { JsonString(it) } ?: JsonNull),
+                "courseColorOverrides" to encodeStringMap(state.courseColorOverrides),
+                "courseFavoriteOverrides" to encodeBoolMap(state.courseFavoriteOverrides),
+                "personalTasks" to JsonArray(state.personalTasks.map(::encodeTask)),
+                "manualCompletedTaskIds" to encodeStringSet(state.manualCompletedTaskIds),
+                "completedContentItemIds" to encodeStringSet(state.completedContentItemIds),
+                "taskSubmissions" to encodeSubmissions(state.taskSubmissions),
+                "discussionReplies" to encodeDiscussionReplies(state.discussionReplies),
+                "readNotificationIds" to encodeStringSet(state.readNotificationIds),
+                "notificationSettings" to encodeNotificationSettings(state.notificationSettings),
+                "cacheClearedAtMillis" to (state.cacheClearedAtMillis?.let { JsonNumber(it) } ?: JsonNull)
+            )
+        )
+        return root.toJsonString()
+    }
+
+    fun decode(json: String?): PersistedAppState {
+        val obj = JsonCodec.parseObjectOrNull(json) ?: return PersistedAppState()
+        return PersistedAppState(
+            plannerLastSegment = enumOrDefault(obj.stringOrNull("plannerLastSegment"), PlannerSegment.TODO),
+            todoGrouping = enumOrDefault(obj.stringOrNull("todoGrouping"), TodoGrouping.DUE_DATE),
+            showCompletedInTodo = obj.boolOrNull("showCompletedInTodo") ?: false,
+            autoHideFinishedClassesToday = obj.boolOrNull("autoHideFinishedClassesToday") ?: true,
+            appearanceMode = enumOrDefault(obj.stringOrNull("appearanceMode"), AppearanceMode.SYSTEM),
+            selectedTermId = obj.stringOrNull("selectedTermId"),
+            courseColorOverrides = decodeStringMap(obj.objectOrNull("courseColorOverrides")),
+            courseFavoriteOverrides = decodeBoolMap(obj.objectOrNull("courseFavoriteOverrides")),
+            personalTasks = obj.arrayOrNull("personalTasks")
+                ?.items
+                ?.mapNotNull { decodeTask(it as? JsonObject) }
+                ?: emptyList(),
+            manualCompletedTaskIds = decodeStringSet(obj.arrayOrNull("manualCompletedTaskIds")),
+            completedContentItemIds = decodeStringSet(obj.arrayOrNull("completedContentItemIds")),
+            taskSubmissions = decodeSubmissions(obj.objectOrNull("taskSubmissions")),
+            discussionReplies = decodeDiscussionReplies(obj.objectOrNull("discussionReplies")),
+            readNotificationIds = decodeStringSet(obj.arrayOrNull("readNotificationIds")),
+            notificationSettings = decodeNotificationSettings(obj.objectOrNull("notificationSettings")),
+            cacheClearedAtMillis = obj.longOrNull("cacheClearedAtMillis")
+        )
+    }
+
+    private fun encodeStringMap(map: Map<String, String>): JsonObject =
+        JsonObject(map.mapValues { JsonString(it.value) })
+
+    private fun decodeStringMap(obj: JsonObject?): Map<String, String> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((k, v) in obj.fields) {
+                val s = (v as? JsonString)?.value
+                if (s != null) put(k, s)
+            }
+        }
+    }
+
+    private fun encodeBoolMap(map: Map<String, Boolean>): JsonObject =
+        JsonObject(map.mapValues { JsonBool(it.value) })
+
+    private fun decodeBoolMap(obj: JsonObject?): Map<String, Boolean> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((k, v) in obj.fields) {
+                val b = (v as? JsonBool)?.value
+                if (b != null) put(k, b)
+            }
+        }
+    }
+
+    private fun encodeStringSet(set: Set<String>): JsonArray =
+        JsonArray(set.sorted().map { JsonString(it) })
+
+    private fun decodeStringSet(arr: JsonArray?): Set<String> {
+        if (arr == null) return emptySet()
+        return arr.items.mapNotNull { (it as? JsonString)?.value }.toSet()
+    }
+
+    private fun encodeTask(task: AcademicTask): JsonObject = JsonObject(
+        linkedMapOf(
+            "id" to JsonString(task.id),
+            "title" to JsonString(task.title),
+            "description" to JsonString(task.description),
+            "dueAtMillis" to JsonNumber(task.dueAtMillis),
+            "createdAtMillis" to JsonNumber(task.createdAtMillis),
+            "kind" to JsonString(task.kind.name),
+            "isPersonal" to JsonBool(task.isPersonal)
+        )
+    )
+
+    private fun decodeTask(obj: JsonObject?): AcademicTask? {
+        if (obj == null) return null
+        val id = obj.stringOrNull("id") ?: return null
+        val title = obj.stringOrNull("title") ?: return null
+        val dueAtMillis = obj.longOrNull("dueAtMillis") ?: return null
+        return AcademicTask(
+            id = id,
+            courseId = null,
+            courseCode = null,
+            title = title,
+            description = obj.stringOrNull("description") ?: "",
+            kind = enumOrDefault(obj.stringOrNull("kind"), TaskKind.PERSONAL),
+            dueAtMillis = dueAtMillis,
+            pointsPossible = null,
+            brightspaceStatus = BrightspaceSubmissionStatus.NONE,
+            submittedAtMillis = null,
+            isPersonal = obj.boolOrNull("isPersonal") ?: true,
+            createdAtMillis = obj.longOrNull("createdAtMillis") ?: dueAtMillis
+        )
+    }
+
+    private fun encodeSubmissions(map: Map<String, TaskSubmissionRecord>): JsonObject {
+        return JsonObject(
+            map.mapValues { (_, record) ->
+                JsonObject(
+                    linkedMapOf(
+                        "taskId" to JsonString(record.taskId),
+                        "draftText" to JsonString(record.draftText),
+                        "submittedText" to (record.submittedText?.let { JsonString(it) } ?: JsonNull),
+                        "attachmentName" to (record.attachmentName?.let { JsonString(it) } ?: JsonNull),
+                        "status" to JsonString(record.status.name),
+                        "updatedAtMillis" to JsonNumber(record.updatedAtMillis)
+                    )
+                )
+            }
+        )
+    }
+
+    private fun decodeSubmissions(obj: JsonObject?): Map<String, TaskSubmissionRecord> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((key, value) in obj.fields) {
+                val item = value as? JsonObject ?: continue
+                val taskId = item.stringOrNull("taskId") ?: key
+                put(
+                    key,
+                    TaskSubmissionRecord(
+                        taskId = taskId,
+                        draftText = item.stringOrNull("draftText") ?: "",
+                        submittedText = item.stringOrNull("submittedText"),
+                        attachmentName = item.stringOrNull("attachmentName"),
+                        status = enumOrDefault(
+                            item.stringOrNull("status"),
+                            BrightspaceSubmissionStatus.NOT_SUBMITTED
+                        ),
+                        updatedAtMillis = item.longOrNull("updatedAtMillis") ?: 0L
+                    )
+                )
+            }
+        }
+    }
+
+    private fun encodeDiscussionReplies(map: Map<String, List<DiscussionReply>>): JsonObject {
+        return JsonObject(
+            map.mapValues { (_, list) ->
+                JsonArray(
+                    list.map { reply ->
+                        JsonObject(
+                            linkedMapOf(
+                                "id" to JsonString(reply.id),
+                                "taskId" to JsonString(reply.taskId),
+                                "authorName" to JsonString(reply.authorName),
+                                "body" to JsonString(reply.body),
+                                "postedAtMillis" to JsonNumber(reply.postedAtMillis),
+                                "isOwnReply" to JsonBool(reply.isOwnReply)
+                            )
+                        )
+                    }
+                )
+            }
+        )
+    }
+
+    private fun decodeDiscussionReplies(obj: JsonObject?): Map<String, List<DiscussionReply>> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((taskId, value) in obj.fields) {
+                val arr = value as? JsonArray ?: continue
+                val list = arr.items.mapNotNull { item ->
+                    val ro = item as? JsonObject ?: return@mapNotNull null
+                    val id = ro.stringOrNull("id") ?: return@mapNotNull null
+                    val body = ro.stringOrNull("body") ?: return@mapNotNull null
+                    DiscussionReply(
+                        id = id,
+                        taskId = ro.stringOrNull("taskId") ?: taskId,
+                        authorName = ro.stringOrNull("authorName") ?: "Jordan Patel",
+                        body = body,
+                        postedAtMillis = ro.longOrNull("postedAtMillis") ?: 0L,
+                        isOwnReply = ro.boolOrNull("isOwnReply") ?: true
+                    )
+                }
+                put(taskId, list)
+            }
+        }
+    }
+
+    private fun encodeNotificationSettings(settings: NotificationSettings): JsonObject = JsonObject(
+        linkedMapOf(
+            "enabled" to JsonBool(settings.enabled),
+            "filterMode" to JsonString(settings.filterMode.name),
+            "deadlineRemindersEnabled" to JsonBool(settings.deadlineRemindersEnabled),
+            "preferredReminderHour" to JsonNumber(settings.preferredReminderHour),
+            "preferredReminderMinute" to JsonNumber(settings.preferredReminderMinute),
+            "quietHoursEnabled" to JsonBool(settings.quietHoursEnabled),
+            "quietHoursStartHour" to JsonNumber(settings.quietHoursStartHour),
+            "quietHoursStartMinute" to JsonNumber(settings.quietHoursStartMinute),
+            "quietHoursEndHour" to JsonNumber(settings.quietHoursEndHour),
+            "quietHoursEndMinute" to JsonNumber(settings.quietHoursEndMinute)
+        )
+    )
+
+    private fun decodeNotificationSettings(obj: JsonObject?): NotificationSettings {
+        if (obj == null) return NotificationSettings()
+        return NotificationSettings(
+            enabled = obj.boolOrNull("enabled") ?: true,
+            filterMode = enumOrDefault(obj.stringOrNull("filterMode"), NotificationFilterMode.ALL),
+            deadlineRemindersEnabled = obj.boolOrNull("deadlineRemindersEnabled") ?: true,
+            preferredReminderHour = (obj.intOrNull("preferredReminderHour") ?: 8).coerceIn(0, 23),
+            preferredReminderMinute = (obj.intOrNull("preferredReminderMinute") ?: 0).coerceIn(0, 59),
+            quietHoursEnabled = obj.boolOrNull("quietHoursEnabled") ?: true,
+            quietHoursStartHour = (obj.intOrNull("quietHoursStartHour") ?: 22).coerceIn(0, 23),
+            quietHoursStartMinute = (obj.intOrNull("quietHoursStartMinute") ?: 0).coerceIn(0, 59),
+            quietHoursEndHour = (obj.intOrNull("quietHoursEndHour") ?: 7).coerceIn(0, 23),
+            quietHoursEndMinute = (obj.intOrNull("quietHoursEndMinute") ?: 0).coerceIn(0, 59)
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
+        if (raw.isNullOrBlank()) return default
+        return enumValues<T>().firstOrNull { it.name == raw } ?: default
+    }
+}
