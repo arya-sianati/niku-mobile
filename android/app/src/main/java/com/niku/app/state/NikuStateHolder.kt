@@ -106,6 +106,24 @@ data class TodaySummary(
     val unreadUpdatesCount: Int
 )
 
+enum class CourseGradesSection {
+    OVERALL_GRADE,
+    GRADABLE_ACTIVITIES,
+    CLASS_STATISTICS,
+    ANALYSIS
+}
+
+data class CourseGradeAnalysis(
+    val weights: List<GradeCategoryWeight>,
+    val gradedRows: List<GradableActivityRow>,
+    val assessedWeightPercent: Double,
+    val remainingWeightPercent: Double,
+    val pendingCategories: List<String>,
+    val strongestCategory: GradeCategoryWeight?,
+    val lowestCategory: GradeCategoryWeight?,
+    val permittedClassAveragePercent: Double?
+)
+
 /**
  * Unidirectional state holder separating all academic logic, filtering, grouping,
  * scheduling, viewer sessions, and JSON persistence from Jetpack Compose UI.
@@ -659,6 +677,52 @@ class NikuStateHolder(
 
     fun gradeWeightsForCourse(courseId: String): List<GradeCategoryWeight> {
         return snapshot.gradeWeights.filter { it.courseId == courseId }
+    }
+
+    fun gradesSectionOrder(): List<CourseGradesSection> = CourseGradesSection.entries
+
+    fun permittedCourseClassStats(courseId: String): GradeClassStats? =
+        courseById(courseId)?.takeIf { it.classStatsPermitted }?.classStats
+
+    fun gradeAnalysisForCourse(courseId: String): CourseGradeAnalysis {
+        val course = courseById(courseId)
+        val weights = gradeWeightsForCourse(courseId)
+        val gradedRows = gradableActivitiesForCourse(courseId)
+            .filter {
+                it.status == GradableActivityStatus.GRADED &&
+                    it.pointsEarned != null &&
+                    (it.pointsPossible ?: 0.0) > 0.0
+            }
+            .sortedBy { it.dueOrGradedAtMillis ?: 0L }
+
+        val gradedWeights = weights.filter { it.earnedPercent != null }
+        val assessedWeight = gradedWeights.sumOf { it.weightPercent }
+        val pendingWeights = weights.filter { it.earnedPercent == null }
+        val remainingWeight = pendingWeights.sumOf { it.weightPercent }
+        val strongest = gradedWeights.maxByOrNull { it.earnedPercent ?: Double.MIN_VALUE }
+        val lowest = if (gradedWeights.size >= 2) {
+            gradedWeights
+                .minByOrNull { it.earnedPercent ?: Double.MAX_VALUE }
+                ?.takeIf { it.id != strongest?.id }
+        } else {
+            null
+        }
+        val permittedClassMean = if (course?.classStatsPermitted == true) {
+            course.classStats?.classAveragePercent
+        } else {
+            null
+        }
+
+        return CourseGradeAnalysis(
+            weights = weights,
+            gradedRows = gradedRows,
+            assessedWeightPercent = assessedWeight,
+            remainingWeightPercent = remainingWeight,
+            pendingCategories = pendingWeights.map { it.categoryName },
+            strongestCategory = strongest,
+            lowestCategory = lowest,
+            permittedClassAveragePercent = permittedClassMean
+        )
     }
 
     fun gradeItemsForCourse(courseId: String): List<GradeItem> {

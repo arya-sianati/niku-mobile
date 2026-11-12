@@ -188,7 +188,7 @@ fun HomeScreen(
                                 brightspaceStatus = state.effectiveBrightspaceStatus(task),
                                 nowMillis = now,
                                 greyOutIfFinished = false,
-                                onToggleManualComplete = { state.toggleManualTaskCompletion(task.id) },
+                                showCompletionToggle = false,
                                 onClick = { state.openTaskDetail(task.id) }
                             )
                             if (index < upcomingTasks.lastIndex) {

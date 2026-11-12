@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,9 @@ import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.GradableActivityStatus
 import com.niku.app.model.GradeCategoryWeight
+import com.niku.app.model.GradeClassStats
+import com.niku.app.state.CourseGradeAnalysis
+import com.niku.app.state.CourseGradesSection
 import com.niku.app.state.GradableActivityRow
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.GroupedSectionCard
@@ -60,7 +64,6 @@ import com.niku.app.ui.theme.softTint
 import com.niku.app.util.DateMath
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CourseGradesTab(
     course: Course,
@@ -69,303 +72,449 @@ fun CourseGradesTab(
     val colorToken = state.courseColor(course.id)
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val accent = colorToken.accessibleInk(isDark)
-    val weights = state.gradeWeightsForCourse(course.id)
     val rows = state.gradableActivitiesForCourse(course.id)
-    val gradedRows = remember(rows) {
-        rows.filter {
-            it.status == GradableActivityStatus.GRADED &&
-                it.pointsEarned != null &&
-                (it.pointsPossible ?: 0.0) > 0.0
-        }.sortedBy { it.dueOrGradedAtMillis ?: 0L }
+    val analysis = remember(course.id, rows) {
+        state.gradeAnalysisForCourse(course.id)
     }
+    val classStats = state.permittedCourseClassStats(course.id)
 
-    var analyzeExpanded by remember(course.id) { mutableStateOf(false) }
+    // Collapsed by default at the bottom of Grades.
+    var analysisExpanded by remember(course.id) { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "overall-grade-card") {
-            GroupedSectionCard {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Current Overall Grade",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${course.code} • ${course.credits} Credits",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = colorToken.softTint(isDark)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+        state.gradesSectionOrder().forEach { section ->
+            when (section) {
+                CourseGradesSection.OVERALL_GRADE -> {
+                    item(key = "overall-grade-card") {
+                        OverallGradeCard(
+                            course = course,
+                            colorToken = colorToken,
+                            isDark = isDark,
+                            accent = accent,
+                            rows = rows,
+                            gradedCount = analysis.gradedRows.size
+                        )
+                    }
+                }
+
+                CourseGradesSection.GRADABLE_ACTIVITIES -> {
+                    item(key = "gradable-activities-header") {
+                        SectionHeader(
+                            title = "Gradable Activities",
+                            trailing = {
                                 Text(
-                                    text = "${String.format(Locale.US, "%.1f", course.currentGradePercent)}%",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent
+                                    text = "${rows.size} total items",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        )
+                    }
+
+                    if (rows.isEmpty()) {
+                        item(key = "gradable-empty") {
+                            GroupedSectionCard {
                                 Text(
-                                    text = course.letterGrade,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accent
+                                    text = "No gradable activities recorded for ${course.code}.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
                                 )
                             }
                         }
-                    }
-
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        val awaitingCount = rows.count { it.status == GradableActivityStatus.SUBMITTED_AWAITING_GRADE }
-                        val openCount = rows.count {
-                            it.status == GradableActivityStatus.NOT_SUBMITTED ||
-                                it.status == GradableActivityStatus.OVERDUE
+                    } else {
+                        item(key = "gradable-list-card") {
+                            GroupedSectionCard {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    rows.forEachIndexed { index, row ->
+                                        GradableActivityItemRow(
+                                            row = row,
+                                            colorToken = colorToken,
+                                            isDark = isDark,
+                                            state = state,
+                                            onClick = {
+                                                row.taskId?.let { state.openTaskDetail(it) }
+                                            }
+                                        )
+                                        if (index < rows.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                thickness = 0.75.dp,
+                                                color = MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        GradeMetricMini("Graded", "${gradedRows.size}")
-                        GradeMetricMini("Awaiting Grade", "$awaitingCount")
-                        GradeMetricMini("Remaining", "$openCount")
+                    }
+                }
+
+                CourseGradesSection.CLASS_STATISTICS -> {
+                    item(key = "class-stats") {
+                        ClassStatisticsCard(
+                            course = course,
+                            stats = classStats,
+                            accent = accent
+                        )
+                    }
+                }
+
+                CourseGradesSection.ANALYSIS -> {
+                    item(key = "grade-analysis") {
+                        GradeAnalysisCard(
+                            course = course,
+                            analysis = analysis,
+                            expanded = analysisExpanded,
+                            accent = accent,
+                            onToggleExpand = { analysisExpanded = !analysisExpanded }
+                        )
                     }
                 }
             }
         }
+    }
+}
 
-        // Expandable Analyze Section (Compose Canvas charts)
-        item(key = "grade-analyze") {
-            GroupedSectionCard {
-                Column(modifier = Modifier.fillMaxWidth()) {
+@Composable
+private fun OverallGradeCard(
+    course: Course,
+    colorToken: CourseColorToken,
+    isDark: Boolean,
+    accent: Color,
+    rows: List<GradableActivityRow>,
+    gradedCount: Int
+) {
+    GroupedSectionCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Overall Grade",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "${course.code} • ${course.credits} Credits",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colorToken.softTint(isDark)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { analyzeExpanded = !analyzeExpanded }
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${String.format(Locale.US, "%.1f", course.currentGradePercent)}%",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = accent
+                        )
+                        Text(
+                            text = course.letterGrade,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val awaitingCount = rows.count { it.status == GradableActivityStatus.SUBMITTED_AWAITING_GRADE }
+                val openCount = rows.count {
+                    it.status == GradableActivityStatus.NOT_SUBMITTED ||
+                        it.status == GradableActivityStatus.OVERDUE
+                }
+                GradeMetricMini("Graded", "$gradedCount")
+                GradeMetricMini("Awaiting Grade", "$awaitingCount")
+                GradeMetricMini("Remaining", "$openCount")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClassStatisticsCard(
+    course: Course,
+    stats: GradeClassStats?,
+    accent: Color
+) {
+    GroupedSectionCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Class Statistics",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+            if (stats != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GradeMetricMini(
+                        label = "You",
+                        value = "${String.format(Locale.US, "%.1f", course.currentGradePercent)}%",
+                        highlightColor = accent
+                    )
+                    GradeMetricMini(
+                        label = "Class Mean",
+                        value = "${String.format(Locale.US, "%.1f", stats.classAveragePercent)}%"
+                    )
+                    stats.classMedianPercent?.let {
+                        GradeMetricMini(
+                            label = "Median",
+                            value = "${String.format(Locale.US, "%.1f", it)}%"
+                        )
+                    }
+                    stats.highPercent?.let {
+                        GradeMetricMini(
+                            label = "High",
+                            value = "${String.format(Locale.US, "%.1f", it)}%"
+                        )
+                    }
+                    stats.lowPercent?.let {
+                        GradeMetricMini(
+                            label = "Low",
+                            value = "${String.format(Locale.US, "%.1f", it)}%"
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = "Statistics restricted",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = course.statsRestrictionNote
+                            ?: "Class statistics are restricted by the instructor for this course and are not displayed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeAnalysisCard(
+    course: Course,
+    analysis: CourseGradeAnalysis,
+    expanded: Boolean,
+    accent: Color,
+    onToggleExpand: () -> Unit
+) {
+    GroupedSectionCard {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Analysis",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = if (expanded) {
+                            "Category weights, score trends, and grade breakdown"
+                        } else {
+                            "Tap to expand category weights, score trends, and grade insights"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Filled.KeyboardArrowUp
+                    } else {
+                        Icons.Filled.KeyboardArrowDown
+                    },
+                    contentDescription = if (expanded) "Collapse analysis" else "Expand analysis",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (expanded) {
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (analysis.weights.isEmpty() && analysis.gradedRows.isEmpty()) {
+                        Text(
+                            text = "Detailed category weights and score trends are not available for ${course.code}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (course.gradingPolicyNote.isNotBlank()) {
                             Text(
-                                text = "Analyze Grades & Weights",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (analyzeExpanded) {
-                                    "Category weight contribution and score trajectory"
-                                } else {
-                                    "Tap to expand category weight breakdown and grade trend charts"
-                                },
+                                text = "Grading policy: ${course.gradingPolicyNote}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(
-                            imageVector = if (analyzeExpanded) {
-                                Icons.Filled.KeyboardArrowUp
-                            } else {
-                                Icons.Filled.KeyboardArrowDown
-                            },
-                            contentDescription = if (analyzeExpanded) "Collapse analytics" else "Expand analytics",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    if (analyzeExpanded) {
-                        HorizontalDivider(
-                            thickness = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            if (weights.isNotEmpty()) {
-                                CategoryWeightChart(
-                                    weights = weights,
-                                    accentColor = accent,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    mutedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    } else {
+                        if (analysis.weights.isNotEmpty()) {
+                            CategoryWeightChart(
+                                weights = analysis.weights,
+                                accentColor = accent,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                mutedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
 
                             HorizontalDivider(
                                 thickness = 0.75.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant
                             )
 
-                            GradeTrendChart(
-                                gradedRows = gradedRows,
-                                classAveragePercent = if (course.classStatsPermitted) {
-                                    course.classStats?.classAveragePercent
-                                } else {
-                                    null
-                                },
-                                statsRestrictionNote = if (!course.classStatsPermitted || course.classStats == null) {
-                                    course.statsRestrictionNote
-                                        ?: "Class average comparison is disabled for this course."
-                                } else {
-                                    null
-                                },
+                            GradeBreakdownInsights(
+                                analysis = analysis,
+                                gradingPolicyNote = course.gradingPolicyNote,
                                 accentColor = accent
                             )
+
+                            HorizontalDivider(
+                                thickness = 0.75.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
                         }
+
+                        GradeTrendChart(
+                            gradedRows = analysis.gradedRows,
+                            classAveragePercent = analysis.permittedClassAveragePercent,
+                            classStatsPermitted = course.classStatsPermitted && course.classStats != null,
+                            accentColor = accent
+                        )
                     }
                 }
             }
         }
+    }
+}
 
-        // Permitted Class Statistics Card (strictly checks classStatsPermitted && classStats != null)
-        item(key = "class-stats") {
-            GroupedSectionCard {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Class Statistics",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    val stats = if (course.classStatsPermitted) course.classStats else null
-                    if (stats != null) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            GradeMetricMini(
-                                label = "You",
-                                value = "${String.format(Locale.US, "%.1f", course.currentGradePercent)}%",
-                                highlightColor = accent
-                            )
-                            GradeMetricMini(
-                                label = "Class Mean",
-                                value = "${String.format(Locale.US, "%.1f", stats.classAveragePercent)}%"
-                            )
-                            stats.classMedianPercent?.let {
-                                GradeMetricMini(
-                                    label = "Median",
-                                    value = "${String.format(Locale.US, "%.1f", it)}%"
-                                )
-                            }
-                            stats.highPercent?.let {
-                                GradeMetricMini(
-                                    label = "High",
-                                    value = "${String.format(Locale.US, "%.1f", it)}%"
-                                )
-                            }
-                            stats.lowPercent?.let {
-                                GradeMetricMini(
-                                    label = "Low",
-                                    value = "${String.format(Locale.US, "%.1f", it)}%"
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = "Statistics restricted",
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = course.statsRestrictionNote
-                                    ?: "Class statistics are restricted by the instructor for this course and are not displayed.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
+@Composable
+private fun GradeBreakdownInsights(
+    analysis: CourseGradeAnalysis,
+    gradingPolicyNote: String,
+    accentColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Grade Breakdown & Insights",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        val assessedStr = formatScore(analysis.assessedWeightPercent)
+        val remainingStr = formatScore(analysis.remainingWeightPercent)
+        val progressText = if (analysis.pendingCategories.isNotEmpty()) {
+            "$assessedStr% graded • $remainingStr% remaining (${analysis.pendingCategories.joinToString(", ")})"
+        } else {
+            "$assessedStr% of course weight graded"
         }
+        InsightLine(label = "Weight Progress", value = progressText)
 
-        item(key = "gradable-activities-header") {
-            SectionHeader(
-                title = "Gradable Activities",
-                trailing = {
-                    Text(
-                        text = "${rows.size} total items",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        analysis.strongestCategory?.let { strongest ->
+            val earned = strongest.earnedPercent ?: return@let
+            InsightLine(
+                label = "Strongest Category",
+                value = "${strongest.categoryName} (${String.format(Locale.US, "%.1f", earned)}%)",
+                valueColor = accentColor
             )
         }
 
-        if (rows.isEmpty()) {
-            item(key = "gradable-empty") {
-                GroupedSectionCard {
-                    Text(
-                        text = "No gradable activities recorded for ${course.code}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
-        } else {
-            item(key = "gradable-list-card") {
-                GroupedSectionCard {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        rows.forEachIndexed { index, row ->
-                            GradableActivityItemRow(
-                                row = row,
-                                colorToken = colorToken,
-                                isDark = isDark,
-                                state = state,
-                                onClick = {
-                                    row.taskId?.let { state.openTaskDetail(it) }
-                                }
-                            )
-                            if (index < rows.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    thickness = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        analysis.lowestCategory?.let { lowest ->
+            val earned = lowest.earnedPercent ?: return@let
+            InsightLine(
+                label = "Focus Area",
+                value = "${lowest.categoryName} (${String.format(Locale.US, "%.1f", earned)}%)"
+            )
         }
+
+        if (gradingPolicyNote.isNotBlank()) {
+            Text(
+                text = "Syllabus policy: $gradingPolicyNote",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun InsightLine(
+    label: String,
+    value: String,
+    valueColor: Color? = null
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = valueColor ?: MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
@@ -465,7 +614,7 @@ private fun CategoryWeightChart(
 private fun GradeTrendChart(
     gradedRows: List<GradableActivityRow>,
     classAveragePercent: Double?,
-    statsRestrictionNote: String?,
+    classStatsPermitted: Boolean,
     accentColor: Color
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -622,9 +771,9 @@ private fun GradeTrendChart(
                 style = MaterialTheme.typography.labelSmall,
                 color = secondaryLineColor
             )
-        } else if (!statsRestrictionNote.isNullOrBlank()) {
+        } else if (!classStatsPermitted) {
             Text(
-                text = statsRestrictionNote,
+                text = "Class mean reference line omitted (instructor-restricted).",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
