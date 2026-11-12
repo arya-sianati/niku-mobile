@@ -146,6 +146,8 @@ if [[ ! -x "${VENV_PY}" || ! -x "${VENV_PMD3}" ]]; then
 fi
 
 export USBMUXD_SOCKET_ADDRESS="${USBMUX_ADDR}"
+export PYMOBILEDEVICE3_USBMUX="${USBMUX_ADDR}"
+[[ -n "${UDID}" ]] && export PYMOBILEDEVICE3_UDID="${UDID}"
 
 detect_usb_device() {
     "${VENV_PY}" - "${USBMUX_ADDR}" "${UDID}" <<'PY'
@@ -216,6 +218,7 @@ if [[ ${DRY_RUN} -eq 0 || "${MODE}" == "auto" ]]; then
             exit 1
         fi
         [[ -z "${UDID}" ]] && UDID="${DET_UDID}"
+        export PYMOBILEDEVICE3_UDID="${UDID}"
         DEVICE_VER="${DET_VER}"
     fi
 fi
@@ -243,10 +246,13 @@ fi
 
 DEV_ARGS=(--usbmux "${USBMUX_ADDR}")
 [[ -n "${UDID}" ]] && DEV_ARGS+=(--udid "${UDID}")
+CORE_DEV_ARGS=()
 if [[ ${USE_TUNNEL} -eq 1 ]]; then
     DEV_ARGS+=(--tunnel "${TUNNEL_ARG}")
+    CORE_DEV_ARGS+=(--tunnel "${TUNNEL_ARG}")
 else
     DEV_ARGS+=(--userspace)
+    CORE_DEV_ARGS+=(--userspace)
 fi
 
 run_or_print() {
@@ -287,14 +293,14 @@ case "${MODE}" in
         echo "Open in Windows Google Chrome (Edge on this Windows 11 host lacks the Microsoft HEVC Video Extension)."
         maybe_open_chrome "http://${BIND_HOST}:${PORT}/"
         exec_or_print "${VENV_PMD3}" developer core-device display serve-web \
-            --bind "${BIND_HOST}" --http-port "${PORT}" --no-audio "${DEV_ARGS[@]}"
+            --bind "${BIND_HOST}" --http-port "${PORT}" --no-audio "${CORE_DEV_ARGS[@]}"
         ;;
     vnc)
         maybe_mount_ddi
         echo "Starting live PyAV VNC mirror strictly on vnc://${BIND_HOST}:${PORT}"
         echo "Note: Linux host has no AudioToolbox playback; RFB video + mouse touch + keyboard work cross-platform."
         exec_or_print "${VENV_PMD3}" developer core-device display serve-vnc \
-            --bind "${BIND_HOST}" --port "${PORT}" --decoder av "${DEV_ARGS[@]}"
+            --bind "${BIND_HOST}" --port "${PORT}" --decoder av "${CORE_DEV_ARGS[@]}"
         ;;
     screenshots)
         if [[ "${SCREENSHOT_ENGINE}" == "core-device" ]]; then
@@ -313,7 +319,7 @@ case "${MODE}" in
         fi
         if [[ "${SCREENSHOT_ENGINE}" == "core-device" ]]; then
             maybe_mount_ddi
-            exec_or_print "${VENV_PMD3}" developer core-device screen-capture screenshot "${DEV_ARGS[@]}" "${OUT_FILE}"
+            exec_or_print "${VENV_PMD3}" developer core-device screen-capture screenshot "${CORE_DEV_ARGS[@]}" "${OUT_FILE}"
         else
             exec_or_print "${VENV_PMD3}" developer dvt screenshot "${DEV_ARGS[@]}" "${OUT_FILE}"
         fi

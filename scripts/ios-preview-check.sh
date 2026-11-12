@@ -138,7 +138,7 @@ async def main() -> None:
         try:
             ver_str = str(lockdown.product_version)
             ptype = lockdown.product_type
-            build = lockdown.build_version
+            build = getattr(lockdown, "product_build_version", None) or lockdown.all_values.get("BuildVersion", "?")
             paired = lockdown.paired
             print(f"    Model={ptype} iOS={ver_str} Build={build} Paired={paired}")
             if not paired:
