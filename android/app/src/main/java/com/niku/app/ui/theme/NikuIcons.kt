@@ -288,6 +288,100 @@ object NikuIcons {
         }
     }
 
+    val Pause: ImageVector by lazy {
+        vector("Pause") {
+            path(
+                fill = SolidColor(Color.Black),
+                stroke = null
+            ) {
+                moveTo(6f, 5f)
+                horizontalLineTo(10f)
+                verticalLineTo(19f)
+                horizontalLineTo(6f)
+                close()
+                moveTo(14f, 5f)
+                horizontalLineTo(18f)
+                verticalLineTo(19f)
+                horizontalLineTo(14f)
+                close()
+            }
+        }
+    }
+
+    val Globe: ImageVector by lazy {
+        vector("Globe") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 22f)
+                arcTo(10f, 10f, 0f, true, false, 12f, 2f)
+                arcTo(10f, 10f, 0f, true, false, 12f, 22f)
+                close()
+                moveTo(2f, 12f)
+                horizontalLineTo(22f)
+                moveTo(12f, 2f)
+                curveTo(14.7f, 4.7f, 16f, 8.2f, 16f, 12f)
+                curveTo(16f, 15.8f, 14.7f, 19.3f, 12f, 22f)
+                curveTo(9.3f, 19.3f, 8f, 15.8f, 8f, 12f)
+                curveTo(8f, 8.2f, 9.3f, 4.7f, 12f, 2f)
+            }
+        }
+    }
+
+    val OpenExternal: ImageVector by lazy {
+        vector("OpenExternal") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(18f, 13f)
+                verticalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 16f, 21f)
+                horizontalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+                verticalLineTo(8f)
+                arcTo(2f, 2f, 0f, false, true, 5f, 6f)
+                horizontalLineTo(11f)
+                moveTo(15f, 3f)
+                horizontalLineTo(21f)
+                verticalLineTo(9f)
+                moveTo(10f, 14f)
+                lineTo(21f, 3f)
+            }
+        }
+    }
+
+    val Layers: ImageVector by lazy {
+        vector("Layers") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 3f)
+                lineTo(3f, 8f)
+                lineTo(12f, 13f)
+                lineTo(21f, 8f)
+                close()
+                moveTo(3f, 13f)
+                lineTo(12f, 18f)
+                lineTo(21f, 13f)
+                moveTo(3f, 17f)
+                lineTo(12f, 22f)
+                lineTo(21f, 17f)
+            }
+        }
+    }
+
     private fun vector(name: String, block: ImageVector.Builder.() -> Unit): ImageVector {
         return ImageVector.Builder(
             name = name,

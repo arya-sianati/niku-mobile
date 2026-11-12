@@ -42,6 +42,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,7 @@ import com.niku.app.ui.components.ReminderScheduleSheet
 import com.niku.app.ui.components.SettingsDivider
 import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.toColor
+import com.niku.app.ui.viewers.WebViewPool
 import com.niku.app.util.DateMath
 
 private enum class ActiveTimePickerTarget {
@@ -93,6 +95,10 @@ fun SettingsScreen(
     var activeTimePicker by remember { mutableStateOf<ActiveTimePickerTarget?>(null) }
     var diskCacheBytes by remember {
         mutableLongStateOf(NikuCacheManager.computeLocalCacheBytes(context))
+    }
+
+    LaunchedEffect(state.persisted.cacheClearedAtMillis, state.viewerManager.sessions.size) {
+        diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
     }
 
     LazyColumn(
@@ -477,6 +483,7 @@ fun SettingsScreen(
                     onClick = {
                         state.clearCachedState {
                             NikuCacheManager.clearLocalCache(context)
+                            WebViewPool.clearHttpDiskCache(context)
                             diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
                         }
                         showClearCacheConfirm = false

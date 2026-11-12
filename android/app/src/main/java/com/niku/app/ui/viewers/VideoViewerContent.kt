@@ -1,0 +1,321 @@
+package com.niku.app.ui.viewers
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.niku.app.model.ViewerItem
+import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.toColor
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+private const val DEMO_VIDEO_DURATION_MS = 18 * 60 * 1000
+
+@Composable
+fun VideoViewerContent(
+    item: ViewerItem,
+    onUpdateItem: ((ViewerItem) -> ViewerItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val accent = item.courseColorToken.toColor()
+    val isHttpStream = item.sourceReference.startsWith("http://") ||
+        item.sourceReference.startsWith("https://")
+
+    var useOfflineDemoPlayer by remember(item.id) { mutableStateOf(!isHttpStream) }
+    var streamErrorMessage by remember(item.id) { mutableStateOf<String?>(null) }
+    var nativeVideoView by remember(item.id) { mutableStateOf<VideoView?>(null) }
+
+    // Demo/fallback interactive timeline tracking preserved across minimize/restore
+    var positionMs by remember(item.id) { mutableIntStateOf(item.videoPositionMs) }
+    var isPlaying by remember(item.id) { mutableStateOf(item.videoWasPlaying) }
+
+    LaunchedEffect(item.id, useOfflineDemoPlayer, isPlaying) {
+        if (useOfflineDemoPlayer && isPlaying) {
+            while (true) {
+                delay(1000L)
+                val next = (positionMs + 1000).coerceAtMost(DEMO_VIDEO_DURATION_MS)
+                positionMs = next
+                val reachedEnd = next >= DEMO_VIDEO_DURATION_MS
+                if (reachedEnd) isPlaying = false
+                onUpdateItem { it.copy(videoPositionMs = next, videoWasPlaying = !reachedEnd) }
+                if (reachedEnd) break
+            }
+        }
+    }
+
+    DisposableEffect(item.id) {
+        onDispose {
+            val view = nativeVideoView
+            if (view != null && !useOfflineDemoPlayer) {
+                val pos = runCatching { view.currentPosition }.getOrDefault(positionMs)
+                val playing = runCatching { view.isPlaying }.getOrDefault(false)
+                onUpdateItem { it.copy(videoPositionMs = pos, videoWasPlaying = playing) }
+                runCatching { view.stopPlayback() }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (!useOfflineDemoPlayer) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Black,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            val controller = MediaController(ctx)
+                            controller.setAnchorView(this)
+                            setMediaController(controller)
+                            setVideoURI(Uri.parse(item.sourceReference))
+                            setOnPreparedListener {
+                                if (item.videoPositionMs > 0) {
+                                    seekTo(item.videoPositionMs)
+                                }
+                                if (item.videoWasPlaying) {
+                                    start()
+                                }
+                            }
+                            setOnErrorListener { _, what, extra ->
+                                streamErrorMessage = "Video codec/network unavailable offline ($what/$extra); switched to local Demo Player."
+                                useOfflineDemoPlayer = true
+                                true
+                            }
+                            nativeVideoView = this
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            // Safe interactive Offline / Demo Video Player card
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF0F172A),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(145.dp)
+                            .background(
+                                color = accent.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accent,
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        val nextPlay = !isPlaying
+                                        isPlaying = nextPlay
+                                        onUpdateItem {
+                                            it.copy(videoPositionMs = positionMs, videoWasPlaying = nextPlay)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) NikuIcons.Pause else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pause lecture video" else "Play lecture video",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (isPlaying) "Playing Lecture Recording (Demo)" else "Paused • Demo Video Player",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = positionMs.toFloat(),
+                        onValueChange = { newValue ->
+                            val snapped = newValue.toInt()
+                            positionMs = snapped
+                            onUpdateItem { it.copy(videoPositionMs = snapped, videoWasPlaying = isPlaying) }
+                        },
+                        valueRange = 0f..DEMO_VIDEO_DURATION_MS.toFloat()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = formatDurationMs(positionMs),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val next = (positionMs - 10_000).coerceAtLeast(0)
+                                    positionMs = next
+                                    onUpdateItem { it.copy(videoPositionMs = next) }
+                                }
+                            ) {
+                                Text("-10s", color = Color.White)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val next = (positionMs + 10_000).coerceAtMost(DEMO_VIDEO_DURATION_MS)
+                                    positionMs = next
+                                    onUpdateItem { it.copy(videoPositionMs = next) }
+                                }
+                            ) {
+                                Text("+10s", color = Color.White)
+                            }
+                        }
+                        Text(
+                            text = formatDurationMs(DEMO_VIDEO_DURATION_MS),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (streamErrorMessage != null) {
+            Text(
+                text = streamErrorMessage!!,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent
+                )
+                if (item.summary.isNotBlank()) {
+                    Text(
+                        text = item.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Source: ${item.sourceReference}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (isHttpStream) {
+            Button(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.sourceReference)))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = NikuIcons.OpenExternal,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Open Externally")
+            }
+        }
+    }
+}
+
+private fun formatDurationMs(ms: Int): String {
+    val totalSeconds = (ms / 1000).coerceAtLeast(0)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+}
