@@ -79,7 +79,7 @@ fun CourseGradesTab(
         }.sortedBy { it.dueOrGradedAtMillis ?: 0L }
     }
 
-    var analyzeExpanded by remember(course.id) { mutableStateOf(true) }
+    var analyzeExpanded by remember(course.id) { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

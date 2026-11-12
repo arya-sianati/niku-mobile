@@ -48,6 +48,7 @@ import com.niku.app.util.Clock
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
 import com.niku.app.util.SystemClock
+import java.util.Calendar
 import java.util.TimeZone
 import java.util.UUID
 
@@ -138,7 +139,7 @@ class NikuStateHolder(
         private set
 
     // Calendar selected date persists within session across tabs, RESETS to Today on fresh launch.
-    var calendarSelectedDate by mutableStateOf(launchToday)
+    var calendarSelectedDate by mutableStateOf(clampedCalendarDate(launchToday))
         private set
 
     // Updates filter persists within session across tabs, RESETS to Unread on fresh launch.
@@ -953,6 +954,9 @@ class NikuStateHolder(
 
     fun setCalendarShowWeekends(show: Boolean) {
         updatePersisted { copy(calendarShowWeekends = show) }
+        if (!show) {
+            calendarSelectedDate = clampedCalendarDate(calendarSelectedDate)
+        }
     }
 
     fun todoTasksGrouped(): List<TodoGroupSection> {
@@ -1046,12 +1050,23 @@ class NikuStateHolder(
 
     // --- Calendar Queries ---
 
+    private fun clampedCalendarDate(dayKey: DayKey): DayKey {
+        if (persisted.calendarShowWeekends || DateMath.isWeekday(dayKey, timeZone)) {
+            return dayKey
+        }
+        return when (DateMath.dayOfWeek(dayKey, timeZone)) {
+            Calendar.SUNDAY -> DateMath.addDays(dayKey, 1, timeZone)
+            Calendar.SATURDAY -> DateMath.addDays(dayKey, -1, timeZone)
+            else -> dayKey
+        }
+    }
+
     fun selectCalendarDate(dayKey: DayKey) {
-        calendarSelectedDate = dayKey
+        calendarSelectedDate = clampedCalendarDate(dayKey)
     }
 
     fun jumpCalendarToToday() {
-        calendarSelectedDate = currentToday()
+        calendarSelectedDate = clampedCalendarDate(currentToday())
     }
 
     fun weekDaysForOffset(weekOffset: Int): List<DayKey> {
