@@ -4,7 +4,51 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Latest Verification: Milestone 2 / Phases A–E (Post-Fix `main` @ `9b705f5`)
+## 1. Latest Verification: Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
+
+Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0–P2 polish and cross-platform parity updates:
+
+| Platform | Verification Command | Result & Timing | Test Coverage | Artifact |
+| :--- | :--- | :--- | :--- | :--- |
+| **iOS** | `cd ios && source ../env.sh >/dev/null && swift test && xtool dev build` | `swift test`: Exit `0` (**0.495s**, **0** warnings)<br>`xtool dev build`: Exit `0` (**`Build complete! (6.38 secs)`**, **0** warnings / **0** errors) | **28 / 28 tests** in **7 suites** passed (`0` skipped, `0` failures; Linux Swift Testing on `x86_64-unknown-linux-gnu`) | `ios/xtool/Niku.app` |
+| **Android** | `cd android && source ../env.sh >/dev/null && ./gradlew testDebugUnitTest assembleDebug --rerun-tasks` | Exit `0` (**`BUILD SUCCESSFUL in 19s`**, `42 actionable tasks: 42 executed`, **0** Kotlin warnings / errors) | **26 / 26 unit tests** across **5 suites** passed (`0` skipped, `0` failures, `0` errors) | `android/app/build/outputs/apk/debug/app-debug.apk` (`9.9M`) |
+
+> [!IMPORTANT]
+> **Pending Live Hardware & USB Validation:**
+> **Live iOS 27.2 desktop preview (`serve-web` / `serve-vnc` / Cryptex1 DDI auto-mount over `usbipd-win`) and physical Motorola (`moto g play - 2024`) & physical iPhone (`iPhone18,1`, iOS `27.2`) USB hardware validation remain pending until devices are connected via USB.**
+
+### Android Test Suite Breakdown (`testDebugUnitTest` @ `3c7b811`)
+
+* `AcademicDataTest`: 5 tests passed
+* `CourseDetailsAndMoreTest`: 7 tests passed
+* `PlannerAndCalendarTest`: 7 tests passed
+* `UpdatesAndReminderTest`: 2 tests passed
+* `ViewerSessionAndCacheTest`: 5 tests passed
+
+### Android Emulator Preview & After-Polish Visual Verification (`Niku_Pixel8_API34`)
+
+* **Desktop Emulator Host (`D:\Android`):** Verified minimal Windows SDK (`D:\Android\Sdk`: `cmdline-tools;latest` `23.0`, `platform-tools` `37.0.1`, `emulator` `37.2.13`, `system-images;android-34;default;x86_64`) and `D:\Android\avd\Niku_Pixel8_API34.avd` (`1080x2400`, `420dpi`) running on Windows WHPX (`10.0.26340`) + NVIDIA GeForce GTX 1650 Ti (`-gpu auto`), driven from WSL2 via [`scripts/android-preview-emulator.sh`](../scripts/android-preview-emulator.sh) (`start`, `status`, `deploy`, `screenshot`, `stop`) over `ADB_SERVER_SOCKET=tcp:172.29.96.1:5037`.
+* **Live Visual Inspection:** Pre-polish walkthrough (`34` PNG screenshots) caught 6 live UI/layout issues; post-polish live walkthrough on `emulator-5554` (`3e20946` APK, `9.9M`) captured and visually inspected **8 after-polish PNG screenshots** (`after_01_home_light.png` through `after_06_landscape_dark.png`), confirming:
+  * Crisp white status/nav bar icons in Dark Mode (`WindowInsetsControllerCompat`).
+  * Non-clipped 5-pill Course category bar (`Overview` .. `More`) at `1080x2400` and multi-level `CourseContentTab` System Back navigation stepping up folder levels inside the course.
+  * Single Planner `+` button without duplicate `"Personal"` chips or truncated Calendar room labels.
+  * Pinned `TaskDetailScreen` top bar below status bar clock with IME open (`Save Draft` / `Submit (Demo)` reachable), non-occluded `ViewerOverlay` controls above the bottom navigation bar, and landscape cutout/nav-bar clearance on `MinimizedViewerBar`.
+  * Archived `Spring 2026` courses (`CS 3500`, `MATH 2410`), `MATH 3010` instructor-restricted stats message, and `Updates -> Mark All as Read` (`View All Updates` CTA).
+
+### iOS Desktop Preview Dry-Run & Loopback Self-Tests (`pymobiledevice3` 11.52.1)
+
+* **Isolated Preview Environment:** `/home/arya/.local/share/niku-ios-preview-venv` (`pymobiledevice3 11.52.1`, `pmd-pytcp 0.3.9`, `av 19.0.2` HEVC decoder, `developer_disk_image 0.3.0`) paired with [`scripts/ios-preview-check.sh`](../scripts/ios-preview-check.sh), [`scripts/ios-preview.sh`](../scripts/ios-preview.sh), and [`scripts/ios-preview-screenshot-viewer.py`](../scripts/ios-preview-screenshot-viewer.py) exporting `USBMUXD_SOCKET_ADDRESS=/var/run/usbmuxd`.
+* **Offline & Loopback Checks Passed:** `bash -n` on all 3 preview shell scripts, `py_compile`, `ios-preview-check.sh` (confirming Windows **Google Chrome** WebCodecs `hev1` `supported: true` vs Microsoft Edge `supported: false`), `ios-preview.sh --dry-run` (`27.2` -> `serve-web`, `18.4` -> DVT `screenshots`), non-loopback `--bind` refusal, and `ios-preview-screenshot-viewer.py --self-test` (loopback HTTP + synthetic PNG + Windows `Invoke-WebRequest` `127.0.0.1` round-trip + clean `SIGTERM`).
+
+### Milestone 3 P0–P2 UI Polish & Cross-Platform Parity Summary
+
+* **Dataset & Stats Parity:** Aligned `jordan.patel@ucmo.edu` + `@ucmo.edu` emails; `Spring 2026` archived courses (`CS 3500` Software Engineering `93.5% A` permitted; `MATH 2410` Discrete Structures `90.0% A-` restricted); unified `MATH 3010` (`classStatsPermitted = false`) and `ENGL 2100` (`classStatsPermitted = true`, including `gi-2100-1`) across both platforms; Android `gradedRows` course-level stats guard; course-specific quiz HTML on iOS; `referenceNowMillis`-relative Award dates on Android; and `Analyze` collapsed by default on both platforms (`isAnalyzeExpanded = false` / `analyzeExpanded = false`).
+* **P0/P1 Layout, Insets, IME & Navigation:** Fixed Android Home `Overdue` tile + Planner segment routing; Android `adjustResize` + `.imePadding()` + `clearFocus()` and iOS `.scrollDismissesKeyboard(.interactively)` + Done toolbar; Android `WindowInsetsControllerCompat` system bar contrast; `ViewerOverlay` + `MinimizedViewerBar` `navigationBarsPadding()` / horizontal `displayCutout` insets and `TaskDetailScreen` nested `Scaffold` inset deduplication; Android multi-level `CourseContentTab` system `BackHandler`; iOS `-84...84` day `ClassSession` generation, `ViewerStackState.minimizeActive()` LockDown guard & quiz LRU protection; iOS 2×2 interactive Home Summary tiles + manual task toggles; iOS `UpdatesView` `"View All Updates"` CTA, child `item.target` routing, and `.contentItem` Content drilldown; and Android `WebViewPool.reloadSession` + `"Page Unavailable Offline"` card.
+* **P2 Contrast, Scaling & Parity:** WCAG AA adaptive foreground inks (`textColor` on iOS; `accessibleInk` / `onSolidColor` on Android), Course category bar pill sizing + auto-scroll, single Planner `+` + non-duplicated `"Personal"` chip, Calendar `calendarShowWeekends` weekend clamping on both platforms, dimmed notification sub-controls when master toggle is off, `44pt` / `48dp` minimum touch targets, constrained/scrollable sheets & `TimePicker`s, and interactive Video viewer chapters & playback-speed controls on Android.
+
+---
+
+## 2. Historical Milestone 2: Phases A–E (Post-Fix `main` @ `9b705f5`)
 
 Verified sequentially on `main` (`9b705f5`, clean working tree) after Phase E QA fixes:
 
@@ -42,7 +86,7 @@ Verified sequentially on `main` (`9b705f5`, clean working tree) after Phase E QA
 
 ---
 
-## 2. Historical Baseline: Milestones 1A–1C.2 (Initial PoC & Physical Hardware Tests)
+## 3. Historical Baseline: Milestones 1A–1C.2 (Initial PoC & Physical Hardware Tests)
 
 The records below document the Milestone 1A build proof of concept and the last completed physical handset deployments (Milestones 1B and 1C / 1C.2).
 

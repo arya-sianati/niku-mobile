@@ -57,7 +57,7 @@ Niku explicitly avoids reimplementing high-risk or proctored assessment workflow
 ### C. Instructor-Restricted Class Statistics Policy (`classStatsPermitted`)
 
 * Course and item grade comparisons (`ClassStatistics` / `GradeClassStats`) render **only** when Brightspace reports that the instructor permits students to view class statistics (`classStatsPermitted = true`).
-* When restricted (`classStatsPermitted = false`, demonstrated in `ENGL 2100` on iOS and `MATH 3010` on Android), Niku hides class average/median/distribution charts and surfaces an explicit restriction message (*e.g., instructor-hidden class statistics*) rather than estimating or exposing hidden distribution metrics.
+* When restricted (`classStatsPermitted = false`, demonstrated uniformly in **`MATH 3010`** — plus archived **Spring 2026** course **`MATH 2410`** — across both iOS and Android, while **`ENGL 2100`**, `CS 4120`, `CS 4300`, and archived **Spring 2026** course **`CS 3500`** have `classStatsPermitted = true`), Niku keeps the `Analyze` section collapsed by default on both platforms, hides class average/median/distribution charts, and surfaces an explicit restriction message (*e.g., instructor-hidden class statistics*) rather than estimating or exposing hidden distribution metrics.
 
 ---
 

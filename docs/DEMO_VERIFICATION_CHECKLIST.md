@@ -28,17 +28,17 @@ Concise presenter and QA walkthrough for verifying the **Niku** academic compani
 
 ## 2. Courses Tab & Course Detail
 
-- [ ] **Term Switcher & Favorites:** Toggle between **Fall 2026** (`CS 4120`, `CS 4300`, `MATH 3010`, `ENGL 2100`) and **Spring 2026 (Archived)** (`CS 3500`, `MATH 2410`). Star/unstar a course and verify favorited courses sort first on Home and Courses.
+- [ ] **Term Switcher & Favorites:** Toggle between **Fall 2026** (`CS 4120`, `CS 4300`, `MATH 3010`, `ENGL 2100`) and **Spring 2026 (Archived)** (`CS 3500` Software Engineering, `MATH 2410` Discrete Structures). Star/unstar a course and verify favorited courses sort first on Home and Courses.
 - [ ] **Single Horizontal Category Bar:** Open any course (e.g., `CS 4120`). Confirm a **single** horizontal Apple Mail-inspired pill bar (**Overview**, **Content**, **Activities**, **Grades**, **More**) with no stacked secondary tab bar below it.
 - [ ] **Overview:** Verify course header, grade badge, **Course Info** (`CourseInfoView` / `CourseInfoScreen`), clickable latest **Announcements** preview opening the full announcements sheet, and the **Next Up** (up to 3 unfinished) activities opening shared Task Detail.
 - [ ] **Content Drill-Down & Sync Note:**
   - Verify the local-sync notice banner (*Saved locally — syncs to Brightspace when authorized* on Android / local sync note on iOS).
-  - Drill down `Module` -> `Submodule` -> content topic and back via breadcrumb/back control.
+  - Drill down `Module` -> `Submodule` -> content topic and back via breadcrumb/back control (including Android system Back stepping up one folder level inside the course).
   - Toggle topic completion checkmarks and confirm parent module/submodule completion counts update.
-- [ ] **Activities Filter:** Open **Activities** and switch the compact menu/dropdown filter (**All**, **Assignments**, **Quizzes**, **Discussions**); verify tasks filter cleanly without adding extra horizontal bars.
+- [ ] **Activities Filter:** Open **Activities** and switch the compact menu/dropdown filter (**All Activities**, **Incomplete Only**, **Assignments**, **Discussions**, **Quizzes**, **Exams**, **Projects**); verify tasks filter cleanly without adding extra horizontal bars.
 - [ ] **Grades & Analyze (`classStatsPermitted`):**
-  - Open **CS 4120 -> Grades**: confirm weighted category breakdown, graded vs ungraded items, and class comparison visualization (`Charts` in `CourseGradesView` on iOS; `Canvas` charts in `CourseGradesTab` on Android).
-  - Open **ENGL 2100 -> Grades** (iOS) or **MATH 3010 -> Grades** (Android) where `classStatsPermitted` is `false`: confirm class comparison charts are **hidden** and Niku displays Brightspace's instructor-restricted notice without fabricating statistics.
+  - Open **CS 4120 -> Grades** (or **ENGL 2100 -> Grades**, where `classStatsPermitted = true`): confirm **Analyze** starts **collapsed by default** on both platforms (`isAnalyzeExpanded = false` / `analyzeExpanded = false`), then tap to expand and confirm weighted category breakdown, graded vs ungraded items, and class comparison visualization (`Charts` in `CourseGradesView` on iOS; `Canvas` charts in `CourseGradesTab` on Android).
+  - Open **MATH 3010 -> Grades** across **both** iOS and Android (or archived **MATH 2410**) where `classStatsPermitted` is `false`: confirm class comparison charts and graded-item stats are **hidden** and Niku displays Brightspace's instructor-restricted notice without fabricating statistics.
 - [ ] **Adaptive More Tools:** Compare **More** across courses to confirm tools adapt per course (`CourseMoreData` / `CourseMoreToolsBundle`) instead of showing identical blank stubs:
   - `CS 4120`: Groups, Checklists, Awards, People, and Device Lab specialty tool
   - `CS 4300`: Groups, Surveys, People, and SQL/Schema reference tool (no Awards)
