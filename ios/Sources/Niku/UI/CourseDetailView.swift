@@ -108,7 +108,7 @@ public struct CourseOverviewView: View {
     }
 
     public var body: some View {
-        let color = store.courseColor(for: course.id).color
+        let colorToken = store.courseColor(for: course.id)
         let isFav = store.isCourseFavorite(course.id)
         let latestAnnouncement = store.latestAnnouncement(forCourseId: course.id)
         let totalAnnouncements = store.announcements(forCourseId: course.id).count
@@ -117,13 +117,13 @@ public struct CourseOverviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 // 1. Course Header + Separate Course Info Link
-                courseHeaderCard(color: color, isFavorite: isFav)
+                courseHeaderCard(colorToken: colorToken, isFavorite: isFav)
 
                 // 2. Latest Announcement + See All Sheet
                 latestAnnouncementSection(
                     announcement: latestAnnouncement,
                     totalCount: totalAnnouncements,
-                    accent: color
+                    accent: colorToken.textColor
                 )
 
                 // 3. Next 3 Unfinished Activities
@@ -135,12 +135,12 @@ public struct CourseOverviewView: View {
             CourseAnnouncementsSheet(
                 course: course,
                 announcements: store.announcements(forCourseId: course.id),
-                accent: color
+                accent: colorToken.textColor
             )
         }
     }
 
-    private func courseHeaderCard(color: Color, isFavorite: Bool) -> some View {
+    private func courseHeaderCard(colorToken: CourseColorToken, isFavorite: Bool) -> some View {
         let termName = store.terms.first { $0.id == course.termId }?.name ?? ""
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
@@ -150,8 +150,8 @@ public struct CourseOverviewView: View {
                             .font(.caption.weight(.bold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(color.opacity(0.16))
-                            .foregroundStyle(color)
+                            .background(colorToken.color.opacity(0.16))
+                            .foregroundStyle(colorToken.textColor)
                             .clipShape(Capsule())
                         if !termName.isEmpty {
                             Text(termName)
@@ -175,7 +175,7 @@ public struct CourseOverviewView: View {
                 } label: {
                     Image(systemName: isFavorite ? "star.fill" : "star")
                         .font(.title3)
-                        .foregroundStyle(isFavorite ? CourseColorToken.amber.color : .secondary)
+                        .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : .secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorite ? "Remove favorite" : "Mark favorite")
@@ -190,7 +190,7 @@ public struct CourseOverviewView: View {
                         .foregroundStyle(.secondary)
                     Text("\(String(format: "%.1f%%", course.currentPercentage)) (\(course.letterGrade))")
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(color)
+                        .foregroundStyle(colorToken.textColor)
                 }
 
                 Spacer()
@@ -272,7 +272,7 @@ public struct CourseOverviewView: View {
             if activities.isEmpty {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(CourseColorToken.emerald.color)
+                        .foregroundStyle(CourseColorToken.emerald.textColor)
                     Text("No unfinished activities remaining in \(course.code).")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)

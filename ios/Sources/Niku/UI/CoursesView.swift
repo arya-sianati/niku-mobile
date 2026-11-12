@@ -32,7 +32,7 @@ public struct CoursesView: View {
                     ForEach(courses) { course in
                         CourseCardRow(
                             course: course,
-                            color: store.courseColor(for: course.id).color,
+                            colorToken: store.courseColor(for: course.id),
                             isFavorite: store.isCourseFavorite(course.id),
                             onToggleFavorite: {
                                 withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
@@ -53,7 +53,7 @@ public struct CoursesView: View {
 
 private struct CourseCardRow: View {
     let course: Course
-    let color: Color
+    let colorToken: CourseColorToken
     let isFavorite: Bool
     let onToggleFavorite: () -> Void
 
@@ -62,7 +62,7 @@ private struct CourseCardRow: View {
             NavigationLink(value: AppRoute.course(courseId: course.id, initialCategory: .overview)) {
                 HStack(spacing: 14) {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(color)
+                        .fill(colorToken.color)
                         .frame(width: 6)
                         .padding(.vertical, 2)
                         .accessibilityHidden(true)
@@ -73,8 +73,8 @@ private struct CourseCardRow: View {
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(color.opacity(0.14))
-                                .foregroundStyle(color)
+                                .background(colorToken.color.opacity(0.14))
+                                .foregroundStyle(colorToken.textColor)
                                 .clipShape(Capsule())
 
                             Text("\(course.credits) Credits")
@@ -108,8 +108,8 @@ private struct CourseCardRow: View {
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(color.opacity(0.12))
-                            .foregroundStyle(color)
+                            .background(colorToken.color.opacity(0.12))
+                            .foregroundStyle(colorToken.textColor)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
@@ -122,7 +122,7 @@ private struct CourseCardRow: View {
             Button(action: onToggleFavorite) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(isFavorite ? CourseColorToken.amber.color : Color.secondary)
+                    .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
                     .padding(12)
                     .contentShape(Rectangle())
             }

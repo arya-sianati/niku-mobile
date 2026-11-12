@@ -189,7 +189,7 @@ public struct HomeView: View {
             if tasks.isEmpty {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(CourseColorToken.emerald.color)
+                        .foregroundStyle(CourseColorToken.emerald.textColor)
                     Text("You are all caught up on upcoming deadlines.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -285,13 +285,13 @@ public struct HomeView: View {
 
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(courses) { course in
-                    let color = store.courseColor(for: course.id).color
+                    let colorToken = store.courseColor(for: course.id)
                     let isFav = store.isCourseFavorite(course.id)
                     NavigationLink(value: AppRoute.course(courseId: course.id, initialCategory: .overview)) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Circle()
-                                    .fill(color)
+                                    .fill(colorToken.color)
                                     .frame(width: 10, height: 10)
                                     .accessibilityHidden(true)
                                 Text(course.code)
@@ -301,7 +301,7 @@ public struct HomeView: View {
                                 if isFav {
                                     Image(systemName: "star.fill")
                                         .font(.caption2)
-                                        .foregroundStyle(CourseColorToken.amber.color)
+                                        .foregroundStyle(CourseColorToken.amber.textColor)
                                         .accessibilityLabel("Favorite")
                                 }
                             }
@@ -319,8 +319,8 @@ public struct HomeView: View {
                                     .font(.caption.weight(.bold))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
-                                    .background(color.opacity(0.14))
-                                    .foregroundStyle(color)
+                                    .background(colorToken.color.opacity(0.14))
+                                    .foregroundStyle(colorToken.textColor)
                                     .clipShape(Capsule())
                                 Spacer()
                                 Text(String(format: "%.1f%%", course.currentPercentage))
