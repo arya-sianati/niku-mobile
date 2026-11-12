@@ -15,13 +15,19 @@ import com.niku.app.model.AcademicTask
 import com.niku.app.model.Announcement
 import com.niku.app.model.AppearanceMode
 import com.niku.app.model.BrightspaceSubmissionStatus
+import com.niku.app.model.ContentItem
+import com.niku.app.model.ContentType
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.CourseModule
+import com.niku.app.model.CourseMoreToolKind
+import com.niku.app.model.CourseMoreToolsBundle
 import com.niku.app.model.DeepLinkTarget
 import com.niku.app.model.DiscussionReply
 import com.niku.app.model.ExternalEvent
+import com.niku.app.model.GradableActivityStatus
 import com.niku.app.model.GradeCategoryWeight
+import com.niku.app.model.GradeClassStats
 import com.niku.app.model.GradeItem
 import com.niku.app.model.InstitutionConfig
 import com.niku.app.model.NotificationFilterMode
@@ -30,11 +36,14 @@ import com.niku.app.model.NotificationSettings
 import com.niku.app.model.PersistedAppState
 import com.niku.app.model.PlannerSegment
 import com.niku.app.model.ResolvedClassSession
+import com.niku.app.model.TaskAttachment
 import com.niku.app.model.TaskKind
 import com.niku.app.model.TaskSubmissionRecord
 import com.niku.app.model.Term
 import com.niku.app.model.TodoGrouping
 import com.niku.app.model.UpdatesFilter
+import com.niku.app.model.ViewerItem
+import com.niku.app.model.ViewerKind
 import com.niku.app.util.Clock
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
@@ -58,6 +67,31 @@ enum class CourseSection(val label: String) {
     MORE("More")
 }
 
+enum class ActivityFilter(val label: String) {
+    ALL("All Activities"),
+    INCOMPLETE("Incomplete Only"),
+    ASSIGNMENTS("Assignments"),
+    DISCUSSIONS("Discussions"),
+    QUIZZES("Quizzes"),
+    EXAMS("Exams"),
+    PROJECTS("Projects")
+}
+
+data class GradableActivityRow(
+    val id: String,
+    val title: String,
+    val categoryName: String,
+    val taskId: String?,
+    val status: GradableActivityStatus,
+    val pointsEarned: Double?,
+    val pointsPossible: Double?,
+    val dueOrGradedAtMillis: Long?,
+    val feedback: String?,
+    val classStatsPermitted: Boolean,
+    val classStats: GradeClassStats?,
+    val statsRestrictionNote: String?
+)
+
 data class TodoGroupSection(
     val title: String,
     val accentColorToken: CourseColorToken?,
@@ -73,13 +107,14 @@ data class TodaySummary(
 
 /**
  * Unidirectional state holder separating all academic logic, filtering, grouping,
- * scheduling, and JSON persistence from Jetpack Compose UI.
+ * scheduling, viewer sessions, and JSON persistence from Jetpack Compose UI.
  */
 class NikuStateHolder(
     private val dataProvider: AcademicDataProvider,
     private val persistenceStore: PersistenceStore,
     private val clock: Clock = SystemClock,
-    val timeZone: TimeZone = DateMath.defaultTimeZone()
+    val timeZone: TimeZone = DateMath.defaultTimeZone(),
+    onViewerSessionRemoved: (String) -> Unit = {}
 ) {
     private val launchMillis: Long = clock.nowMillis()
     val launchToday: DayKey = DateMath.dayKeyFor(launchMillis, timeZone)
@@ -88,13 +123,17 @@ class NikuStateHolder(
     val snapshot: AcademicSnapshot = dataProvider.loadSnapshot(launchMillis)
     val institution: InstitutionConfig get() = snapshot.institution
 
+    val viewerManager = ViewerSessionManager(
+        maxSessions = 5,
+        onSessionRemoved = onViewerSessionRemoved
+    )
+
     var persisted by mutableStateOf(
         PersistedStateCodec.decode(persistenceStore.readString(PersistedStateCodec.STORAGE_KEY))
     )
         private set
 
     // --- Session-scoped navigation & transient states ---
-    // Launches directly into Home in Demo Mode.
     var selectedTab by mutableStateOf(AppTab.HOME)
         private set
 
@@ -120,6 +159,9 @@ class NikuStateHolder(
         private set
 
     var showingAnnouncementsSheet by mutableStateOf(false)
+        private set
+
+    var activeMoreToolKind by mutableStateOf<CourseMoreToolKind?>(null)
         private set
 
     var activeTaskId by mutableStateOf<String?>(null)
@@ -154,6 +196,7 @@ class NikuStateHolder(
         highlightedContentItemId = contentItemId
         showingCourseInfo = false
         showingAnnouncementsSheet = false
+        activeMoreToolKind = null
         activeTaskId = null
         selectedTab = AppTab.COURSES
     }
@@ -162,14 +205,24 @@ class NikuStateHolder(
         selectedCourseId = null
         showingCourseInfo = false
         showingAnnouncementsSheet = false
+        activeMoreToolKind = null
         highlightedContentItemId = null
     }
 
     fun selectCourseSection(section: CourseSection) {
         selectedCourseSection = section
+        activeMoreToolKind = null
         if (section != CourseSection.CONTENT) {
             highlightedContentItemId = null
         }
+    }
+
+    fun openMoreTool(kind: CourseMoreToolKind) {
+        activeMoreToolKind = kind
+    }
+
+    fun closeMoreTool() {
+        activeMoreToolKind = null
     }
 
     fun openCourseInfo() {
@@ -228,6 +281,182 @@ class NikuStateHolder(
             }
         }
     }
+
+    // --- Viewer Launchers ---
+
+    fun openContentInViewer(item: ContentItem) {
+        val course = courseById(item.courseId)
+        val colorToken = courseColor(item.courseId)
+        val coursePrefix = course?.code ?: "UCM"
+        val viewerItem = when (item.type) {
+            ContentType.PDF -> ViewerItem(
+                id = "content:${item.id}",
+                title = item.title,
+                subtitle = "$coursePrefix • ${item.durationOrPages}",
+                kind = ViewerKind.PDF,
+                courseColorToken = colorToken,
+                sourceReference = item.urlOrReference,
+                summary = item.summary,
+                pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") }
+            )
+            ContentType.DOCUMENT, ContentType.READING -> ViewerItem(
+                id = "content:${item.id}",
+                title = item.title,
+                subtitle = "$coursePrefix • ${item.type.label}",
+                kind = ViewerKind.DOCUMENT,
+                courseColorToken = colorToken,
+                sourceReference = item.urlOrReference,
+                summary = item.summary,
+                documentBody = item.bodyText.ifBlank { item.summary }
+            )
+            ContentType.VIDEO -> ViewerItem(
+                id = "content:${item.id}",
+                title = item.title,
+                subtitle = "$coursePrefix • Video (${item.durationOrPages})",
+                kind = ViewerKind.VIDEO,
+                courseColorToken = colorToken,
+                sourceReference = item.urlOrReference,
+                summary = item.summary
+            )
+            ContentType.WEB_LINK -> ViewerItem(
+                id = "content:${item.id}",
+                title = item.title,
+                subtitle = "$coursePrefix • Web Resource",
+                kind = ViewerKind.WEB,
+                courseColorToken = colorToken,
+                sourceReference = item.urlOrReference,
+                summary = item.summary,
+                webCurrentUrl = item.urlOrReference
+            )
+            ContentType.QUIZ_LINK -> {
+                val linkedTask = taskById(item.linkedTaskId)
+                ViewerItem(
+                    id = "content:${item.id}",
+                    title = item.title,
+                    subtitle = "$coursePrefix • Brightspace Quiz (Demo)",
+                    kind = ViewerKind.WEB,
+                    courseColorToken = colorToken,
+                    sourceReference = item.urlOrReference,
+                    summary = item.summary,
+                    quizHtmlPayload = buildDemoQuizHtml(
+                        courseCode = coursePrefix,
+                        title = item.title,
+                        timeLimitMinutes = linkedTask?.quizTimeLimitMinutes ?: 20,
+                        description = item.summary
+                    ),
+                    requiresLockDownBrowser = linkedTask?.requiresLockDownBrowser == true,
+                    hasActiveQuizOrForm = linkedTask?.requiresLockDownBrowser != true
+                )
+            }
+        }
+        viewerManager.open(viewerItem)
+    }
+
+    fun openAttachmentInViewer(task: AcademicTask, attachment: TaskAttachment) {
+        val colorToken = courseColor(task.courseId)
+        val coursePrefix = task.courseCode ?: "UCM"
+        val viewerKind = when (attachment.type) {
+            ContentType.PDF -> ViewerKind.PDF
+            ContentType.VIDEO -> ViewerKind.VIDEO
+            ContentType.WEB_LINK, ContentType.QUIZ_LINK -> ViewerKind.WEB
+            ContentType.DOCUMENT, ContentType.READING -> ViewerKind.DOCUMENT
+        }
+        viewerManager.open(
+            ViewerItem(
+                id = "att:${attachment.id}",
+                title = attachment.title,
+                subtitle = "$coursePrefix • ${attachment.pagesOrDuration}",
+                kind = viewerKind,
+                courseColorToken = colorToken,
+                sourceReference = attachment.reference,
+                summary = attachment.summary,
+                documentBody = attachment.bodyText.ifBlank { attachment.summary },
+                pdfPages = attachment.pdfPages.ifEmpty { listOf("${attachment.title}\n\n${attachment.summary}") },
+                webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null
+            )
+        )
+    }
+
+    fun openQuizWebInViewer(task: AcademicTask) {
+        val colorToken = courseColor(task.courseId)
+        val coursePrefix = task.courseCode ?: "UCM"
+        viewerManager.open(
+            ViewerItem(
+                id = "quiz-web:${task.id}",
+                title = task.title,
+                subtitle = "$coursePrefix • Brightspace ${task.kind.displayLabel}",
+                kind = ViewerKind.WEB,
+                courseColorToken = colorToken,
+                sourceReference = "https://ucmo.brightspace.demo/quizzes/${task.id}",
+                summary = task.description,
+                quizHtmlPayload = buildDemoQuizHtml(
+                    courseCode = coursePrefix,
+                    title = task.title,
+                    timeLimitMinutes = task.quizTimeLimitMinutes ?: 30,
+                    description = task.description
+                ),
+                requiresLockDownBrowser = task.requiresLockDownBrowser,
+                hasActiveQuizOrForm = !task.requiresLockDownBrowser
+            )
+        )
+    }
+
+    private fun buildDemoQuizHtml(
+        courseCode: String,
+        title: String,
+        timeLimitMinutes: Int,
+        description: String
+    ): String {
+        val safeTitle = escapeHtml(title)
+        val safeCourse = escapeHtml(courseCode)
+        val safeDesc = escapeHtml(description)
+        return """
+            <!doctype html>
+            <html>
+            <head>
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <style>
+                body { font-family: -apple-system, Roboto, sans-serif; margin: 16px; background: #f8fafc; color: #0f172a; line-height: 1.5; }
+                .banner { background: #dbeafe; color: #1e3a8a; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 14px; }
+                .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+                h2 { margin: 0 0 6px 0; font-size: 18px; }
+                label { display: block; padding: 8px 10px; margin: 6px 0; border: 1px solid #cbd5e1; border-radius: 8px; }
+                button { background: #2563eb; color: #fff; border: none; padding: 11px 16px; border-radius: 10px; font-size: 15px; width: 100%; font-weight: 600; }
+                #status { margin-top: 10px; font-size: 13px; color: #059669; font-weight: 600; }
+              </style>
+            </head>
+            <body>
+              <div class="banner"><strong>UCM Brightspace Demo Quiz</strong> • $timeLimitMinutes min • Local Preview Only</div>
+              <div class="card">
+                <div style="font-size:12px;color:#475569;">$safeCourse</div>
+                <h2>$safeTitle</h2>
+                <p style="font-size:14px;color:#334155;">$safeDesc</p>
+              </div>
+              <form onsubmit="document.getElementById('status').innerText='Demo response recorded in memory only (will not persist across app restart).'; return false;">
+                <div class="card">
+                  <strong>Question 1 of 2</strong>
+                  <p>Which architectural invariant ensures planner checkboxes never overwrite official Brightspace submissions?</p>
+                  <label><input type="radio" name="q1" value="a" /> Separate persistence sets for manual completions vs LMS submission records</label>
+                  <label><input type="radio" name="q1" value="b" /> Automatically marking assignments submitted when checked off</label>
+                </div>
+                <div class="card">
+                  <strong>Question 2 of 2</strong>
+                  <p>Notes / Scratchpad</p>
+                  <textarea rows="3" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px;" placeholder="Type a working note (state preserved while minimized)..."></textarea>
+                </div>
+                <button type="submit">Save Demo Quiz Check</button>
+                <div id="status"></div>
+              </form>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
+    private fun escapeHtml(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
 
     // --- Terms & Courses ---
 
@@ -289,7 +518,7 @@ class NikuStateHolder(
         return coursesForTerm(currentTermId)
     }
 
-    // --- Announcements, Modules & Grades ---
+    // --- Announcements, Modules, Activities, Grades & More ---
 
     fun announcementsForCourse(courseId: String): List<Announcement> {
         return snapshot.announcements
@@ -315,6 +544,26 @@ class NikuStateHolder(
         updatePersisted { copy(completedContentItemIds = updated) }
     }
 
+    fun activitiesForCourse(
+        courseId: String,
+        filter: ActivityFilter = ActivityFilter.ALL
+    ): List<AcademicTask> {
+        return allTasks()
+            .filter { it.courseId == courseId }
+            .filter { task ->
+                when (filter) {
+                    ActivityFilter.ALL -> true
+                    ActivityFilter.INCOMPLETE -> !isTaskFinishedInPlanner(task)
+                    ActivityFilter.ASSIGNMENTS -> task.kind == TaskKind.ASSIGNMENT
+                    ActivityFilter.DISCUSSIONS -> task.kind == TaskKind.DISCUSSION
+                    ActivityFilter.QUIZZES -> task.kind == TaskKind.QUIZ
+                    ActivityFilter.EXAMS -> task.kind == TaskKind.EXAM
+                    ActivityFilter.PROJECTS -> task.kind == TaskKind.PROJECT
+                }
+            }
+            .sortedBy { it.dueAtMillis }
+    }
+
     fun gradeWeightsForCourse(courseId: String): List<GradeCategoryWeight> {
         return snapshot.gradeWeights.filter { it.courseId == courseId }
     }
@@ -323,6 +572,89 @@ class NikuStateHolder(
         return snapshot.gradeItems
             .filter { it.courseId == courseId }
             .sortedByDescending { it.gradedAtMillis ?: 0L }
+    }
+
+    fun gradableActivitiesForCourse(courseId: String): List<GradableActivityRow> {
+        val now = nowMillis()
+        val course = courseById(courseId)
+        val gradeItems = gradeItemsForCourse(courseId)
+        val linkedTaskIds = gradeItems.mapNotNull { it.taskId }.toSet()
+
+        val gradedRows = gradeItems.map { item ->
+            val permitted = item.classStatsPermitted && item.classStats != null
+            GradableActivityRow(
+                id = item.id,
+                title = item.title,
+                categoryName = item.categoryName,
+                taskId = item.taskId,
+                status = if (item.pointsEarned != null) {
+                    GradableActivityStatus.GRADED
+                } else {
+                    GradableActivityStatus.NOT_SUBMITTED
+                },
+                pointsEarned = item.pointsEarned,
+                pointsPossible = item.pointsPossible,
+                dueOrGradedAtMillis = item.gradedAtMillis,
+                feedback = item.feedback,
+                classStatsPermitted = permitted,
+                classStats = if (permitted) item.classStats else null,
+                statsRestrictionNote = item.statsRestrictionNote
+            )
+        }
+
+        val unlinkedTaskRows = allTasks()
+            .filter { it.courseId == courseId && it.id !in linkedTaskIds && it.pointsPossible != null }
+            .sortedBy { it.dueAtMillis }
+            .map { task ->
+                val lmsStatus = effectiveBrightspaceStatus(task)
+                val status = when {
+                    lmsStatus == BrightspaceSubmissionStatus.GRADED -> GradableActivityStatus.GRADED
+                    lmsStatus == BrightspaceSubmissionStatus.SUBMITTED -> GradableActivityStatus.SUBMITTED_AWAITING_GRADE
+                    task.dueAtMillis < now -> GradableActivityStatus.OVERDUE
+                    else -> GradableActivityStatus.NOT_SUBMITTED
+                }
+                val permitted = (course?.classStatsPermitted != false) && task.classStatsPermitted && task.classStats != null
+                GradableActivityRow(
+                    id = "task-grade-${task.id}",
+                    title = task.title,
+                    categoryName = task.kind.displayLabel,
+                    taskId = task.id,
+                    status = status,
+                    pointsEarned = null,
+                    pointsPossible = task.pointsPossible,
+                    dueOrGradedAtMillis = task.dueAtMillis,
+                    feedback = null,
+                    classStatsPermitted = permitted,
+                    classStats = if (permitted) task.classStats else null,
+                    statsRestrictionNote = task.statsRestrictionNote ?: course?.statsRestrictionNote
+                )
+            }
+
+        return gradedRows + unlinkedTaskRows
+    }
+
+    fun moreToolsForCourse(courseId: String): CourseMoreToolsBundle? {
+        return snapshot.moreTools.firstOrNull { it.courseId == courseId }
+    }
+
+    fun isChecklistItemCompleted(itemId: String): Boolean =
+        itemId in persisted.completedChecklistItemIds
+
+    fun toggleChecklistItem(itemId: String) {
+        val updated = persisted.completedChecklistItemIds.toMutableSet().apply {
+            if (!add(itemId)) remove(itemId)
+        }
+        updatePersisted { copy(completedChecklistItemIds = updated) }
+    }
+
+    fun surveyResponseFor(surveyId: String): String? =
+        persisted.submittedSurveyResponses[surveyId]
+
+    fun submitSurveyResponse(surveyId: String, option: String) {
+        val updated = persisted.submittedSurveyResponses.toMutableMap().apply {
+            put(surveyId, option)
+        }
+        updatePersisted { copy(submittedSurveyResponses = updated) }
     }
 
     // --- Tasks, Submissions & Manual Completion ---
@@ -334,6 +666,10 @@ class NikuStateHolder(
     fun taskById(taskId: String?): AcademicTask? {
         if (taskId == null) return null
         return allTasks().firstOrNull { it.id == taskId }
+    }
+
+    fun gradeItemForTask(taskId: String): GradeItem? {
+        return snapshot.gradeItems.firstOrNull { it.taskId == taskId }
     }
 
     /** Manual completion state is strictly separate from Brightspace submission status. */
@@ -395,6 +731,11 @@ class NikuStateHolder(
 
     fun discussionRepliesFor(taskId: String): List<DiscussionReply> {
         return persisted.discussionReplies[taskId].orEmpty()
+    }
+
+    fun fullDiscussionThreadFor(task: AcademicTask): List<DiscussionReply> {
+        return (task.seedDiscussionPosts + discussionRepliesFor(task.id))
+            .sortedBy { it.postedAtMillis }
     }
 
     fun addDiscussionReply(taskId: String, body: String) {
@@ -705,9 +1046,6 @@ class NikuStateHolder(
             .sortedByDescending { it.createdAtMillis }
     }
 
-    /**
-     * Groups duplicate updates sharing the same contentKey, sorted newest first.
-     */
     fun groupedNotifications(): List<NotificationGroup> {
         val ordered = visibleBaseNotifications()
         val grouped = linkedMapOf<String, MutableList<AcademicNotification>>()
@@ -732,9 +1070,6 @@ class NikuStateHolder(
         }
     }
 
-    /**
-     * Marks notifications read ONLY when opened by the user, then routes to deep link.
-     */
     fun openNotificationGroup(group: NotificationGroup) {
         val idsToMark = group.items.map { it.id }.toSet()
         if (!idsToMark.all { it in persisted.readNotificationIds }) {
@@ -801,7 +1136,7 @@ class NikuStateHolder(
     fun clearCachedState(onClearDiskCache: () -> Unit = {}) {
         onClearDiskCache()
         updatePersisted { copy(cacheClearedAtMillis = nowMillis()) }
-        statusBannerMessage = "Local demo cache cleared."
+        statusBannerMessage = "Local cache cleared."
     }
 
     private inline fun updatePersisted(transform: PersistedAppState.() -> PersistedAppState) {

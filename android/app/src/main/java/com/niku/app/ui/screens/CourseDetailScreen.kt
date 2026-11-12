@@ -89,10 +89,18 @@ fun CourseDetailScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { state.closeCourse() }) {
+                    IconButton(
+                        onClick = {
+                            if (state.activeMoreToolKind != null) {
+                                state.closeMoreTool()
+                            } else {
+                                state.closeCourse()
+                            }
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Back to courses",
+                            contentDescription = "Back",
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -192,45 +200,21 @@ fun CourseDetailScreen(
                     announcements = announcements,
                     state = state
                 )
-                CourseSection.CONTENT -> CoursePlaceholderSection(
-                    title = "Course Content",
-                    summary = "${state.modulesForCourse(course.id).size} modules • ${
-                        state.modulesForCourse(course.id).sumOf { it.items.size }
-                    } items (PDFs, slides, videos, web links)",
-                    phaseNote = "Full interactive Content tree and PDF/Video/Web viewers will arrive in Phase C.",
-                    highlightedContentTitle = state.highlightedContentItemId?.let { targetId ->
-                        state.modulesForCourse(course.id)
-                            .flatMap { it.items }
-                            .firstOrNull { it.id == targetId }
-                            ?.title
-                    },
-                    onDismissHighlight = { state.clearHighlightedContentItem() }
+                CourseSection.CONTENT -> CourseContentTab(
+                    course = course,
+                    state = state
                 )
-                CourseSection.ACTIVITIES -> CoursePlaceholderSection(
-                    title = "Course Activities",
-                    summary = "${
-                        state.allTasks().count { it.courseId == course.id }
-                    } activities (Assignments, Discussions, Quizzes, Exams)",
-                    phaseNote = "Dedicated course Activities workspace will arrive in Phase C. Tap any upcoming item in Overview or Planner for full Task Detail."
+                CourseSection.ACTIVITIES -> CourseActivitiesTab(
+                    course = course,
+                    state = state
                 )
-                CourseSection.GRADES -> CoursePlaceholderSection(
-                    title = "Grades & Class Stats",
-                    summary = "Current Grade: ${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% (${course.letterGrade}) • ${
-                        state.gradeWeightsForCourse(course.id).size
-                    } weighted categories",
-                    phaseNote = buildString {
-                        append("Detailed grade weights, item scores, and charts will arrive in Phase C.")
-                        if (course.classStats == null) {
-                            append("\n\nNote: ${course.statsRestrictionNote ?: "Class statistics are unavailable for this course."}")
-                        }
-                    }
+                CourseSection.GRADES -> CourseGradesTab(
+                    course = course,
+                    state = state
                 )
-                CourseSection.MORE -> CoursePlaceholderSection(
-                    title = "More Course Tools",
-                    summary = "Announcements, syllabus notes, and instructor office hours",
-                    phaseNote = "Additional course tools will arrive in Phase C. Use Course Information or Overview announcements meanwhile.",
-                    actionLabel = "Open Course Information",
-                    onAction = { state.openCourseInfo() }
+                CourseSection.MORE -> CourseMoreTab(
+                    course = course,
+                    state = state
                 )
             }
         }
@@ -433,91 +417,6 @@ private fun CourseOverviewBody(
                                 )
                             }
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CoursePlaceholderSection(
-    title: String,
-    summary: String,
-    phaseNote: String,
-    highlightedContentTitle: String? = null,
-    onDismissHighlight: (() -> Unit)? = null,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (highlightedContentTitle != null) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Deep-linked Content Item",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = highlightedContentTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    if (onDismissHighlight != null) {
-                        IconButton(onClick = onDismissHighlight) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Dismiss highlight",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        GroupedSectionCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = phaseNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (actionLabel != null && onAction != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(onClick = onAction) {
-                        Text(actionLabel)
                     }
                 }
             }

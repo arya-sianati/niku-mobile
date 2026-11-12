@@ -47,6 +47,7 @@ data class Course(
     val defaultFavorite: Boolean,
     val syllabusSummary: String,
     val gradingPolicyNote: String,
+    val classStatsPermitted: Boolean = true,
     /** Explicit null when instructor disables/restricts class statistics; never fabricated. */
     val classStats: GradeClassStats?,
     val statsRestrictionNote: String? = null
@@ -91,8 +92,9 @@ enum class ContentType(val label: String) {
     PDF("PDF"),
     DOCUMENT("Document"),
     VIDEO("Video"),
-    WEB_LINK("Web Link"),
-    READING("Reading")
+    WEB_LINK("Web Resource"),
+    READING("Reading"),
+    QUIZ_LINK("Quiz Link")
 }
 
 data class ContentItem(
@@ -106,7 +108,17 @@ data class ContentItem(
     val urlOrReference: String,
     val durationOrPages: String,
     val updatedAtMillis: Long,
-    val estimatedCacheBytes: Long
+    val estimatedCacheBytes: Long,
+    val bodyText: String = "",
+    val pdfPages: List<String> = emptyList(),
+    val linkedTaskId: String? = null
+)
+
+data class CourseSubmodule(
+    val id: String,
+    val title: String,
+    val description: String,
+    val items: List<ContentItem>
 )
 
 data class CourseModule(
@@ -115,8 +127,12 @@ data class CourseModule(
     val title: String,
     val description: String,
     val orderIndex: Int,
+    val submodules: List<CourseSubmodule> = emptyList(),
+    val directItems: List<ContentItem> = emptyList()
+) {
     val items: List<ContentItem>
-)
+        get() = directItems + submodules.flatMap { it.items }
+}
 
 enum class TaskKind(val displayLabel: String) {
     ASSIGNMENT("Assignment"),
@@ -141,6 +157,25 @@ enum class BrightspaceSubmissionStatus(val displayLabel: String) {
         get() = this == SUBMITTED || this == GRADED
 }
 
+data class TaskAttachment(
+    val id: String,
+    val title: String,
+    val type: ContentType,
+    val reference: String,
+    val pagesOrDuration: String,
+    val summary: String,
+    val bodyText: String = "",
+    val pdfPages: List<String> = emptyList()
+)
+
+data class RubricCriterion(
+    val id: String,
+    val title: String,
+    val pointsEarned: Double?,
+    val pointsPossible: Double,
+    val comment: String
+)
+
 data class AcademicTask(
     val id: String,
     val courseId: String?,
@@ -154,7 +189,17 @@ data class AcademicTask(
     val submittedAtMillis: Long? = null,
     val isPersonal: Boolean = false,
     val createdAtMillis: Long = 0L,
-    val submissionHint: String? = null
+    val submissionHint: String? = null,
+    val attachments: List<TaskAttachment> = emptyList(),
+    val rubric: List<RubricCriterion> = emptyList(),
+    val sampleSubmissionFiles: List<String> = emptyList(),
+    val classStatsPermitted: Boolean = true,
+    val classStats: GradeClassStats? = null,
+    val statsRestrictionNote: String? = null,
+    val requiresLockDownBrowser: Boolean = false,
+    val quizTimeLimitMinutes: Int? = null,
+    val quizAttemptsAllowed: Int? = null,
+    val seedDiscussionPosts: List<DiscussionReply> = emptyList()
 )
 
 data class TaskSubmissionRecord(
@@ -190,15 +235,24 @@ data class GradeClassStats(
     val lowPercent: Double? = null
 )
 
+enum class GradableActivityStatus(val displayLabel: String) {
+    GRADED("Graded"),
+    SUBMITTED_AWAITING_GRADE("Submitted — Awaiting Grade"),
+    NOT_SUBMITTED("Not Submitted"),
+    OVERDUE("Overdue")
+}
+
 data class GradeItem(
     val id: String,
     val courseId: String,
+    val taskId: String? = null,
     val categoryName: String,
     val title: String,
     val pointsEarned: Double?,
     val pointsPossible: Double,
     val gradedAtMillis: Long?,
     val feedback: String?,
+    val classStatsPermitted: Boolean = true,
     /** Null whenever Brightspace restricts/omits class statistics. */
     val classStats: GradeClassStats?,
     val statsRestrictionNote: String? = null
@@ -255,4 +309,101 @@ data class NotificationGroup(
     val items: List<AcademicNotification>,
     val hasUnread: Boolean,
     val unreadCount: Int
+)
+
+// --- Course Adaptive More Tools ---
+
+enum class CourseMoreToolKind {
+    GROUPS,
+    CHECKLISTS,
+    SURVEYS,
+    AWARDS,
+    PEOPLE,
+    COURSE_SPECIFIC
+}
+
+data class CourseGroupInfo(
+    val id: String,
+    val groupName: String,
+    val projectTopic: String,
+    val members: List<String>
+)
+
+data class CourseChecklistItem(
+    val id: String,
+    val title: String,
+    val subtitle: String
+)
+
+data class CourseSurvey(
+    val id: String,
+    val title: String,
+    val prompt: String,
+    val options: List<String>
+)
+
+data class CourseAward(
+    val id: String,
+    val title: String,
+    val criteria: String,
+    val isEarned: Boolean,
+    val earnedLabel: String
+)
+
+data class CoursePerson(
+    val id: String,
+    val name: String,
+    val role: String,
+    val email: String
+)
+
+data class CourseSpecificTool(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val entries: List<Pair<String, String>>
+)
+
+data class CourseMoreToolsBundle(
+    val courseId: String,
+    val enabledTools: Set<CourseMoreToolKind>,
+    val groups: List<CourseGroupInfo> = emptyList(),
+    val checklistItems: List<CourseChecklistItem> = emptyList(),
+    val surveys: List<CourseSurvey> = emptyList(),
+    val awards: List<CourseAward> = emptyList(),
+    val people: List<CoursePerson> = emptyList(),
+    val specificTool: CourseSpecificTool? = null
+)
+
+// --- Native Viewer Models (Phase C hook + Phase D Full Viewer Stack) ---
+
+enum class ViewerKind(val label: String) {
+    PDF("PDF"),
+    DOCUMENT("Document"),
+    VIDEO("Video"),
+    WEB("Web")
+}
+
+data class ViewerItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val kind: ViewerKind,
+    val courseColorToken: CourseColorToken,
+    val sourceReference: String,
+    val summary: String = "",
+    val documentBody: String = "",
+    val pdfPages: List<String> = emptyList(),
+    val quizHtmlPayload: String? = null,
+    val requiresLockDownBrowser: Boolean = false,
+    val hasActiveQuizOrForm: Boolean = false,
+    val pdfPageIndex: Int = 0,
+    val pdfZoomScale: Float = 1.0f,
+    val scrollOffsetPx: Int = 0,
+    val videoPositionMs: Int = 0,
+    val videoWasPlaying: Boolean = false,
+    val webCurrentUrl: String? = null,
+    val webTitle: String? = null,
+    val webCanGoBack: Boolean = false,
+    val webCanGoForward: Boolean = false
 )

@@ -8,15 +8,27 @@ import com.niku.app.model.ClassSession
 import com.niku.app.model.ContentItem
 import com.niku.app.model.ContentType
 import com.niku.app.model.Course
+import com.niku.app.model.CourseAward
+import com.niku.app.model.CourseChecklistItem
 import com.niku.app.model.CourseColorToken
+import com.niku.app.model.CourseGroupInfo
 import com.niku.app.model.CourseModule
+import com.niku.app.model.CourseMoreToolKind
+import com.niku.app.model.CourseMoreToolsBundle
+import com.niku.app.model.CoursePerson
+import com.niku.app.model.CourseSpecificTool
+import com.niku.app.model.CourseSubmodule
+import com.niku.app.model.CourseSurvey
 import com.niku.app.model.DeepLinkTarget
+import com.niku.app.model.DiscussionReply
 import com.niku.app.model.ExternalEvent
 import com.niku.app.model.GradeCategoryWeight
 import com.niku.app.model.GradeClassStats
 import com.niku.app.model.GradeItem
 import com.niku.app.model.InstitutionConfig
 import com.niku.app.model.NotificationCategory
+import com.niku.app.model.RubricCriterion
+import com.niku.app.model.TaskAttachment
 import com.niku.app.model.TaskKind
 import com.niku.app.model.Term
 import com.niku.app.util.DateMath
@@ -76,6 +88,7 @@ class DemoAcademicRepository(
                 defaultFavorite = true,
                 syllabusSummary = "Native Android (Kotlin/Jetpack Compose) and iOS (SwiftUI) architecture, offline-first persistence, accessibility, and REST API integration.",
                 gradingPolicyNote = "Labs & Assignments 35%, Quizzes 15%, Midterm Exam 20%, Capstone Project 30%. Late work accepted within 48h with 10%/day deduction.",
+                classStatsPermitted = true,
                 classStats = GradeClassStats(
                     classAveragePercent = 86.5,
                     classMedianPercent = 88.0,
@@ -101,6 +114,7 @@ class DemoAcademicRepository(
                 defaultFavorite = true,
                 syllabusSummary = "Relational algebra, B+ tree indexing, query optimization, ACID transactions, and distributed storage engines.",
                 gradingPolicyNote = "SQL Labs 30%, Quizzes 15%, Exams 35%, Term Project 20%.",
+                classStatsPermitted = true,
                 classStats = GradeClassStats(
                     classAveragePercent = 83.8,
                     classMedianPercent = 85.2,
@@ -126,7 +140,7 @@ class DemoAcademicRepository(
                 defaultFavorite = false,
                 syllabusSummary = "Vector spaces, linear transformations, eigenvalues and eigenvectors, orthogonality, and singular value decomposition.",
                 gradingPolicyNote = "Problem Sets 25%, Quizzes 15%, Midterm Exams 35%, Final Exam 25%.",
-                // Intentionally omitted so UI demonstrates honest omission when stats are restricted.
+                classStatsPermitted = false,
                 classStats = null,
                 statsRestrictionNote = "Class statistics are hidden by the instructor in Brightspace."
             ),
@@ -148,6 +162,7 @@ class DemoAcademicRepository(
                 defaultFavorite = false,
                 syllabusSummary = "Engineering specifications, API documentation, usability testing reports, and concise executive presentations.",
                 gradingPolicyNote = "Writing Workshops 25%, Discussions 15%, Technical Reports 40%, Oral Briefing 20%.",
+                classStatsPermitted = true,
                 classStats = GradeClassStats(
                     classAveragePercent = 89.1,
                     classMedianPercent = 90.0,
@@ -155,7 +170,6 @@ class DemoAcademicRepository(
                     lowPercent = 74.0
                 )
             ),
-            // Archived Spring 2026 courses
             Course(
                 id = "cs-3500",
                 termId = "term-spring-2026",
@@ -174,6 +188,7 @@ class DemoAcademicRepository(
                 defaultFavorite = false,
                 syllabusSummary = "Process scheduling, virtual memory, POSIX concurrency, and file system internals.",
                 gradingPolicyNote = "Kernel Labs 45%, Exams 40%, Quizzes 15%.",
+                classStatsPermitted = true,
                 classStats = GradeClassStats(
                     classAveragePercent = 81.4,
                     classMedianPercent = 83.0,
@@ -199,13 +214,13 @@ class DemoAcademicRepository(
                 defaultFavorite = false,
                 syllabusSummary = "Logic, induction, combinatorics, graph theory, and discrete probability.",
                 gradingPolicyNote = "Homework 30%, Quizzes 20%, Exams 50%.",
+                classStatsPermitted = false,
                 classStats = null,
                 statsRestrictionNote = "Class statistics unavailable for archived term."
             )
         )
 
         val classSessions = buildList {
-            // Monday, Wednesday, Friday regular blocks + evening mobile studio
             val mwfDays = listOf(Calendar.MONDAY, Calendar.WEDNESDAY, Calendar.FRIDAY)
             for (dow in mwfDays) {
                 add(
@@ -274,7 +289,6 @@ class DemoAcademicRepository(
                 )
             }
 
-            // Tuesday & Thursday blocks + evening problem session
             val tthDays = listOf(Calendar.TUESDAY, Calendar.THURSDAY)
             for (dow in tthDays) {
                 add(
@@ -433,45 +447,98 @@ class DemoAcademicRepository(
                 title = "Module 9: Navigation, State & Local Persistence",
                 description = "Unidirectional state flow, Compose NavigationBar, and offline-first JSON stores.",
                 orderIndex = 1,
-                items = listOf(
-                    ContentItem(
-                        id = "item-cs4120-slides",
-                        courseId = "cs-4120",
-                        moduleId = "mod-cs4120-1",
-                        submoduleTitle = "9.1 Lecture Materials",
-                        title = "Week 9 Slides & Compose State PDF (v2)",
-                        type = ContentType.PDF,
-                        summary = "32-slide lecture deck covering UDF, StateFlow, and Material 3 navigation patterns.",
-                        urlOrReference = "ucm-brightspace://cs4120/week9-slides-v2.pdf",
-                        durationOrPages = "32 pages",
-                        updatedAtMillis = hoursAgo(2),
-                        estimatedCacheBytes = 2_450_000L
+                submodules = listOf(
+                    CourseSubmodule(
+                        id = "sub-cs4120-9-1",
+                        title = "9.1 Lecture Slides & Code Notes",
+                        description = "Architecture diagrams, state hoisting patterns, and persistence contracts.",
+                        items = listOf(
+                            ContentItem(
+                                id = "item-cs4120-slides",
+                                courseId = "cs-4120",
+                                moduleId = "mod-cs4120-1",
+                                submoduleTitle = "9.1 Lecture Slides & Code Notes",
+                                title = "Week 9 Slides & Compose State PDF (v2)",
+                                type = ContentType.PDF,
+                                summary = "Lecture deck covering UDF, StateHolders, and Material 3 navigation patterns.",
+                                urlOrReference = "ucm-brightspace://cs4120/week9-slides-v2.pdf",
+                                durationOrPages = "4 pages (Demo PDF)",
+                                updatedAtMillis = hoursAgo(2),
+                                estimatedCacheBytes = 2_450_000L,
+                                pdfPages = listOf(
+                                    "CS 4120 — Week 9 (v2)\nUnidirectional Data Flow & Jetpack Compose State\n\nInstructor: Dr. Elena Vance • University of Central Missouri\n\nKey Goals:\n• Keep repository interfaces independent of Android Context\n• Separate Brightspace submission status from local Planner checks\n• Persist user state deterministically via JSON",
+                                    "Slide 2: Single Source of Truth\n\n1. AcademicDataProvider abstracts Demo vs Live Brightspace REST\n2. NikuStateHolder manages UI state & invokes PersistenceStore\n3. Compose screens observe state cleanly without embedding business rules\n4. NavigationBar retains top-level tab context while BackHandler handles overlays",
+                                    "Slide 3: Offline-First Persistence & Testing\n\n• Pure-Kotlin RFC 8259 JsonCodec avoids android.jar JVM stub errors\n• InMemoryPersistenceStore enables deterministic JUnit verification\n• SharedPreferencesPersistenceStore backs on-device persistence\n• Fresh-launch resets: Calendar date -> Today; Updates filter -> Unread",
+                                    "Slide 4: Proof of Concept Rubric Checkpoints\n\n[35 pts] Clean Architecture & Unit Tests\n[30 pts] Compose Material 3 Navigation & Accessibility\n[20 pts] Light/Dark Theme & Dynamic sp Scaling\n[15 pts] Honest Demo Indicators & Error States"
+                                )
+                            ),
+                            ContentItem(
+                                id = "item-cs4120-notes",
+                                courseId = "cs-4120",
+                                moduleId = "mod-cs4120-1",
+                                submoduleTitle = "9.1 Lecture Slides & Code Notes",
+                                title = "PersistenceStore Design Notes",
+                                type = ContentType.DOCUMENT,
+                                summary = "Written architecture guide on JSON state encoding and fresh-launch rules.",
+                                urlOrReference = "ucm-brightspace://cs4120/persistence-notes.md",
+                                durationOrPages = "6 min read",
+                                updatedAtMillis = hoursAgo(14),
+                                estimatedCacheBytes = 380_000L,
+                                bodyText = """
+                                    # PersistenceStore & Fresh-Launch Rules
+
+                                    In Niku, persistence is intentionally split between durable user preferences and session-scoped navigation state:
+
+                                    ## Durable Across Launches
+                                    • Selected Planner segment (To-Do vs Calendar)
+                                    • To-Do grouping mode (Due Date vs Course) & Show Completed toggle
+                                    • Course colors & favorite stars
+                                    • Created personal tasks & manual planner completions
+                                    • Brightspace draft/submission simulation records & discussion replies
+                                    • Notification read IDs & quiet-hours reminder preferences
+
+                                    ## Session-Only (Reset on Fresh Launch)
+                                    • Calendar selected date resets to Today on cold launch while surviving tab switches within the same session.
+                                    • Updates filter resets to Unread on cold launch while staying sticky during the active session.
+
+                                    ## Why Separate Manual Completion from LMS Status?
+                                    Students often mark an activity "done for today" on their personal planner checklist before final LMS grading, or keep tracking follow-ups after submission. Keeping manualCompletedTaskIds strictly separate prevents accidental submission misrepresentation.
+                                """.trimIndent()
+                            )
+                        )
                     ),
-                    ContentItem(
-                        id = "item-cs4120-video",
-                        courseId = "cs-4120",
-                        moduleId = "mod-cs4120-1",
-                        submoduleTitle = "9.2 Studio Walkthrough",
-                        title = "Live Demo: Multi-Screen State Architecture",
-                        type = ContentType.VIDEO,
-                        summary = "Recorded walk-through of separating repository interfaces from Jetpack Compose UI.",
-                        urlOrReference = "ucm-media://cs4120/state-architecture-walkthrough",
-                        durationOrPages = "18:40",
-                        updatedAtMillis = hoursAgo(26),
-                        estimatedCacheBytes = 8_900_000L
-                    ),
-                    ContentItem(
-                        id = "item-cs4120-link",
-                        courseId = "cs-4120",
-                        moduleId = "mod-cs4120-1",
-                        submoduleTitle = "9.3 External Docs",
-                        title = "Android Developers: Material 3 Adaptive Navigation",
-                        type = ContentType.WEB_LINK,
-                        summary = "Official reference on NavigationBar, SegmentedButton, and Accessibility semantics.",
-                        urlOrReference = "https://developer.android.com/develop/ui/compose/components",
-                        durationOrPages = "External Guide",
-                        updatedAtMillis = hoursAgo(48),
-                        estimatedCacheBytes = 120_000L
+                    CourseSubmodule(
+                        id = "sub-cs4120-9-2",
+                        title = "9.2 Studio Walkthrough & Web Docs",
+                        description = "Video demonstration and official Jetpack Compose documentation.",
+                        items = listOf(
+                            ContentItem(
+                                id = "item-cs4120-video",
+                                courseId = "cs-4120",
+                                moduleId = "mod-cs4120-1",
+                                submoduleTitle = "9.2 Studio Walkthrough & Web Docs",
+                                title = "Live Demo: Multi-Screen State Architecture",
+                                type = ContentType.VIDEO,
+                                summary = "Recorded studio walk-through of separating repository interfaces from Jetpack Compose UI.",
+                                urlOrReference = "ucm-media://cs4120/state-architecture-walkthrough",
+                                durationOrPages = "18:40",
+                                updatedAtMillis = hoursAgo(26),
+                                estimatedCacheBytes = 8_900_000L
+                            ),
+                            ContentItem(
+                                id = "item-cs4120-link",
+                                courseId = "cs-4120",
+                                moduleId = "mod-cs4120-1",
+                                submoduleTitle = "9.2 Studio Walkthrough & Web Docs",
+                                title = "Android Developers: Material 3 Compose Components",
+                                type = ContentType.WEB_LINK,
+                                summary = "Official reference on NavigationBar, SegmentedButton, and Accessibility semantics.",
+                                urlOrReference = "https://developer.android.com/develop/ui/compose/components",
+                                durationOrPages = "External Guide",
+                                updatedAtMillis = hoursAgo(48),
+                                estimatedCacheBytes = 120_000L
+                            )
+                        )
                     )
                 )
             ),
@@ -481,19 +548,41 @@ class DemoAcademicRepository(
                 title = "Module 10: Accessibility & Dynamic Typography",
                 description = "TalkBack semantics, sp font scaling, and reduced motion compliance.",
                 orderIndex = 2,
-                items = listOf(
+                directItems = listOf(
                     ContentItem(
                         id = "item-cs4120-a11y",
                         courseId = "cs-4120",
                         moduleId = "mod-cs4120-2",
-                        submoduleTitle = "10.1 Checklist",
+                        submoduleTitle = null,
                         title = "Compose Accessibility Audit Checklist",
                         type = ContentType.DOCUMENT,
                         summary = "Touch target sizing, contentDescription standards, and high-contrast verification.",
                         urlOrReference = "ucm-brightspace://cs4120/a11y-checklist.md",
-                        durationOrPages = "6 pages",
+                        durationOrPages = "5 min read",
                         updatedAtMillis = hoursAgo(72),
-                        estimatedCacheBytes = 420_000L
+                        estimatedCacheBytes = 420_000L,
+                        bodyText = """
+                            # Compose Accessibility Audit Checklist
+
+                            1. Minimum Touch Target: Ensure interactive buttons and icon toggles meet or exceed 44–48 dp.
+                            2. Semantic Headings: Tag section headers with semantics { heading() } so TalkBack users jump cleanly.
+                            3. Meaningful Labels: Every status badge, favorite toggle, and color swatch provides a clear contentDescription.
+                            4. Reduced Motion: Respect Settings.Global.ANIMATOR_DURATION_SCALE by disabling non-essential transitions.
+                            5. Scalable Fonts: Define all typography in sp so Android Accessibility Font Size scaling remains readable without truncation.
+                        """.trimIndent()
+                    ),
+                    ContentItem(
+                        id = "item-cs4120-quiz-link",
+                        courseId = "cs-4120",
+                        moduleId = "mod-cs4120-2",
+                        submoduleTitle = null,
+                        title = "Quick Check: Compose Lifecycle & Accessibility",
+                        type = ContentType.QUIZ_LINK,
+                        summary = "Interactive demo Brightspace quiz check on Compose state and accessibility.",
+                        urlOrReference = "ucm-brightspace://cs4120/quiz/lifecycle-a11y",
+                        durationOrPages = "15 min quiz",
+                        updatedAtMillis = hoursAgo(18),
+                        estimatedCacheBytes = 90_000L
                     )
                 )
             ),
@@ -503,32 +592,86 @@ class DemoAcademicRepository(
                 title = "Module 4: B+ Trees & Query Indexing",
                 description = "Index selectivity, composite keys, and EXPLAIN ANALYZE diagnostics.",
                 orderIndex = 1,
-                items = listOf(
-                    ContentItem(
-                        id = "item-cs4300-pdf",
-                        courseId = "cs-4300",
-                        moduleId = "mod-cs4300-1",
-                        submoduleTitle = "4.1 Lecture Notes",
-                        title = "B+ Tree Splitting & Page Layout Notes",
-                        type = ContentType.PDF,
-                        summary = "Illustrated guide to fan-out, page splits, and clustered vs non-clustered indexes.",
-                        urlOrReference = "ucm-brightspace://cs4300/btree-notes.pdf",
-                        durationOrPages = "24 pages",
-                        updatedAtMillis = hoursAgo(20),
-                        estimatedCacheBytes = 1_850_000L
+                submodules = listOf(
+                    CourseSubmodule(
+                        id = "sub-cs4300-4-1",
+                        title = "4.1 Indexing Lecture & Notes",
+                        description = "Core B+ tree invariants and page-split walkthroughs.",
+                        items = listOf(
+                            ContentItem(
+                                id = "item-cs4300-pdf",
+                                courseId = "cs-4300",
+                                moduleId = "mod-cs4300-1",
+                                submoduleTitle = "4.1 Indexing Lecture & Notes",
+                                title = "B+ Tree Splitting & Page Layout Notes",
+                                type = ContentType.PDF,
+                                summary = "Illustrated guide to fan-out, page splits, and clustered vs non-clustered indexes.",
+                                urlOrReference = "ucm-brightspace://cs4300/btree-notes.pdf",
+                                durationOrPages = "3 pages (Demo PDF)",
+                                updatedAtMillis = hoursAgo(20),
+                                estimatedCacheBytes = 1_850_000L,
+                                pdfPages = listOf(
+                                    "CS 4300 — Database Systems\nModule 4: B+ Tree Indexing\n\nProf. Marcus Sterling • UCM\n\n• Internal nodes store separator keys + child page pointers\n• Leaf nodes store sorted record pointers and form a doubly linked list\n• Typical 8 KB page supports fan-out > 200 keys",
+                                    "Page 2: Clustered vs Secondary Indexes\n\n• Clustered Index dictates physical heap/page order of rows\n• Secondary Index points via primary key or tuple ID (TID)\n• Range scans follow leaf sibling pointers without re-traversing root",
+                                    "Page 3: Composite Index Column Order\n\n• Index (term_id, due_at) accelerates WHERE term_id = ? ORDER BY due_at\n• Leftmost prefix rule: query filtering only on due_at cannot efficiently use (term_id, due_at)"
+                                )
+                            ),
+                            ContentItem(
+                                id = "item-cs4300-dataset",
+                                courseId = "cs-4300",
+                                moduleId = "mod-cs4300-1",
+                                submoduleTitle = "4.1 Indexing Lecture & Notes",
+                                title = "500k Row Benchmark SQL Schema & Seed",
+                                type = ContentType.DOCUMENT,
+                                summary = "Starter DDL and timing harness for SQL Indexing & B-Tree Benchmark.",
+                                urlOrReference = "ucm-brightspace://cs4300/benchmark-seed.sql",
+                                durationOrPages = "4 min read",
+                                updatedAtMillis = hoursAgo(4),
+                                estimatedCacheBytes = 640_000L,
+                                bodyText = """
+                                    -- CS 4300 Benchmark Starter DDL
+                                    CREATE TABLE enrollment_events (
+                                        event_id BIGSERIAL PRIMARY KEY,
+                                        student_id INT NOT NULL,
+                                        course_code VARCHAR(16) NOT NULL,
+                                        recorded_at TIMESTAMP NOT NULL,
+                                        payload_kb INT NOT NULL
+                                    );
+
+                                    -- Compare sequential scan vs composite index:
+                                    CREATE INDEX idx_events_course_time
+                                        ON enrollment_events (course_code, recorded_at DESC);
+
+                                    EXPLAIN ANALYZE
+                                    SELECT student_id, recorded_at
+                                    FROM enrollment_events
+                                    WHERE course_code = 'CS 4300'
+                                    ORDER BY recorded_at DESC
+                                    LIMIT 50;
+                                """.trimIndent()
+                            )
+                        )
                     ),
-                    ContentItem(
-                        id = "item-cs4300-dataset",
-                        courseId = "cs-4300",
-                        moduleId = "mod-cs4300-1",
-                        submoduleTitle = "4.2 Lab Starter",
-                        title = "500k Row Benchmark SQL Schema & Seed",
-                        type = ContentType.DOCUMENT,
-                        summary = "Starter DDL and timing harness for SQL Indexing & B-Tree Benchmark.",
-                        urlOrReference = "ucm-brightspace://cs4300/benchmark-seed.sql",
-                        durationOrPages = "4 pages",
-                        updatedAtMillis = hoursAgo(4),
-                        estimatedCacheBytes = 640_000L
+                    CourseSubmodule(
+                        id = "sub-cs4300-4-2",
+                        title = "4.2 Quiz & Interactive Resources",
+                        description = "Quiz link and relational algebra refresher.",
+                        items = listOf(
+                            ContentItem(
+                                id = "item-cs4300-quiz3-link",
+                                courseId = "cs-4300",
+                                moduleId = "mod-cs4300-1",
+                                submoduleTitle = "4.2 Quiz & Interactive Resources",
+                                title = "Relational Algebra Quiz 3 (Brightspace Web)",
+                                type = ContentType.QUIZ_LINK,
+                                summary = "Open Relational Algebra Quiz 3 due tonight at 11:59 PM.",
+                                urlOrReference = "ucm-brightspace://cs4300/quiz3",
+                                durationOrPages = "30 min • Open notes",
+                                updatedAtMillis = hoursAgo(11),
+                                estimatedCacheBytes = 85_000L,
+                                linkedTaskId = "task-cs4300-today"
+                            )
+                        )
                     )
                 )
             ),
@@ -538,19 +681,44 @@ class DemoAcademicRepository(
                 title = "Unit 4: Eigenvalues & Diagonalization",
                 description = "Characteristic polynomials, eigenspaces, and symmetric matrices.",
                 orderIndex = 1,
-                items = listOf(
-                    ContentItem(
-                        id = "item-math3010-review",
-                        courseId = "math-3010",
-                        moduleId = "mod-math3010-1",
-                        submoduleTitle = "Exam 2 Prep",
-                        title = "Midterm Exam 2 Practice Packet",
-                        type = ContentType.PDF,
-                        summary = "18 worked problems on eigenvalues, algebraic vs geometric multiplicity, and SVD.",
-                        urlOrReference = "ucm-brightspace://math3010/exam2-practice.pdf",
-                        durationOrPages = "14 pages",
-                        updatedAtMillis = hoursAgo(8),
-                        estimatedCacheBytes = 1_240_000L
+                submodules = listOf(
+                    CourseSubmodule(
+                        id = "sub-math3010-4-1",
+                        title = "Exam 2 Prep Materials",
+                        description = "Worked problem packet and review video.",
+                        items = listOf(
+                            ContentItem(
+                                id = "item-math3010-review",
+                                courseId = "math-3010",
+                                moduleId = "mod-math3010-1",
+                                submoduleTitle = "Exam 2 Prep Materials",
+                                title = "Midterm Exam 2 Practice Packet",
+                                type = ContentType.PDF,
+                                summary = "Worked problems on eigenvalues, algebraic vs geometric multiplicity, and SVD.",
+                                urlOrReference = "ucm-brightspace://math3010/exam2-practice.pdf",
+                                durationOrPages = "3 pages (Demo PDF)",
+                                updatedAtMillis = hoursAgo(8),
+                                estimatedCacheBytes = 1_240_000L,
+                                pdfPages = listOf(
+                                    "MATH 3010 — Linear Algebra\nMidterm Exam 2 Practice Packet\n\nDr. Mei Chen • UCM\n\nProblem 1: Find all eigenvalues and a basis for each eigenspace of A = [[4, 1], [2, 3]].\nHint: det(A - lambda I) = (4 - lambda)(3 - lambda) - 2 = lambda^2 - 7 lambda + 10 = (lambda - 5)(lambda - 2).",
+                                    "Page 2: Diagonalization Criterion\n\nTheorem: An n x n matrix A is diagonalizable if and only if A has n linearly independent eigenvectors (i.e., geometric multiplicity equals algebraic multiplicity for every eigenvalue).\n\nReal Symmetric Theorem: Every real symmetric matrix A = A^T is orthogonally diagonalizable with real eigenvalues.",
+                                    "Page 3: Formula Card Reminder\n\n• One single-sided 3x5 handwritten note card allowed\n• Proctored with Respondus LockDown Browser in testing lab / laptop session"
+                                )
+                            ),
+                            ContentItem(
+                                id = "item-math3010-video",
+                                courseId = "math-3010",
+                                moduleId = "mod-math3010-1",
+                                submoduleTitle = "Exam 2 Prep Materials",
+                                title = "Geometric Intuition of Eigenvectors",
+                                type = ContentType.VIDEO,
+                                summary = "12-minute visual walkthrough of invariant subspaces and shearing.",
+                                urlOrReference = "ucm-media://math3010/eigenvectors-intuition",
+                                durationOrPages = "12:15",
+                                updatedAtMillis = hoursAgo(30),
+                                estimatedCacheBytes = 5_100_000L
+                            )
+                        )
                     )
                 )
             ),
@@ -560,26 +728,52 @@ class DemoAcademicRepository(
                 title = "Module 3: Developer & API Documentation",
                 description = "Audience analysis, OpenAPI examples, and peer review rubrics.",
                 orderIndex = 1,
-                items = listOf(
+                directItems = listOf(
                     ContentItem(
                         id = "item-engl2100-guide",
                         courseId = "engl-2100",
                         moduleId = "mod-engl2100-1",
-                        submoduleTitle = "3.1 Peer Review",
+                        submoduleTitle = null,
                         title = "API Documentation Style Guide & Rubric",
                         type = ContentType.READING,
                         summary = "Clarity, active voice, error code tables, and reproducible quickstart examples.",
                         urlOrReference = "ucm-brightspace://engl2100/api-style-guide.html",
                         durationOrPages = "8 min read",
                         updatedAtMillis = hoursAgo(12),
-                        estimatedCacheBytes = 310_000L
+                        estimatedCacheBytes = 310_000L,
+                        bodyText = """
+                            # API Documentation Style Guide
+
+                            ## Core Principles
+                            • Lead with a 60-second Quickstart showing an end-to-end request and response.
+                            • Use imperative, active-voice headings ("Create a Session", not "Session Creation").
+                            • Document every HTTP error code alongside a concrete recovery step.
+                            • Verify all curl and Kotlin examples against the actual schema.
+
+                            ## Peer Review Checklist
+                            1. Are authentication headers and token scopes unambiguous?
+                            2. Can a first-time developer reproduce the first API call in under 3 minutes?
+                            3. Are edge-case rate limits and pagination cursors clearly specified?
+                        """.trimIndent()
+                    ),
+                    ContentItem(
+                        id = "item-engl2100-openapi",
+                        courseId = "engl-2100",
+                        moduleId = "mod-engl2100-1",
+                        submoduleTitle = null,
+                        title = "OpenAPI Specification Reference",
+                        type = ContentType.WEB_LINK,
+                        summary = "Official Swagger / OpenAPI 3.1 interactive specification docs.",
+                        urlOrReference = "https://swagger.io/specification/",
+                        durationOrPages = "External Guide",
+                        updatedAtMillis = hoursAgo(64),
+                        estimatedCacheBytes = 95_000L
                     )
                 )
             )
         )
 
         val tasks = listOf(
-            // Overdue tasks (prioritized first on Home and To-Do)
             AcademicTask(
                 id = "task-engl2100-overdue",
                 courseId = "engl-2100",
@@ -590,7 +784,36 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(-1, 23, 59),
                 pointsPossible = 20.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "Original post + 1 peer reply"
+                submissionHint = "Original post + 1 peer reply",
+                attachments = listOf(
+                    TaskAttachment(
+                        id = "att-engl2100-persona",
+                        title = "Developer Persona Prompt Sheet",
+                        type = ContentType.DOCUMENT,
+                        reference = "ucm-brightspace://engl2100/persona-prompt.md",
+                        pagesOrDuration = "2 min read",
+                        summary = "Questions covering onboarding friction, SDK expectations, and error recovery.",
+                        bodyText = "Consider:\n1. Who is the primary integrator (mobile engineer vs backend DevOps)?\n2. What prior authentication concepts can you safely assume?\n3. Which troubleshooting table saves the most support time?"
+                    )
+                ),
+                seedDiscussionPosts = listOf(
+                    DiscussionReply(
+                        id = "seed-engl-1",
+                        taskId = "task-engl2100-overdue",
+                        authorName = "Maya Lin",
+                        body = "I separated first-time evaluators (who just need a working curl call) from production integrators who care about idempotency keys and webhook signatures.",
+                        postedAtMillis = hoursAgo(28),
+                        isOwnReply = false
+                    ),
+                    DiscussionReply(
+                        id = "seed-engl-2",
+                        taskId = "task-engl2100-overdue",
+                        authorName = "Devon Brooks",
+                        body = "Putting exact JSON error codes right below the endpoint summary cut confusion dramatically in our peer test!",
+                        postedAtMillis = hoursAgo(20),
+                        isOwnReply = false
+                    )
+                )
             ),
             AcademicTask(
                 id = "task-math3010-overdue",
@@ -602,34 +825,62 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(-2, 17, 0),
                 pointsPossible = 15.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "25 min time limit • 2 attempts"
+                submissionHint = "25 min time limit • 2 attempts",
+                quizTimeLimitMinutes = 25,
+                quizAttemptsAllowed = 2,
+                classStatsPermitted = false,
+                statsRestrictionNote = "Class statistics disabled by instructor."
             ),
-            // Due Today
             AcademicTask(
                 id = "task-cs4120-today",
                 courseId = "cs-4120",
                 courseCode = "CS 4120",
                 title = "Compose Navigation Lab",
-                description = "Implement a 5-destination Material 3 NavigationBar with preserved tab state and accessible content descriptions.",
+                description = "Implement a 5-destination Material 3 NavigationBar with preserved tab state, BackHandler overlays, and accessible content descriptions.",
                 kind = TaskKind.ASSIGNMENT,
                 dueAtMillis = dueAt(0, 23, 59),
                 pointsPossible = 50.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "Upload zipped Android module or Git commit summary"
+                submissionHint = "Upload zipped Android module or Git commit summary",
+                attachments = listOf(
+                    TaskAttachment(
+                        id = "att-cs4120-nav-spec",
+                        title = "Navigation Lab Rubric & Acceptance Criteria",
+                        type = ContentType.PDF,
+                        reference = "ucm-brightspace://cs4120/nav-lab-rubric.pdf",
+                        pagesOrDuration = "2 pages (Demo PDF)",
+                        summary = "Detailed scoring breakdown for tab state preservation and accessibility.",
+                        pdfPages = listOf(
+                            "CS 4120 — Compose Navigation Lab Rubric\n\nTotal: 50 Points\n• 20 pts: 5-tab Material 3 NavigationBar with badge support\n• 15 pts: BackHandler restores Course / Task Detail stack\n• 15 pts: TalkBack labels & >= 44 dp tap targets",
+                            "Submission Instructions:\nAttach your exported module zip or paste commit summary notes. Official Brightspace upload activates after UCM API authorization."
+                        )
+                    )
+                ),
+                rubric = listOf(
+                    RubricCriterion("rc-1", "5-Tab NavigationBar & Badge", null, 20.0, "Live unread badge count updates without recomposition flicker."),
+                    RubricCriterion("rc-2", "Back Stack & Deep Links", null, 15.0, "Task Detail and Course Info return cleanly to prior context."),
+                    RubricCriterion("rc-3", "Accessibility & TalkBack", null, 15.0, "All icons and badges provide clear contentDescription.")
+                ),
+                sampleSubmissionFiles = listOf(
+                    "CS4120_ComposeNavLab_Patel.zip",
+                    "Navigation_Commit_Summary.md",
+                    "TalkBack_Audit_Screenshots.pdf"
+                )
             ),
             AcademicTask(
                 id = "task-cs4300-today",
                 courseId = "cs-4300",
                 courseCode = "CS 4300",
                 title = "Relational Algebra Quiz 3",
-                description = "Covers joins, projection equivalence, and index selectivity estimation.",
+                description = "Covers natural joins, projection equivalence, and index selectivity estimation.",
                 kind = TaskKind.QUIZ,
                 dueAtMillis = dueAt(0, 23, 59),
                 pointsPossible = 30.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "30 min • Open notes"
+                submissionHint = "30 min • Open notes in Brightspace Web",
+                quizTimeLimitMinutes = 30,
+                quizAttemptsAllowed = 1
             ),
-            // Due Tomorrow
             AcademicTask(
                 id = "task-engl2100-tomorrow",
                 courseId = "engl-2100",
@@ -640,7 +891,22 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(1, 17, 0),
                 pointsPossible = 60.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.DRAFT_SAVED,
-                submissionHint = "PDF or Markdown export"
+                submissionHint = "PDF or Markdown export",
+                attachments = listOf(
+                    TaskAttachment(
+                        id = "att-engl2100-template",
+                        title = "Endpoint Reference Template",
+                        type = ContentType.DOCUMENT,
+                        reference = "ucm-brightspace://engl2100/endpoint-template.md",
+                        pagesOrDuration = "3 min read",
+                        summary = "Standardized endpoint overview, parameters table, and error table template.",
+                        bodyText = "## Endpoint: POST /v1/sessions\n\n### Headers\n- Authorization: Bearer <token>\n- Content-Type: application/json\n\n### Response Codes\n- 201 Created\n- 400 Invalid Schema\n- 401 Expired Token"
+                    )
+                ),
+                sampleSubmissionFiles = listOf(
+                    "API_Docs_Draft_v1_Patel.pdf",
+                    "OpenAPI_Endpoints.md"
+                )
             ),
             AcademicTask(
                 id = "task-cs4120-tomorrow",
@@ -652,9 +918,26 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(1, 23, 59),
                 pointsPossible = 25.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "Reply in course thread"
+                submissionHint = "Reply in course thread",
+                seedDiscussionPosts = listOf(
+                    DiscussionReply(
+                        id = "seed-cs4120-1",
+                        taskId = "task-cs4120-tomorrow",
+                        authorName = "Dr. Elena Vance",
+                        body = "Prompt: When should an app pick a lightweight JSON PersistenceStore over SQLite/Room, and how do you guarantee JVM test parity?",
+                        postedAtMillis = hoursAgo(36),
+                        isOwnReply = false
+                    ),
+                    DiscussionReply(
+                        id = "seed-cs4120-2",
+                        taskId = "task-cs4120-tomorrow",
+                        authorName = "Noah Alvarez",
+                        body = "For settings, manual checklists, and small drafts (<100 KB), a single atomic JSON snapshot is super easy to round-trip test without Robolectric.",
+                        postedAtMillis = hoursAgo(15),
+                        isOwnReply = false
+                    )
+                )
             ),
-            // Upcoming (+3 to +10 days)
             AcademicTask(
                 id = "task-cs4120-poc",
                 courseId = "cs-4120",
@@ -665,7 +948,11 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(3, 23, 59),
                 pointsPossible = 150.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "APK + Architecture notes"
+                submissionHint = "APK + Architecture notes",
+                sampleSubmissionFiles = listOf(
+                    "Niku_Android_PoC_v1.apk",
+                    "Niku_Architecture_Writeup.pdf"
+                )
             ),
             AcademicTask(
                 id = "task-cs4300-bench",
@@ -677,19 +964,42 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(4, 17, 0),
                 pointsPossible = 100.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "SQL script + PDF benchmark report"
+                submissionHint = "SQL script + PDF benchmark report",
+                attachments = listOf(
+                    TaskAttachment(
+                        id = "att-cs4300-bench-guide",
+                        title = "EXPLAIN ANALYZE Interpretation Guide",
+                        type = ContentType.PDF,
+                        reference = "ucm-brightspace://cs4300/explain-guide.pdf",
+                        pagesOrDuration = "2 pages (Demo PDF)",
+                        summary = "How to compare actual execution ms, shared buffer hits, and index-only scans.",
+                        pdfPages = listOf(
+                            "CS 4300 — EXPLAIN ANALYZE Quick Reference\n\n• Focus on 'Execution Time' and 'Buffers: shared hit/read'\n• Warm cache vs cold cache runs (report median of 5 trials)\n• Verify Index Scan or Index Only Scan rather than Seq Scan",
+                            "Required Report Sections:\n1. Table schema & index definitions\n2. 5-run timing table (ms)\n3. Memory/disk page reads comparison\n4. Reflection on selectivity threshold"
+                        )
+                    )
+                ),
+                sampleSubmissionFiles = listOf(
+                    "btree_benchmark_report.pdf",
+                    "indexes_and_queries.sql"
+                )
             ),
             AcademicTask(
                 id = "task-math3010-exam2",
                 courseId = "math-3010",
                 courseCode = "MATH 3010",
                 title = "Midterm Exam 2 — Eigenvalues",
-                description = "In-person exam covering Sections 5.1–5.5: characteristic polynomials, diagonalization, and complex eigenvalues.",
+                description = "Proctored exam covering Sections 5.1–5.5: characteristic polynomials, diagonalization, and complex eigenvalues.",
                 kind = TaskKind.EXAM,
                 dueAtMillis = dueAt(5, 9, 0),
                 pointsPossible = 100.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
-                submissionHint = "W.C. Morris 214 • One 3x5 note card allowed"
+                submissionHint = "W.C. Morris 214 • Respondus LockDown Browser required",
+                requiresLockDownBrowser = true,
+                quizTimeLimitMinutes = 75,
+                quizAttemptsAllowed = 1,
+                classStatsPermitted = false,
+                statsRestrictionNote = "Class statistics disabled by instructor."
             ),
             AcademicTask(
                 id = "task-engl2100-usability",
@@ -700,7 +1010,8 @@ class DemoAcademicRepository(
                 kind = TaskKind.PROJECT,
                 dueAtMillis = dueAt(7, 23, 59),
                 pointsPossible = 100.0,
-                brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED
+                brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
+                sampleSubmissionFiles = listOf("Usability_Report_Patel.pdf")
             ),
             AcademicTask(
                 id = "task-math3010-ps6",
@@ -711,9 +1022,12 @@ class DemoAcademicRepository(
                 kind = TaskKind.ASSIGNMENT,
                 dueAtMillis = dueAt(9, 23, 59),
                 pointsPossible = 40.0,
-                brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED
+                brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
+                classStatsPermitted = false,
+                statsRestrictionNote = "Class statistics disabled by instructor.",
+                sampleSubmissionFiles = listOf("MATH3010_PS6_Patel.pdf")
             ),
-            // Earlier Graded / Submitted items (visible when Show Completed is toggled ON, and on Calendar day)
+            // Graded past activities with rich rubric & feedback
             AcademicTask(
                 id = "task-cs4120-graded-1",
                 courseId = "cs-4120",
@@ -724,7 +1038,14 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(-5, 23, 59),
                 pointsPossible = 100.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.GRADED,
-                submittedAtMillis = dueAt(-5, 20, 15)
+                submittedAtMillis = dueAt(-5, 20, 15),
+                rubric = listOf(
+                    RubricCriterion("r1", "Unidirectional State Flow", 39.0, 40.0, "Clear separation of immutable state and mutations."),
+                    RubricCriterion("r2", "Coroutine Cancellation & Error Handling", 29.0, 30.0, "Structured concurrency handled safely."),
+                    RubricCriterion("r3", "Unit Test Coverage", 28.0, 30.0, "Thorough JVM assertions; consider testing timeout edge cases too.")
+                ),
+                classStatsPermitted = true,
+                classStats = GradeClassStats(87.2, 89.0, 100.0, 65.0)
             ),
             AcademicTask(
                 id = "task-cs4300-graded-1",
@@ -736,7 +1057,13 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(-6, 17, 0),
                 pointsPossible = 50.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.GRADED,
-                submittedAtMillis = dueAt(-6, 15, 42)
+                submittedAtMillis = dueAt(-6, 15, 42),
+                rubric = listOf(
+                    RubricCriterion("r-db1", "Entity & Cardinality Accuracy", 24.0, 25.0, "Clean weak-entity notation."),
+                    RubricCriterion("r-db2", "BCNF Decomposition Proof", 22.0, 25.0, "Minor naming inconsistency on composite FK.")
+                ),
+                classStatsPermitted = true,
+                classStats = GradeClassStats(84.2, 86.0, 98.0, 62.0)
             ),
             AcademicTask(
                 id = "task-engl2100-graded-1",
@@ -748,7 +1075,10 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(-4, 17, 0),
                 pointsPossible = 50.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.GRADED,
-                submittedAtMillis = dueAt(-4, 14, 10)
+                submittedAtMillis = dueAt(-4, 14, 10),
+                classStatsPermitted = false,
+                classStats = null,
+                statsRestrictionNote = "Class statistics omitted for workshop drafts."
             )
         )
 
@@ -778,74 +1108,107 @@ class DemoAcademicRepository(
             GradeItem(
                 id = "gi-4120-1",
                 courseId = "cs-4120",
+                taskId = "task-cs4120-graded-1",
                 categoryName = "Labs & Assignments",
                 title = "Kotlin Coroutines & State Lab",
                 pointsEarned = 96.0,
                 pointsPossible = 100.0,
                 gradedAtMillis = dueAt(-3, 14, 0),
                 feedback = "Clean unidirectional flow and solid edge-case test coverage.",
-                classStats = GradeClassStats(
-                    classAveragePercent = 87.2,
-                    classMedianPercent = 89.0,
-                    highPercent = 100.0,
-                    lowPercent = 65.0
-                )
+                classStatsPermitted = true,
+                classStats = GradeClassStats(87.2, 89.0, 100.0, 65.0)
             ),
             GradeItem(
                 id = "gi-4120-2",
                 courseId = "cs-4120",
+                taskId = null,
                 categoryName = "Midterm Exam",
                 title = "Midterm Exam 1",
                 pointsEarned = 93.0,
                 pointsPossible = 100.0,
                 gradedAtMillis = dueAt(-10, 16, 30),
                 feedback = "Strong lifecycle and Compose recomposition analysis.",
-                classStats = GradeClassStats(
-                    classAveragePercent = 84.1,
-                    classMedianPercent = 85.5,
-                    highPercent = 98.0,
-                    lowPercent = 58.0
-                )
+                classStatsPermitted = true,
+                classStats = GradeClassStats(84.1, 85.5, 98.0, 58.0)
+            ),
+            GradeItem(
+                id = "gi-4120-3",
+                courseId = "cs-4120",
+                taskId = null,
+                categoryName = "Quizzes",
+                title = "Compose Modifiers Quiz 2",
+                pointsEarned = 23.0,
+                pointsPossible = 25.0,
+                gradedAtMillis = dueAt(-14, 11, 0),
+                feedback = "Great grasp of measurement order and constraints.",
+                classStatsPermitted = true,
+                classStats = GradeClassStats(82.4, 84.0, 100.0, 60.0)
             ),
             GradeItem(
                 id = "gi-4300-1",
                 courseId = "cs-4300",
+                taskId = "task-cs4300-graded-1",
                 categoryName = "SQL Labs",
                 title = "ER Diagram Modeling Lab",
                 pointsEarned = 46.0,
                 pointsPossible = 50.0,
                 gradedAtMillis = dueAt(-4, 11, 20),
                 feedback = "Good BCNF decomposition; check composite foreign key naming.",
-                classStats = GradeClassStats(
-                    classAveragePercent = 84.2,
-                    classMedianPercent = 86.0,
-                    highPercent = 98.0,
-                    lowPercent = 62.0
-                )
+                classStatsPermitted = true,
+                classStats = GradeClassStats(84.2, 86.0, 98.0, 62.0)
+            ),
+            GradeItem(
+                id = "gi-4300-2",
+                courseId = "cs-4300",
+                taskId = null,
+                categoryName = "Exams",
+                title = "Midterm Exam 1 — Relational Design",
+                pointsEarned = 91.0,
+                pointsPossible = 100.0,
+                gradedAtMillis = dueAt(-12, 16, 0),
+                feedback = "Thorough normalization proofs.",
+                classStatsPermitted = true,
+                classStats = GradeClassStats(79.5, 81.0, 96.0, 54.0)
             ),
             GradeItem(
                 id = "gi-3010-1",
                 courseId = "math-3010",
+                taskId = null,
                 categoryName = "Quizzes",
                 title = "Matrix Decomposition Quiz 2",
                 pointsEarned = 26.0,
                 pointsPossible = 30.0,
                 gradedAtMillis = dueAt(-5, 15, 0),
                 feedback = "Careful with sign errors during row reduction.",
-                // Restricted class stats — never fabricated!
+                classStatsPermitted = false,
+                classStats = null,
+                statsRestrictionNote = "Class statistics disabled by instructor."
+            ),
+            GradeItem(
+                id = "gi-3010-2",
+                courseId = "math-3010",
+                taskId = null,
+                categoryName = "Midterm Exams",
+                title = "Midterm Exam 1 — Linear Systems",
+                pointsEarned = 89.0,
+                pointsPossible = 100.0,
+                gradedAtMillis = dueAt(-16, 13, 0),
+                feedback = "Clear Gaussian elimination steps.",
+                classStatsPermitted = false,
                 classStats = null,
                 statsRestrictionNote = "Class statistics disabled by instructor."
             ),
             GradeItem(
                 id = "gi-2100-1",
                 courseId = "engl-2100",
+                taskId = "task-engl2100-graded-1",
                 categoryName = "Technical Reports",
                 title = "Technical Memo Draft",
                 pointsEarned = 48.0,
                 pointsPossible = 50.0,
                 gradedAtMillis = dueAt(-2, 10, 45),
                 feedback = "Concise framing and scannable headings.",
-                // Restricted class stats on this specific item
+                classStatsPermitted = false,
                 classStats = null,
                 statsRestrictionNote = "Class statistics omitted for workshop drafts."
             )
@@ -895,7 +1258,6 @@ class DemoAcademicRepository(
         )
 
         val notifications = listOf(
-            // Duplicate updates sharing the same contentKey ("content:cs4120:week9-slides")
             AcademicNotification(
                 id = "notif-1",
                 courseId = "cs-4120",
@@ -920,7 +1282,6 @@ class DemoAcademicRepository(
                 contentKey = "content:cs4120:week9-slides",
                 deepLinkTarget = DeepLinkTarget.CourseContent("cs-4120", "item-cs4120-slides")
             ),
-            // Duplicate updates sharing contentKey ("task:cs4300:bench")
             AcademicNotification(
                 id = "notif-3",
                 courseId = "cs-4300",
@@ -945,7 +1306,6 @@ class DemoAcademicRepository(
                 contentKey = "task:cs4300:bench",
                 deepLinkTarget = DeepLinkTarget.TaskDetail("task-cs4300-bench")
             ),
-            // Grade update
             AcademicNotification(
                 id = "notif-5",
                 courseId = "cs-4120",
@@ -958,20 +1318,18 @@ class DemoAcademicRepository(
                 contentKey = "grade:cs4120:coroutines-lab",
                 deepLinkTarget = DeepLinkTarget.CourseGrades("cs-4120")
             ),
-            // Announcement update
             AcademicNotification(
                 id = "notif-6",
                 courseId = "math-3010",
                 courseCode = "MATH 3010",
                 title = "Announcement: Midterm Exam 2 Review Sheet",
-                message = "Dr. Mei Chen posted the formula note-card policy and 18 practice problems.",
+                message = "Dr. Mei Chen posted the formula note-card policy and practice packet.",
                 category = NotificationCategory.ANNOUNCEMENT,
                 isImportant = true,
                 createdAtMillis = hoursAgo(7),
                 contentKey = "announcement:math3010:exam2",
                 deepLinkTarget = DeepLinkTarget.CourseAnnouncements("math-3010")
             ),
-            // Peer review / draft reminder
             AcademicNotification(
                 id = "notif-7",
                 courseId = "engl-2100",
@@ -984,7 +1342,6 @@ class DemoAcademicRepository(
                 contentKey = "announcement:engl2100:peer-pairs",
                 deepLinkTarget = DeepLinkTarget.TaskDetail("task-engl2100-tomorrow")
             ),
-            // Quiz reminder
             AcademicNotification(
                 id = "notif-8",
                 courseId = "cs-4300",
@@ -999,6 +1356,190 @@ class DemoAcademicRepository(
             )
         )
 
+        // Visibly varied enabled More tools across courses
+        val moreTools = listOf(
+            CourseMoreToolsBundle(
+                courseId = "cs-4120",
+                enabledTools = setOf(
+                    CourseMoreToolKind.GROUPS,
+                    CourseMoreToolKind.CHECKLISTS,
+                    CourseMoreToolKind.AWARDS,
+                    CourseMoreToolKind.PEOPLE,
+                    CourseMoreToolKind.COURSE_SPECIFIC
+                ),
+                groups = listOf(
+                    CourseGroupInfo(
+                        id = "grp-4120-1",
+                        groupName = "Team Niku Mobile (Studio Group B)",
+                        projectTopic = "UCM Academic Life Manager — Native Android & iOS",
+                        members = listOf("Jordan Patel (Lead)", "Noah Alvarez (UI/UX)", "Priya Nair (QA & Persistence)")
+                    )
+                ),
+                checklistItems = listOf(
+                    CourseChecklistItem("chk-4120-1", "Verify minSdk 24 Calendar date math", "Ensure zero java.time crashes on API 24–25"),
+                    CourseChecklistItem("chk-4120-2", "Run TalkBack & Large Font audit", "Confirm 44+ dp hit targets and sp scaling"),
+                    CourseChecklistItem("chk-4120-3", "Export signed demo APK for showcase", "Test offline Demo Mode before studio demo")
+                ),
+                awards = listOf(
+                    CourseAward("aw-4120-1", "Offline-First Architect", "Scored >= 95% on Kotlin Coroutines & State Lab", true, "Earned Nov 8"),
+                    CourseAward("aw-4120-2", "Accessibility Champion", "Complete Compose Accessibility Audit with zero warnings", false, "In Progress")
+                ),
+                people = listOf(
+                    CoursePerson("p-4120-1", "Dr. Elena Vance", "Instructor", "evance.demo@ucmo.edu"),
+                    CoursePerson("p-4120-2", "Samira Patel", "Graduate TA", "spatel.ta.demo@ucmo.edu"),
+                    CoursePerson("p-4120-3", "Noah Alvarez", "Student (Studio Group B)", "nalvarez.demo@ucmo.edu"),
+                    CoursePerson("p-4120-4", "Priya Nair", "Student (Studio Group B)", "pnair.demo@ucmo.edu")
+                ),
+                specificTool = CourseSpecificTool(
+                    id = "spec-4120",
+                    title = "Device Lab & APK Tools",
+                    subtitle = "W.C. Morris 218 physical hardware & emulator specs",
+                    entries = listOf(
+                        "Test Device Pool" to "Moto G Play 2024 (API 34), Pixel 8 (API 34), Galaxy A15",
+                        "Lab Checkout Hours" to "Mon–Fri 9:00 AM – 9:30 PM (Student ID required)",
+                        "ADB Wireless Tip" to "Use USB passthrough on campus Wi-Fi due to AP isolation"
+                    )
+                )
+            ),
+            CourseMoreToolsBundle(
+                courseId = "cs-4300",
+                enabledTools = setOf(
+                    CourseMoreToolKind.GROUPS,
+                    CourseMoreToolKind.SURVEYS,
+                    CourseMoreToolKind.PEOPLE,
+                    CourseMoreToolKind.COURSE_SPECIFIC
+                ),
+                groups = listOf(
+                    CourseGroupInfo(
+                        id = "grp-4300-1",
+                        groupName = "Query Lab Pair #7",
+                        projectTopic = "B+ Tree Benchmark & Cardinality Estimation",
+                        members = listOf("Jordan Patel", "Ethan Kim")
+                    )
+                ),
+                surveys = listOf(
+                    CourseSurvey(
+                        id = "surv-4300-1",
+                        title = "Mid-Semester Lab Pacing Check",
+                        prompt = "How is the pacing of PostgreSQL EXPLAIN ANALYZE labs?",
+                        options = listOf("Just right", "Slightly fast — want more examples", "Too slow")
+                    )
+                ),
+                people = listOf(
+                    CoursePerson("p-4300-1", "Prof. Marcus Sterling", "Instructor", "msterling.demo@ucmo.edu"),
+                    CoursePerson("p-4300-2", "Ethan Kim", "Lab Partner", "ekim.demo@ucmo.edu"),
+                    CoursePerson("p-4300-3", "Liam O'Connor", "Student", "loconnor.demo@ucmo.edu")
+                ),
+                specificTool = CourseSpecificTool(
+                    id = "spec-4300",
+                    title = "Schema & Query Notes",
+                    subtitle = "PostgreSQL 16 sandbox reference for SQL Labs",
+                    entries = listOf(
+                        "Sandbox Host" to "pg-demo.morris306.ucmo.edu (Read-only in Demo Mode)",
+                        "Timing Command" to "\\timing on + EXPLAIN (ANALYZE, BUFFERS)",
+                        "Normalization Reminder" to "Verify every non-trivial FD X -> Y has X as a superkey for BCNF"
+                    )
+                )
+            ),
+            CourseMoreToolsBundle(
+                courseId = "math-3010",
+                enabledTools = setOf(
+                    CourseMoreToolKind.CHECKLISTS,
+                    CourseMoreToolKind.SURVEYS,
+                    CourseMoreToolKind.AWARDS,
+                    CourseMoreToolKind.COURSE_SPECIFIC
+                ),
+                checklistItems = listOf(
+                    CourseChecklistItem("chk-3010-1", "Finish Exam 2 Practice Problems #1–10", "Focus on characteristic polynomials"),
+                    CourseChecklistItem("chk-3010-2", "Prepare 3x5 handwritten note card", "Single-sided card permitted for Midterm 2"),
+                    CourseChecklistItem("chk-3010-3", "Verify Respondus LockDown Browser on laptop", "Required prior to Exam 2")
+                ),
+                surveys = listOf(
+                    CourseSurvey(
+                        id = "surv-3010-1",
+                        title = "Exam 2 Review Session Topic Vote",
+                        prompt = "Which topic needs the most review time on Thursday evening?",
+                        options = listOf("Complex Eigenvalues", "Orthogonal Diagonalization", "Singular Value Decomposition")
+                    )
+                ),
+                awards = listOf(
+                    CourseAward("aw-3010-1", "Eigenvalue Mastery Streak", "Submit 5 consecutive problem sets on time", true, "Earned Oct 29")
+                ),
+                specificTool = CourseSpecificTool(
+                    id = "spec-3010",
+                    title = "Math Tutoring & Formula Sheet",
+                    subtitle = "UCM Learning Commons drop-in hours & quick theorems",
+                    entries = listOf(
+                        "Learning Commons" to "Kirkpatrick Library 1250 • Mon–Thu 10:00 AM – 6:00 PM",
+                        "Trace & Determinant" to "tr(A) = sum of eigenvalues; det(A) = product of eigenvalues",
+                        "Orthogonal Basis" to "Q^T Q = I implies columns of Q are orthonormal"
+                    )
+                )
+            ),
+            CourseMoreToolsBundle(
+                courseId = "engl-2100",
+                enabledTools = setOf(
+                    CourseMoreToolKind.GROUPS,
+                    CourseMoreToolKind.CHECKLISTS,
+                    CourseMoreToolKind.SURVEYS,
+                    CourseMoreToolKind.PEOPLE,
+                    CourseMoreToolKind.COURSE_SPECIFIC
+                ),
+                groups = listOf(
+                    CourseGroupInfo(
+                        id = "grp-2100-1",
+                        groupName = "Peer Review Trio #4",
+                        projectTopic = "REST API Quickstart & Usability Evaluation",
+                        members = listOf("Jordan Patel", "Maya Lin", "Devon Brooks")
+                    )
+                ),
+                checklistItems = listOf(
+                    CourseChecklistItem("chk-2100-1", "Verify all curl examples execute cleanly", "Check auth header placeholders"),
+                    CourseChecklistItem("chk-2100-2", "Collect 3 peer usability feedback logs", "Needed for next week's Usability Test Report")
+                ),
+                surveys = listOf(
+                    CourseSurvey(
+                        id = "surv-2100-1",
+                        title = "Peer Workshop Format Preference",
+                        prompt = "Prefer live small-group walkthroughs or asynchronous line edits?",
+                        options = listOf("Live 15-min walkthroughs", "Asynchronous line edits", "Hybrid mix")
+                    )
+                ),
+                people = listOf(
+                    CoursePerson("p-2100-1", "Prof. Hannah Miller", "Instructor", "hmiller.demo@ucmo.edu"),
+                    CoursePerson("p-2100-2", "Maya Lin", "Peer Review Partner", "mlin.demo@ucmo.edu"),
+                    CoursePerson("p-2100-3", "Devon Brooks", "Peer Review Partner", "dbrooks.demo@ucmo.edu")
+                ),
+                specificTool = CourseSpecificTool(
+                    id = "spec-2100",
+                    title = "Peer Review & Style Desk",
+                    subtitle = "UCM Writing Center appointments & IEEE/API checklist",
+                    entries = listOf(
+                        "UCM Writing Center" to "Humphreys 116 • Online & in-person 30-min consultations",
+                        "Active Voice Rule" to "Prefer subject-verb-object in step-by-step instructions",
+                        "Error Table Standard" to "Include HTTP Code, Symbolic Name, Cause, and Fix"
+                    )
+                )
+            ),
+            CourseMoreToolsBundle(
+                courseId = "cs-3500",
+                enabledTools = setOf(CourseMoreToolKind.AWARDS, CourseMoreToolKind.PEOPLE),
+                awards = listOf(
+                    CourseAward("aw-3500-1", "Kernel Concurrency Honor", "Completed all POSIX thread labs with >= 90%", true, "Earned May 2026")
+                ),
+                people = listOf(
+                    CoursePerson("p-3500-1", "Dr. Arun Kapoor", "Instructor", "akapoor.demo@ucmo.edu")
+                )
+            ),
+            CourseMoreToolsBundle(
+                courseId = "math-2410",
+                enabledTools = setOf(CourseMoreToolKind.AWARDS),
+                awards = listOf(
+                    CourseAward("aw-2410-1", "Discrete Proof Distinction", "Top 10% on Graph Theory & Induction", true, "Earned May 2026")
+                )
+            )
+        )
+
         return AcademicSnapshot(
             institution = institution,
             terms = terms,
@@ -1010,7 +1551,8 @@ class DemoAcademicRepository(
             gradeWeights = gradeWeights,
             gradeItems = gradeItems,
             externalEvents = externalEvents,
-            notifications = notifications
+            notifications = notifications,
+            moreTools = moreTools
         )
     }
 }

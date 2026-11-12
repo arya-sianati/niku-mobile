@@ -52,6 +52,8 @@ data class PersistedAppState(
     /** Kept strictly distinct from Brightspace submission status. */
     val manualCompletedTaskIds: Set<String> = emptySet(),
     val completedContentItemIds: Set<String> = emptySet(),
+    val completedChecklistItemIds: Set<String> = emptySet(),
+    val submittedSurveyResponses: Map<String, String> = emptyMap(),
     val taskSubmissions: Map<String, TaskSubmissionRecord> = emptyMap(),
     val discussionReplies: Map<String, List<DiscussionReply>> = emptyMap(),
     val readNotificationIds: Set<String> = emptySet(),

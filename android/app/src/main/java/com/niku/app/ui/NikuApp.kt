@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import com.niku.app.state.AppTab
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.DemoReminderPreviewDialog
+import com.niku.app.ui.components.PhaseCViewerDialog
 import com.niku.app.ui.screens.CourseDetailScreen
 import com.niku.app.ui.screens.CoursesScreen
 import com.niku.app.ui.screens.HomeScreen
@@ -62,11 +63,17 @@ fun NikuApp(
         }
 
         BackHandler(
-            enabled = activeTask != null || state.showingCourseInfo || activeCourse != null
+            enabled = state.viewerManager.activeViewer != null ||
+                activeTask != null ||
+                state.showingCourseInfo ||
+                state.activeMoreToolKind != null ||
+                activeCourse != null
         ) {
             when {
+                state.viewerManager.activeViewer != null -> state.viewerManager.minimizeActive()
                 activeTask != null -> state.closeTaskDetail()
                 state.showingCourseInfo -> state.closeCourseInfo()
+                state.activeMoreToolKind != null -> state.closeMoreTool()
                 activeCourse != null -> state.closeCourse()
             }
         }
@@ -162,6 +169,14 @@ fun NikuApp(
             DemoReminderPreviewDialog(
                 preview = preview,
                 onDismiss = { state.dismissReminderPreview() }
+            )
+        }
+
+        val activeViewer = state.viewerManager.activeViewer
+        if (activeViewer != null) {
+            PhaseCViewerDialog(
+                viewer = activeViewer,
+                state = state
             )
         }
     }

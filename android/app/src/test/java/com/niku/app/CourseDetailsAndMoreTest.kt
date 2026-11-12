@@ -1,0 +1,143 @@
+package com.niku.app
+
+import com.niku.app.data.DemoAcademicRepository
+import com.niku.app.data.InMemoryPersistenceStore
+import com.niku.app.model.BrightspaceSubmissionStatus
+import com.niku.app.model.CourseMoreToolKind
+import com.niku.app.model.GradableActivityStatus
+import com.niku.app.model.TaskKind
+import com.niku.app.state.ActivityFilter
+import com.niku.app.state.NikuStateHolder
+import com.niku.app.util.DateMath
+import com.niku.app.util.DayKey
+import com.niku.app.util.FixedClock
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.TimeZone
+
+class CourseDetailsAndMoreTest {
+
+    private val tz: TimeZone = TimeZone.getTimeZone("America/Chicago")
+    private val wednesday1300: Long = DateMath.atTimeMillis(DayKey(2026, 11, 11), 13, 0, timeZone = tz)
+
+    @Test
+    fun contentModulesHaveSubmodulesAndCompletionPersistsLocally() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        val cs4120Modules = state.modulesForCourse("cs-4120")
+        assertTrue(cs4120Modules.size >= 2)
+        assertTrue(cs4120Modules.first().submodules.size >= 2)
+
+        val slidesItem = cs4120Modules.flatMap { it.items }.first { it.id == "item-cs4120-slides" }
+        assertTrue(slidesItem.pdfPages.size >= 2)
+        assertFalse(state.isContentCompleted(slidesItem.id))
+
+        state.toggleContentCompleted(slidesItem.id)
+        assertTrue(state.isContentCompleted(slidesItem.id))
+
+        val reloaded = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+        assertTrue(reloaded.isContentCompleted(slidesItem.id))
+    }
+
+    @Test
+    fun activitiesFilterSupportsAllTypesAndIncompleteOnly() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        val all4120 = state.activitiesForCourse("cs-4120", ActivityFilter.ALL)
+        val incomplete4120 = state.activitiesForCourse("cs-4120", ActivityFilter.INCOMPLETE)
+        val assignments4120 = state.activitiesForCourse("cs-4120", ActivityFilter.ASSIGNMENTS)
+        val discussions4120 = state.activitiesForCourse("cs-4120", ActivityFilter.DISCUSSIONS)
+
+        assertTrue(all4120.size > incomplete4120.size)
+        assertTrue(assignments4120.all { it.kind == TaskKind.ASSIGNMENT })
+        assertTrue(discussions4120.all { it.kind == TaskKind.DISCUSSION })
+        assertTrue(incomplete4120.none { state.isTaskFinishedInPlanner(it) })
+    }
+
+    @Test
+    fun gradesShowAllGradableStatusesAndEnforceRestrictedClassStats() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        // CS 4120: Graded items have stats, unsubmitted future/due items exist
+        val cs4120Rows = state.gradableActivitiesForCourse("cs-4120")
+        assertTrue(cs4120Rows.any { it.status == GradableActivityStatus.GRADED })
+        assertTrue(cs4120Rows.any { it.status == GradableActivityStatus.NOT_SUBMITTED })
+        val cs4120Course = state.courseById("cs-4120")!!
+        assertTrue(cs4120Course.classStatsPermitted)
+        assertNotNull(cs4120Course.classStats)
+
+        // MATH 3010: Instructor disables class statistics -> never fabricated!
+        val math3010Course = state.courseById("math-3010")!!
+        assertFalse(math3010Course.classStatsPermitted)
+        assertNull(math3010Course.classStats)
+        val math3010Rows = state.gradableActivitiesForCourse("math-3010")
+        assertTrue(math3010Rows.any { it.status == GradableActivityStatus.OVERDUE })
+        assertTrue(math3010Rows.all { !it.classStatsPermitted && it.classStats == null })
+
+        // Submitting a previously Not Submitted CS 4120 assignment transitions it to Submitted — Awaiting Grade
+        state.submitTaskToBrightspace("task-cs4120-today", "Attached APK", "CS4120_ComposeNavLab_Patel.zip")
+        val updatedRow = state.gradableActivitiesForCourse("cs-4120").first { it.taskId == "task-cs4120-today" }
+        assertEquals(GradableActivityStatus.SUBMITTED_AWAITING_GRADE, updatedRow.status)
+    }
+
+    @Test
+    fun moreToolsAreAdaptiveAcrossCoursesAndPersistChecklistAndSurveyState() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        val cs4120Tools = state.moreToolsForCourse("cs-4120")!!
+        val cs4300Tools = state.moreToolsForCourse("cs-4300")!!
+        val math3010Tools = state.moreToolsForCourse("math-3010")!!
+        val engl2100Tools = state.moreToolsForCourse("engl-2100")!!
+
+        assertFalse(CourseMoreToolKind.SURVEYS in cs4120Tools.enabledTools)
+        assertFalse(CourseMoreToolKind.CHECKLISTS in cs4300Tools.enabledTools)
+        assertFalse(CourseMoreToolKind.AWARDS in cs4300Tools.enabledTools)
+        assertFalse(CourseMoreToolKind.GROUPS in math3010Tools.enabledTools)
+        assertFalse(CourseMoreToolKind.PEOPLE in math3010Tools.enabledTools)
+        assertFalse(CourseMoreToolKind.AWARDS in engl2100Tools.enabledTools)
+
+        // Checklist persistence
+        assertFalse(state.isChecklistItemCompleted("chk-4120-2"))
+        state.toggleChecklistItem("chk-4120-2")
+        assertTrue(state.isChecklistItemCompleted("chk-4120-2"))
+
+        // Survey response persistence
+        state.submitSurveyResponse("surv-4300-1", "Just right")
+        assertEquals("Just right", state.surveyResponseFor("surv-4300-1"))
+
+        val reloaded = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+        assertTrue(reloaded.isChecklistItemCompleted("chk-4120-2"))
+        assertEquals("Just right", reloaded.surveyResponseFor("surv-4300-1"))
+    }
+
+    @Test
+    fun taskDetailDraftSubmissionDiscussionAndLockDownQuizFlags() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        // Assignment draft -> submit flow with attachment filename
+        state.saveTaskDraft("task-cs4120-today", "WIP nav bar", "Navigation_Commit_Summary.md")
+        assertEquals(BrightspaceSubmissionStatus.DRAFT_SAVED, state.effectiveBrightspaceStatus(state.taskById("task-cs4120-today")!!))
+
+        // Discussion includes classmate seed posts + persisted user reply
+        val discTask = state.taskById("task-engl2100-overdue")!!
+        val initialThread = state.fullDiscussionThreadFor(discTask)
+        assertTrue(initialThread.any { !it.isOwnReply })
+        state.addDiscussionReply(discTask.id, "Agree on adding curl examples.")
+        val afterReply = state.fullDiscussionThreadFor(discTask)
+        assertEquals(initialThread.size + 1, afterReply.size)
+        assertTrue(afterReply.last().isOwnReply)
+
+        // MATH 3010 Exam 2 enforces LockDown Browser notice; CS 4300 Quiz 3 opens cleanly in Web Viewer
+        assertTrue(state.taskById("task-math3010-exam2")!!.requiresLockDownBrowser)
+        assertFalse(state.taskById("task-cs4300-today")!!.requiresLockDownBrowser)
+    }
+}

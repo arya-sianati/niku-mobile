@@ -6,6 +6,7 @@ import com.niku.app.model.Announcement
 import com.niku.app.model.ClassSession
 import com.niku.app.model.Course
 import com.niku.app.model.CourseModule
+import com.niku.app.model.CourseMoreToolsBundle
 import com.niku.app.model.ExternalEvent
 import com.niku.app.model.GradeCategoryWeight
 import com.niku.app.model.GradeItem
@@ -23,7 +24,8 @@ data class AcademicSnapshot(
     val gradeWeights: List<GradeCategoryWeight>,
     val gradeItems: List<GradeItem>,
     val externalEvents: List<ExternalEvent>,
-    val notifications: List<AcademicNotification>
+    val notifications: List<AcademicNotification>,
+    val moreTools: List<CourseMoreToolsBundle>
 )
 
 /**
