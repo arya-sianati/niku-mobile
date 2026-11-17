@@ -143,87 +143,92 @@ fun NikuApp(
                 }
             } else {
                 val unreadCount = state.unreadNotificationCount()
+                val hideBottomNav = state.activeDiscussionThreadId != null
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(
-                                    WindowInsets.navigationBars.only(
-                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                        if (!hideBottomNav || (activeViewer == null && minimizedSessions.isNotEmpty())) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(
+                                        WindowInsets.navigationBars.only(
+                                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                                        )
                                     )
-                                )
-                                .windowInsetsPadding(
-                                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
-                                )
-                        ) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                windowInsets = WindowInsets(0, 0, 0, 0)
+                                    .windowInsetsPadding(
+                                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                                    )
                             ) {
-                                AppTab.entries.forEach { tab ->
-                                    val selected = state.selectedTab == tab
-                                    val iconVector = when (tab) {
-                                        AppTab.HOME -> Icons.Filled.Home
-                                        AppTab.COURSES -> NikuIcons.Book
-                                        AppTab.PLANNER -> Icons.Filled.DateRange
-                                        AppTab.UPDATES -> Icons.Filled.Notifications
-                                        AppTab.SETTINGS -> Icons.Filled.Settings
-                                    }
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            if (tab == AppTab.COURSES && selected && state.selectedCourseId != null) {
-                                                state.closeCourse()
-                                            } else {
-                                                state.selectTab(tab)
+                                if (!hideBottomNav) {
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        windowInsets = WindowInsets(0, 0, 0, 0)
+                                    ) {
+                                        AppTab.entries.forEach { tab ->
+                                            val selected = state.selectedTab == tab
+                                            val iconVector = when (tab) {
+                                                AppTab.HOME -> Icons.Filled.Home
+                                                AppTab.COURSES -> NikuIcons.Book
+                                                AppTab.PLANNER -> Icons.Filled.DateRange
+                                                AppTab.UPDATES -> Icons.Filled.Notifications
+                                                AppTab.SETTINGS -> Icons.Filled.Settings
                                             }
-                                        },
-                                        icon = {
-                                            if (tab == AppTab.UPDATES && unreadCount > 0) {
-                                                BadgedBox(
-                                                    badge = {
-                                                        Badge {
-                                                            Text(
-                                                                text = if (unreadCount > 99) "99+" else unreadCount.toString()
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = {
+                                                    if (tab == AppTab.COURSES && selected && state.selectedCourseId != null) {
+                                                        state.closeCourse()
+                                                    } else {
+                                                        state.selectTab(tab)
+                                                    }
+                                                },
+                                                icon = {
+                                                    if (tab == AppTab.UPDATES && unreadCount > 0) {
+                                                        BadgedBox(
+                                                            badge = {
+                                                                Badge {
+                                                                    Text(
+                                                                        text = if (unreadCount > 99) "99+" else unreadCount.toString()
+                                                                    )
+                                                                }
+                                                            }
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = iconVector,
+                                                                contentDescription = "${tab.label}, $unreadCount unread"
                                                             )
                                                         }
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = iconVector,
+                                                            contentDescription = tab.label
+                                                        )
                                                     }
-                                                ) {
-                                                    Icon(
-                                                        imageVector = iconVector,
-                                                        contentDescription = "${tab.label}, $unreadCount unread"
-                                                    )
-                                                }
-                                            } else {
-                                                Icon(
-                                                    imageVector = iconVector,
-                                                    contentDescription = tab.label
-                                                )
-                                            }
-                                        },
-                                        label = { Text(tab.label, maxLines = 1) }
-                                    )
-                                }
-                            }
-                            if (activeViewer == null && minimizedSessions.isNotEmpty()) {
-                                MinimizedViewerBar(
-                                    sessions = minimizedSessions,
-                                    onRestoreTop = {
-                                        minimizedSessions.firstOrNull()?.let {
-                                            state.viewerManager.restore(it.id)
-                                        }
-                                    },
-                                    onOpenSwitcher = { showViewerSwitcher = true },
-                                    onRequestCloseTop = {
-                                        minimizedSessions.firstOrNull()?.let {
-                                            state.viewerManager.requestClose(it.id)
+                                                },
+                                                label = { Text(tab.label, maxLines = 1) }
+                                            )
                                         }
                                     }
-                                )
+                                }
+                                if (activeViewer == null && minimizedSessions.isNotEmpty()) {
+                                    MinimizedViewerBar(
+                                        sessions = minimizedSessions,
+                                        onRestoreTop = {
+                                            minimizedSessions.firstOrNull()?.let {
+                                                state.viewerManager.restore(it.id)
+                                            }
+                                        },
+                                        onOpenSwitcher = { showViewerSwitcher = true },
+                                        onRequestCloseTop = {
+                                            minimizedSessions.firstOrNull()?.let {
+                                                state.viewerManager.requestClose(it.id)
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

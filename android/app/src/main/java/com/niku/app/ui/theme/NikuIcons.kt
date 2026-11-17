@@ -404,6 +404,26 @@ object NikuIcons {
         }
     }
 
+    val Reply: ImageVector by lazy {
+        vector("Reply") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9f, 17f)
+                lineTo(4f, 12f)
+                lineTo(9f, 7f)
+                moveTo(20f, 18f)
+                verticalLineTo(17f)
+                arcTo(5f, 5f, 0f, false, false, 15f, 12f)
+                horizontalLineTo(4f)
+            }
+        }
+    }
+
     private fun vector(name: String, block: ImageVector.Builder.() -> Unit): ImageVector {
         return ImageVector.Builder(
             name = name,

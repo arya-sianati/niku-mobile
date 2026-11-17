@@ -413,4 +413,98 @@ class CourseDetailsAndMoreTest {
         val afterCompleted = state.todaySummary().completedTodayCount
         assertEquals(beforeCompleted + 1, afterCompleted)
     }
+
+    @Test
+    fun discussionNavigationBackHierarchyAndToolbarState() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        // Open course discussions deep-linked to thread
+        state.openCourseDiscussions("cs-4120", topicId = "top-4120-1", threadId = "thr-4120-1")
+        assertEquals("cs-4120", state.selectedCourseId)
+        assertEquals(CourseMoreToolKind.DISCUSSIONS, state.activeMoreToolKind)
+        assertEquals("top-4120-1", state.activeDiscussionTopicId)
+        assertEquals("thr-4120-1", state.activeDiscussionThreadId)
+
+        // 1. Thread -> Topic
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.activeDiscussionThreadId)
+        assertEquals("top-4120-1", state.activeDiscussionTopicId)
+        assertEquals(CourseMoreToolKind.DISCUSSIONS, state.activeMoreToolKind)
+
+        // 2. Topic -> Topics list / More tool
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.activeDiscussionThreadId)
+        assertNull(state.activeDiscussionTopicId)
+        assertEquals(CourseMoreToolKind.DISCUSSIONS, state.activeMoreToolKind)
+
+        // 3. More tool -> Course sections
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.activeMoreToolKind)
+        assertEquals("cs-4120", state.selectedCourseId)
+
+        // 4. Course -> Closed
+        assertTrue(state.navigateCourseBack())
+        assertNull(state.selectedCourseId)
+
+        // 5. Already at top level
+        assertFalse(state.navigateCourseBack())
+    }
+
+    @Test
+    fun discussionDraftsPreservationAndAutoClearOnPost() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        val threadDraftKey = "thread:thr-4120-1"
+        val replyTargetDraftKey = "reply:thr-4120-1:rep-child-1"
+
+        // Preserve drafts in state
+        state.saveDiscussionDraft(threadDraftKey, "Draft reply to thread")
+        state.saveDiscussionDraft(replyTargetDraftKey, "Draft reply to specific post")
+
+        assertEquals("Draft reply to thread", state.discussionDraft(threadDraftKey))
+        assertEquals("Draft reply to specific post", state.discussionDraft(replyTargetDraftKey))
+
+        // Ensure persistence across state reload
+        val reloaded = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+        assertEquals("Draft reply to thread", reloaded.discussionDraft(threadDraftKey))
+        assertEquals("Draft reply to specific post", reloaded.discussionDraft(replyTargetDraftKey))
+
+        // Posting a reply to the specific post clears its draft but preserves the thread draft
+        val newReply = state.addDiscussionPostReply("thr-4120-1", "rep-child-1", "Published reply to child")
+        assertNotNull(newReply)
+        assertEquals("", state.discussionDraft(replyTargetDraftKey))
+        assertEquals("Draft reply to thread", state.discussionDraft(threadDraftKey))
+    }
+
+    @Test
+    fun discussionThreadAttachmentsAndAcademicModelDetails() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        // thr-4120-1 has attachment
+        val threadWithAtt = state.discussionThreadById("thr-4120-1")
+        assertNotNull(threadWithAtt)
+        assertEquals(1, threadWithAtt!!.attachments.size)
+        assertEquals("LocalPersistenceBenchmark.pdf", threadWithAtt.attachments.first())
+        assertEquals("Student", threadWithAtt.authorRole)
+
+        // Graduate TA role thread
+        val taThread = state.discussionThreadById("thr-4120-3")
+        assertNotNull(taThread)
+        assertEquals("Graduate TA", taThread!!.authorRole)
+
+        // Creating thread with attachments
+        val created = state.createDiscussionThread(
+            topicId = "top-4120-2",
+            courseId = "cs-4120",
+            title = "Benchmarking Adaptive Layouts",
+            body = "Attached benchmark numbers for NavigationRail vs BottomBar on tablet.",
+            attachments = listOf("layout_benchmark.csv")
+        )
+        assertNotNull(created)
+        assertTrue(created.isOwnThread)
+        assertEquals(listOf("layout_benchmark.csv"), created.attachments)
+    }
 }

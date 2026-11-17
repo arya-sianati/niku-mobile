@@ -1615,7 +1615,8 @@ class DemoAcademicRepository(
                 authorName = "Noah Alvarez",
                 authorRole = "Student",
                 body = "For settings, manual checklists, and small drafts (<100 KB), a single atomic JSON snapshot is super easy to round-trip test without Robolectric. What do you all think?",
-                postedAtMillis = hoursAgo(36)
+                postedAtMillis = hoursAgo(36),
+                attachments = listOf("LocalPersistenceBenchmark.pdf")
             ),
             DiscussionThread(
                 id = "thr-4120-2",

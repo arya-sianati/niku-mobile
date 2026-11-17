@@ -11,17 +11,25 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +38,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -52,10 +62,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
+import kotlinx.coroutines.launch
 import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionThread
 import com.niku.app.model.DiscussionTopic
@@ -315,33 +328,47 @@ private fun DiscussionTopicThreadsView(
     Column(modifier = Modifier.fillMaxSize()) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(40.dp)
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = null,
-                        tint = accent
+                        contentDescription = "Back",
+                        tint = accent,
+                        modifier = Modifier.size(26.dp)
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text("Topics", color = accent)
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = topic.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                ) {
+                    Text(
+                        text = "${course.code} • Discussions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = topic.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -602,6 +629,9 @@ private fun DiscussionThreadDetailView(
 ) {
     val accent = colorToken.accessibleInk(isDark)
     val replies = state.repliesForThread(thread.id)
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    var collapsedReplyIds by remember { mutableStateOf(setOf<String>()) }
 
     // Replying to specific post target
     var replyingToTarget by remember { mutableStateOf<ReplyTarget?>(null) }
@@ -613,108 +643,197 @@ private fun DiscussionThreadDetailView(
     var replyInput by remember(draftKey) { mutableStateOf(state.discussionDraft(draftKey)) }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // ONE compact thread navigation toolbar with subtle course/topic breadcrumb context
         Surface(
             color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(40.dp)
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = null,
-                        tint = accent
+                        contentDescription = "Back",
+                        tint = accent,
+                        modifier = Modifier.size(26.dp)
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text("Threads", color = accent)
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = thread.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                ) {
+                    Text(
+                        text = "${course.code} • ${topic.title}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Discussion Thread",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
+        val replyTree = remember(replies, collapsedReplyIds) {
+            buildReplyTree(replies, collapsedReplyIds)
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Original Post Card
+            // Scrollable header: full wrapping thread title
+            item(key = "thread-header-title") {
+                Text(
+                    text = thread.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 4.dp)
+                )
+            }
+
+            // Original Post (Academic Discussion Layout)
             item(key = "original-post") {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = thread.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        // Author Info Row: Avatar + Name + Role Badge + Timestamp
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = thread.authorName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = accent
-                            )
-                            if (thread.authorRole.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                AuthorAvatar(
+                                    name = thread.authorName,
+                                    role = thread.authorRole,
+                                    accent = accent,
+                                    size = 36.dp
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = thread.authorName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        AuthorRoleBadge(role = thread.authorRole)
+                                    }
                                     Text(
-                                        text = thread.authorRole,
+                                        text = DateMath.formatRelativeTimestamp(thread.postedAtMillis, state.nowMillis()),
                                         style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            Text(
-                                text = "• ${DateMath.formatRelativeTimestamp(thread.postedAtMillis, state.nowMillis())}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
 
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
 
+                        // Post Body
                         Text(
                             text = thread.body,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
+                        // Attachments chip if present
+                        if (thread.attachments.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                thread.attachments.forEach { attName ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = NikuIcons.Document,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = accent
+                                            )
+                                            Text(
+                                                text = attName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Reply to thread action
                         if (!topic.isLocked) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 TextButton(
-                                    onClick = { replyingToTarget = null }
+                                    onClick = {
+                                        replyingToTarget = null
+                                        coroutineScope.launch {
+                                            listState.animateScrollToItem((replyTree.size + 2).coerceAtLeast(0))
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
-                                    Text("Reply to thread", color = accent)
+                                    Icon(
+                                        imageVector = NikuIcons.Reply,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = accent
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Reply to thread", style = MaterialTheme.typography.labelMedium, color = accent)
                                 }
                             }
                         }
@@ -726,8 +845,10 @@ private fun DiscussionThreadDetailView(
             item(key = "replies-header") {
                 Text(
                     text = "Replies (${replies.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
 
@@ -740,16 +861,28 @@ private fun DiscussionThreadDetailView(
                     )
                 }
             } else {
-                // Nested replies layout
-                val replyTree = buildReplyTree(replies)
                 items(replyTree, key = { it.reply.id }) { node ->
                     NestedReplyCard(
                         node = node,
                         nowMillis = state.nowMillis(),
                         accent = accent,
                         isLocked = topic.isLocked,
+                        isCollapsed = node.reply.id in collapsedReplyIds,
+                        onToggleCollapse = {
+                            collapsedReplyIds = if (node.reply.id in collapsedReplyIds) {
+                                collapsedReplyIds - node.reply.id
+                            } else {
+                                collapsedReplyIds + node.reply.id
+                            }
+                        },
                         onReplyToThis = { targetReply ->
                             replyingToTarget = ReplyTarget(targetReply.id, targetReply.authorName)
+                            coroutineScope.launch {
+                                val replyIdx = replyTree.indexOfFirst { it.reply.id == targetReply.id }
+                                if (replyIdx >= 0) {
+                                    listState.animateScrollToItem((replyIdx + 3).coerceAtLeast(0))
+                                }
+                            }
                         }
                     )
                 }
@@ -760,12 +893,15 @@ private fun DiscussionThreadDetailView(
         if (!topic.isLocked) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
                 border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                            .union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -774,22 +910,49 @@ private fun DiscussionThreadDetailView(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (replyingToTarget != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "Replying to ${replyingToTarget!!.authorName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            IconButton(
-                                onClick = { replyingToTarget = null },
-                                modifier = Modifier.size(24.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Cancel reply target", modifier = Modifier.size(16.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = NikuIcons.Reply,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Replying to ${replyingToTarget!!.authorName}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { replyingToTarget = null },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Cancel reply target",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -807,24 +970,49 @@ private fun DiscussionThreadDetailView(
                             },
                             placeholder = {
                                 Text(
-                                    text = if (replyingToTarget != null) "Write reply to ${replyingToTarget!!.authorName}..." else "Write a reply to this thread...",
+                                    text = if (replyingToTarget != null) {
+                                        "Write reply to ${replyingToTarget!!.authorName}..."
+                                    } else {
+                                        "Write a reply to this thread..."
+                                    },
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             },
-                            modifier = Modifier.weight(1f),
-                            maxLines = 3,
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) {
+                                        coroutineScope.launch {
+                                            val targetIndex = if (replyingToTarget != null) {
+                                                val rIdx = replyTree.indexOfFirst { it.reply.id == replyingToTarget!!.parentReplyId }
+                                                if (rIdx >= 0) rIdx + 3 else (replyTree.size + 2)
+                                            } else {
+                                                (replyTree.size + 2)
+                                            }
+                                            listState.animateScrollToItem(targetIndex.coerceAtLeast(0))
+                                        }
+                                    }
+                                },
+                            minLines = 1,
+                            maxLines = 5,
                             shape = RoundedCornerShape(20.dp)
                         )
                         IconButton(
                             onClick = {
                                 if (replyInput.isNotBlank()) {
-                                    state.addDiscussionPostReply(
-                                        threadId = thread.id,
-                                        parentReplyId = replyingToTarget?.parentReplyId,
-                                        body = replyInput
-                                    )
+                                    val trimmed = replyInput.trim()
+                                    val parentId = replyingToTarget?.parentReplyId
                                     replyInput = ""
                                     replyingToTarget = null
+                                    state.addDiscussionPostReply(
+                                        threadId = thread.id,
+                                        parentReplyId = parentId,
+                                        body = trimmed
+                                    )
+                                    coroutineScope.launch {
+                                        val updatedReplies = state.repliesForThread(thread.id)
+                                        listState.animateScrollToItem((updatedReplies.size + 3).coerceAtLeast(0))
+                                    }
                                 }
                             },
                             enabled = replyInput.isNotBlank(),
@@ -833,7 +1021,7 @@ private fun DiscussionThreadDetailView(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
                                 contentDescription = "Send Reply",
-                                tint = if (replyInput.isNotBlank()) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (replyInput.isNotBlank()) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                             )
                         }
                     }
@@ -844,7 +1032,9 @@ private fun DiscussionThreadDetailView(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                    )
                     .padding(14.dp)
             ) {
                 Text(
@@ -857,12 +1047,91 @@ private fun DiscussionThreadDetailView(
     }
 }
 
+@Composable
+private fun AuthorAvatar(
+    name: String,
+    role: String,
+    accent: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 32.dp
+) {
+    val initials = name.trim().split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+        .joinToString("")
+        .ifEmpty { "U" }
+
+    val isInstructor = role.contains("Instructor", ignoreCase = true)
+    val isTa = role.contains("TA", ignoreCase = true) || role.contains("Assistant", ignoreCase = true)
+
+    val bgColor = when {
+        isInstructor -> MaterialTheme.colorScheme.primaryContainer
+        isTa -> MaterialTheme.colorScheme.secondaryContainer
+        else -> accent.copy(alpha = 0.15f)
+    }
+    val textColor = when {
+        isInstructor -> MaterialTheme.colorScheme.onPrimaryContainer
+        isTa -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> accent
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = bgColor,
+        modifier = modifier.size(size)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = initials,
+                style = if (size <= 28.dp) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = textColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthorRoleBadge(
+    role: String,
+    modifier: Modifier = Modifier
+) {
+    if (role.isBlank()) return
+    val isInstructor = role.contains("Instructor", ignoreCase = true)
+    val isTa = role.contains("TA", ignoreCase = true) || role.contains("Assistant", ignoreCase = true)
+
+    val (bgColor, textColor) = when {
+        isInstructor ->
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        isTa ->
+            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        else ->
+            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = bgColor,
+        modifier = modifier
+    ) {
+        Text(
+            text = role,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
 /**
  * Nested reply node for indentation hierarchy
  */
 private data class ReplyNode(
     val reply: DiscussionPostReply,
-    val depth: Int
+    val depth: Int,
+    val childCount: Int = 0
 )
 
 private data class ReplyTarget(
@@ -870,16 +1139,21 @@ private data class ReplyTarget(
     val authorName: String
 )
 
-private fun buildReplyTree(replies: List<DiscussionPostReply>): List<ReplyNode> {
+private fun buildReplyTree(
+    replies: List<DiscussionPostReply>,
+    collapsedIds: Set<String>
+): List<ReplyNode> {
     val result = mutableListOf<ReplyNode>()
     val rootReplies = replies.filter { it.parentReplyId == null }
     val childrenMap = replies.filter { it.parentReplyId != null }.groupBy { it.parentReplyId!! }
 
     fun addWithChildren(reply: DiscussionPostReply, depth: Int) {
-        result.add(ReplyNode(reply, depth))
         val children = childrenMap[reply.id].orEmpty()
-        for (child in children) {
-            addWithChildren(child, depth + 1)
+        result.add(ReplyNode(reply, depth, childCount = children.size))
+        if (reply.id !in collapsedIds) {
+            for (child in children) {
+                addWithChildren(child, depth + 1)
+            }
         }
     }
 
@@ -888,10 +1162,17 @@ private fun buildReplyTree(replies: List<DiscussionPostReply>): List<ReplyNode> 
     }
 
     // Include any orphaned replies safely at depth 0
-    val addedIds = result.map { it.reply.id }.toSet()
+    val addedIds = mutableSetOf<String>()
+    fun collectAllDescendants(rId: String) {
+        addedIds.add(rId)
+        childrenMap[rId]?.forEach { collectAllDescendants(it.id) }
+    }
+    for (root in rootReplies) {
+        collectAllDescendants(root.id)
+    }
     for (orphan in replies) {
         if (orphan.id !in addedIds) {
-            result.add(ReplyNode(orphan, 0))
+            result.add(ReplyNode(orphan, 0, childCount = childrenMap[orphan.id]?.size ?: 0))
         }
     }
 
@@ -904,6 +1185,8 @@ private fun NestedReplyCard(
     nowMillis: Long,
     accent: androidx.compose.ui.graphics.Color,
     isLocked: Boolean,
+    isCollapsed: Boolean,
+    onToggleCollapse: () -> Unit,
     onReplyToThis: (DiscussionPostReply) -> Unit
 ) {
     // Sensible max visual depth (max depth 3 = 48dp max indent)
@@ -918,51 +1201,53 @@ private fun NestedReplyCard(
         if (visualDepth > 0) {
             Box(
                 modifier = Modifier
-                    .width(3.dp)
+                    .width(2.dp)
                     .fillMaxHeight()
                     .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.outlineVariant)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             )
             Spacer(modifier = Modifier.width(8.dp))
         }
 
         Surface(
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Header: Avatar + Author Info + Timestamp
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = node.reply.authorName,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (node.reply.isOwnReply) accent else MaterialTheme.colorScheme.onSurface
+                        AuthorAvatar(
+                            name = node.reply.authorName,
+                            role = node.reply.authorRole,
+                            accent = accent,
+                            size = 28.dp
                         )
-                        if (node.reply.authorRole.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.surface
-                            ) {
-                                Text(
-                                    text = node.reply.authorRole,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = node.reply.authorName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (node.reply.isOwnReply) accent else MaterialTheme.colorScheme.onSurface
+                            )
+                            AuthorRoleBadge(role = node.reply.authorRole)
                         }
                     }
                     Text(
@@ -972,21 +1257,56 @@ private fun NestedReplyCard(
                     )
                 }
 
+                // Body
                 Text(
                     text = node.reply.body,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                if (!isLocked) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
+                // Actions: Collapsible reply branch toggle & Reply button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (node.childCount > 0) {
                         TextButton(
-                            onClick = { onReplyToThis(node.reply) },
+                            onClick = onToggleCollapse,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.height(28.dp)
                         ) {
+                            Icon(
+                                imageVector = if (isCollapsed) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isCollapsed) "Show ${node.childCount} ${if (node.childCount == 1) "reply" else "replies"}"
+                                       else "Hide ${node.childCount} ${if (node.childCount == 1) "reply" else "replies"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    if (!isLocked) {
+                        TextButton(
+                            onClick = { onReplyToThis(node.reply) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = NikuIcons.Reply,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = accent
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("Reply", style = MaterialTheme.typography.labelSmall, color = accent)
                         }
                     }

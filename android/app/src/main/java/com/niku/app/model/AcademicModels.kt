@@ -345,7 +345,8 @@ data class DiscussionThread(
     val authorRole: String = "Student",
     val body: String,
     val postedAtMillis: Long,
-    val isOwnThread: Boolean = false
+    val isOwnThread: Boolean = false,
+    val attachments: List<String> = emptyList()
 )
 
 data class DiscussionPostReply(

@@ -1017,7 +1017,13 @@ class NikuStateHolder(
         return (base + userReplies).sortedBy { it.postedAtMillis }
     }
 
-    fun createDiscussionThread(topicId: String, courseId: String, title: String, body: String): DiscussionThread {
+    fun createDiscussionThread(
+        topicId: String,
+        courseId: String,
+        title: String,
+        body: String,
+        attachments: List<String> = emptyList()
+    ): DiscussionThread {
         val newThread = DiscussionThread(
             id = "user-thr-${UUID.randomUUID()}",
             topicId = topicId,
@@ -1027,7 +1033,8 @@ class NikuStateHolder(
             authorRole = "Student",
             body = body.trim(),
             postedAtMillis = nowMillis(),
-            isOwnThread = true
+            isOwnThread = true,
+            attachments = attachments
         )
         val updated = listOf(newThread) + persisted.userCreatedThreads
         val updatedDrafts = persisted.discussionDrafts - "topic:$topicId"
