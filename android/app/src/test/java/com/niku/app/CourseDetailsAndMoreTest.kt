@@ -146,6 +146,83 @@ class CourseDetailsAndMoreTest {
     }
 
     @Test
+    fun discussionsSupportTopicsThreadsPostFirstHidingAndNestedReplies() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        // 1. Discussions tool is enabled in More for CS 4120
+        val cs4120Tools = state.moreToolsForCourse("cs-4120")!!
+        assertTrue(CourseMoreToolKind.DISCUSSIONS in cs4120Tools.enabledTools)
+
+        // 2. CS 4120 has multiple discussion topics
+        val topics = state.discussionTopicsForCourse("cs-4120")
+        assertTrue(topics.size >= 2)
+        val postFirstTopic = topics.first { it.id == "top-4120-1" }
+        assertTrue(postFirstTopic.mustPostFirst)
+
+        // 3. Brightspace Post-First: User has not posted yet -> classmate threads are hidden!
+        assertFalse(state.hasUserPostedInTopic(postFirstTopic.id))
+        val initialVisible = state.visibleThreadsForTopic(postFirstTopic)
+        assertTrue(initialVisible.isEmpty())
+
+        // 4. User publishes their own thread in top-4120-1
+        state.saveDiscussionDraft("topic:${postFirstTopic.id}", "Draft thought on Room")
+        assertEquals("Draft thought on Room", state.discussionDraft("topic:${postFirstTopic.id}"))
+
+        val createdThread = state.createDiscussionThread(
+            topicId = postFirstTopic.id,
+            courseId = "cs-4120",
+            title = "My Thoughts on Local Persistence",
+            body = "I prefer JSON snapshots for simple preference stores and Room for relational queries."
+        )
+        assertNotNull(createdThread)
+        assertTrue(createdThread.isOwnThread)
+
+        // Draft was cleared on publishing
+        assertEquals("", state.discussionDraft("topic:${postFirstTopic.id}"))
+
+        // 5. Post-First requirement now fulfilled -> classmate threads unlocked and visible!
+        assertTrue(state.hasUserPostedInTopic(postFirstTopic.id))
+        val unlockedThreads = state.visibleThreadsForTopic(postFirstTopic)
+        assertTrue(unlockedThreads.size >= 3)
+        assertTrue(unlockedThreads.any { it.id == createdThread.id })
+        assertTrue(unlockedThreads.any { !it.isOwnThread && it.authorName == "Noah Alvarez" })
+
+        // 6. Nested replies on a thread
+        val targetThread = unlockedThreads.first { it.id == "thr-4120-1" }
+        val initialReplies = state.repliesForThread(targetThread.id)
+        assertTrue(initialReplies.isNotEmpty())
+        // Top-level reply to thread
+        val topLevel = initialReplies.first { it.parentReplyId == null }
+        // Nested reply to specific post
+        val nested = initialReplies.firstOrNull { it.parentReplyId == topLevel.id }
+        assertNotNull(nested)
+
+        // Add a nested reply replying directly to nested reply
+        val userReply = state.addDiscussionPostReply(
+            threadId = targetThread.id,
+            parentReplyId = nested!!.id,
+            body = "Testing nested reply hierarchy depth."
+        )
+        assertTrue(userReply.isOwnReply)
+        assertEquals(nested.id, userReply.parentReplyId)
+
+        val updatedReplies = state.repliesForThread(targetThread.id)
+        assertTrue(updatedReplies.any { it.id == userReply.id })
+
+        // 7. ENGL 2100 has locked topic
+        val englTopics = state.discussionTopicsForCourse("engl-2100")
+        val lockedTopic = englTopics.first { it.id == "top-2100-1" }
+        assertTrue(lockedTopic.isLocked)
+        assertTrue(lockedTopic.isModerated)
+
+        // 8. Persistence across reload
+        val reloaded = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+        assertTrue(reloaded.hasUserPostedInTopic(postFirstTopic.id))
+        assertTrue(reloaded.repliesForThread(targetThread.id).any { it.id == userReply.id })
+    }
+
+    @Test
     fun engl2100PermitsClassStatsAndCourseRestrictionOverridesItemStats() {
         val repo = DemoAcademicRepository(timeZone = tz)
         val state = NikuStateHolder(repo, InMemoryPersistenceStore(), FixedClock(wednesday1300), tz)

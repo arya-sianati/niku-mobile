@@ -49,18 +49,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Announcement
 import com.niku.app.model.Course
@@ -95,48 +88,9 @@ fun CourseDetailScreen(
     val colorToken = state.courseColor(course.id)
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val ink = colorToken.accessibleInk(isDark)
+    val accent = colorToken.toColor()
     val isFavorite = state.isCourseFavorite(course.id)
     val announcements = state.announcementsForCourse(course.id)
-
-    // Option B collapsing banner setup
-    val bannerMaxHeight = 88.dp
-    val density = LocalDensity.current
-    val bannerMaxHeightPx = with(density) { bannerMaxHeight.toPx() }
-    var bannerOffsetPx by remember(course.id) { mutableFloatStateOf(0f) }
-
-    val nestedScrollConnection = remember(course.id, bannerMaxHeightPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                // When scrolling up (content moving up), collapse the banner first
-                if (delta < 0f && bannerOffsetPx > -bannerMaxHeightPx) {
-                    val newOffset = (bannerOffsetPx + delta).coerceIn(-bannerMaxHeightPx, 0f)
-                    val consumedY = newOffset - bannerOffsetPx
-                    bannerOffsetPx = newOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                val delta = available.y
-                // When scrolling down and reached top, expand the banner back
-                if (delta > 0f && bannerOffsetPx < 0f) {
-                    val newOffset = (bannerOffsetPx + delta).coerceIn(-bannerMaxHeightPx, 0f)
-                    val consumedY = newOffset - bannerOffsetPx
-                    bannerOffsetPx = newOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-        }
-    }
-
-    val isCollapsed = bannerOffsetPx <= -bannerMaxHeightPx * 0.5f
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -157,14 +111,25 @@ fun CourseDetailScreen(
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = course.code,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ink
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Subtle course color accent dot/pill
+                        Box(
+                            modifier = Modifier
+                                .size(width = 8.dp, height = 20.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(accent)
                         )
-                        if (isCollapsed) {
+                        Column {
+                            Text(
+                                text = course.code,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
                             Text(
                                 text = course.title,
                                 style = MaterialTheme.typography.bodySmall,
@@ -176,20 +141,18 @@ fun CourseDetailScreen(
                     }
                 },
                 actions = {
-                    if (isCollapsed) {
-                        IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
-                                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                                tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { state.openCourseInfo() }) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = "Course Information"
-                            )
-                        }
+                    IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
+                            contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                            tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { state.openCourseInfo() }) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = "Course Information"
+                        )
                     }
                 }
             )
@@ -199,31 +162,7 @@ fun CourseDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .nestedScroll(nestedScrollConnection)
         ) {
-            // Course Identity Header Option B: soft course-colored identity banner (collapses on scrolling!)
-            val currentVisibleHeightDp = with(density) {
-                (bannerMaxHeightPx + bannerOffsetPx).coerceAtLeast(0f).toDp()
-            }
-            if (currentVisibleHeightDp > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(currentVisibleHeightDp)
-                        .clipToBounds()
-                        .offset { IntOffset(0, bannerOffsetPx.roundToInt()) }
-                ) {
-                    CourseIdentityBanner(
-                        course = course,
-                        colorToken = colorToken,
-                        isFavorite = isFavorite,
-                        isDark = isDark,
-                        onToggleFavorite = { state.toggleCourseFavorite(course.id) },
-                        onOpenInfo = { state.openCourseInfo() }
-                    )
-                }
-            }
-
             // Category Navigation: Apple Mail-inspired adaptive horizontal bar
             // Selected category: icon + text label. Unselected categories: compact icons. ONE horizontal bar only.
             CategoryNavigationBar(
@@ -273,109 +212,6 @@ fun CourseDetailScreen(
             state = state,
             onDismiss = { state.closeAnnouncementsSheet() }
         )
-    }
-}
-
-/**
- * Option B: Soft course-colored identity banner (name, code, instructor, accent, info button, favorite star).
- */
-@Composable
-private fun CourseIdentityBanner(
-    course: Course,
-    colorToken: CourseColorToken,
-    isFavorite: Boolean,
-    isDark: Boolean,
-    onToggleFavorite: () -> Unit,
-    onOpenInfo: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ink = colorToken.accessibleInk(isDark)
-    val accent = colorToken.toColor()
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = colorToken.softTint(isDark),
-        border = BorderStroke(1.dp, ink.copy(alpha = if (isDark) 0.30f else 0.18f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accent)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = course.code,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ink
-                    )
-                    Text(
-                        text = "${course.credits} cr",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ink.copy(alpha = 0.8f)
-                    )
-                }
-                Text(
-                    text = course.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${course.instructor} • ${course.meetingSummary}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                IconButton(
-                    onClick = onOpenInfo,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = "Course Information",
-                        tint = ink,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
-                        contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                        tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
     }
 }
 

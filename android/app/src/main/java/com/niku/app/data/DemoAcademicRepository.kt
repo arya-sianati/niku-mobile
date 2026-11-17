@@ -20,7 +20,10 @@ import com.niku.app.model.CourseSpecificTool
 import com.niku.app.model.CourseSubmodule
 import com.niku.app.model.CourseSurvey
 import com.niku.app.model.DeepLinkTarget
+import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
+import com.niku.app.model.DiscussionThread
+import com.niku.app.model.DiscussionTopic
 import com.niku.app.model.ExternalEvent
 import com.niku.app.model.GradeCategoryWeight
 import com.niku.app.model.GradeClassStats
@@ -1370,6 +1373,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "cs-4120",
                 enabledTools = setOf(
+                    CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.GROUPS,
                     CourseMoreToolKind.CHECKLISTS,
                     CourseMoreToolKind.AWARDS,
@@ -1413,6 +1417,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "cs-4300",
                 enabledTools = setOf(
+                    CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.GROUPS,
                     CourseMoreToolKind.SURVEYS,
                     CourseMoreToolKind.PEOPLE,
@@ -1453,6 +1458,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "math-3010",
                 enabledTools = setOf(
+                    CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.CHECKLISTS,
                     CourseMoreToolKind.SURVEYS,
                     CourseMoreToolKind.AWARDS,
@@ -1488,6 +1494,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "engl-2100",
                 enabledTools = setOf(
+                    CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.GROUPS,
                     CourseMoreToolKind.CHECKLISTS,
                     CourseMoreToolKind.SURVEYS,
@@ -1549,6 +1556,148 @@ class DemoAcademicRepository(
             )
         )
 
+        val discussionTopics = listOf(
+            DiscussionTopic(
+                id = "top-4120-1",
+                courseId = "cs-4120",
+                title = "Offline-First Architecture & State Management",
+                description = "Analyze Room SQLite vs lightweight atomic JSON persistence stores for disconnected student workflows. You must post a thread before viewing classmate posts.",
+                mustPostFirst = true,
+                isLocked = false,
+                isModerated = false,
+                linkedTaskId = "task-cs4120-tomorrow"
+            ),
+            DiscussionTopic(
+                id = "top-4120-2",
+                courseId = "cs-4120",
+                title = "Compose Navigation & Adaptive Layouts",
+                description = "Best practices for adaptive multi-pane layouts, back stack management, and deep link handling in Android Compose.",
+                mustPostFirst = false,
+                isLocked = false,
+                isModerated = false
+            ),
+            DiscussionTopic(
+                id = "top-4300-1",
+                courseId = "cs-4300",
+                title = "B+ Tree Indexing vs Hash Indexing Tradeoffs",
+                description = "Discuss query execution plan tradeoffs with composite indexes and range scans in PostgreSQL 16.",
+                mustPostFirst = false,
+                isLocked = false,
+                isModerated = false
+            ),
+            DiscussionTopic(
+                id = "top-3010-1",
+                courseId = "math-3010",
+                title = "Eigenvalue Proof Techniques & SVD",
+                description = "Share approaches to proving the Spectral Theorem for symmetric real matrices and applications to singular value decomposition.",
+                mustPostFirst = false,
+                isLocked = false,
+                isModerated = false
+            ),
+            DiscussionTopic(
+                id = "top-2100-1",
+                courseId = "engl-2100",
+                title = "Audience Analysis & Developer Personas",
+                description = "Closed for grading. Instructor has locked further threads and replies.",
+                mustPostFirst = false,
+                isLocked = true,
+                isModerated = true,
+                linkedTaskId = "task-engl2100-overdue"
+            )
+        )
+
+        val discussionThreads = listOf(
+            DiscussionThread(
+                id = "thr-4120-1",
+                topicId = "top-4120-1",
+                courseId = "cs-4120",
+                title = "Atomic JSON vs Room for Small State Snapshots",
+                authorName = "Noah Alvarez",
+                authorRole = "Student",
+                body = "For settings, manual checklists, and small drafts (<100 KB), a single atomic JSON snapshot is super easy to round-trip test without Robolectric. What do you all think?",
+                postedAtMillis = hoursAgo(36)
+            ),
+            DiscussionThread(
+                id = "thr-4120-2",
+                topicId = "top-4120-1",
+                courseId = "cs-4120",
+                title = "WorkManager Sync Frequency & Backoff Policy",
+                authorName = "Maya Lin",
+                authorRole = "Student",
+                body = "How should we schedule periodic background sync when Brightspace rate-limits requests? Exponential backoff seems necessary.",
+                postedAtMillis = hoursAgo(24)
+            ),
+            DiscussionThread(
+                id = "thr-4120-3",
+                topicId = "top-4120-2",
+                courseId = "cs-4120",
+                title = "Adaptive NavigationRail vs BottomBar",
+                authorName = "Samira Patel",
+                authorRole = "Graduate TA",
+                body = "Remember to check WindowWidthSizeClass to transition smoothly between compact and medium screens.",
+                postedAtMillis = hoursAgo(48)
+            ),
+            DiscussionThread(
+                id = "thr-4300-1",
+                topicId = "top-4300-1",
+                courseId = "cs-4300",
+                title = "Composite Index Column Order",
+                authorName = "Ethan Kim",
+                authorRole = "Student",
+                body = "Always place equality columns first, then range columns, for optimal B-Tree index scan.",
+                postedAtMillis = hoursAgo(30)
+            ),
+            DiscussionThread(
+                id = "thr-2100-1",
+                topicId = "top-2100-1",
+                courseId = "engl-2100",
+                title = "Primary vs Secondary Personas for API Docs",
+                authorName = "Devon Brooks",
+                authorRole = "Student",
+                body = "Primary persona is junior backend dev; secondary persona is technical product manager.",
+                postedAtMillis = hoursAgo(60)
+            )
+        )
+
+        val discussionPostReplies = listOf(
+            DiscussionPostReply(
+                id = "rep-4120-1",
+                threadId = "thr-4120-1",
+                parentReplyId = null,
+                authorName = "Jordan Patel",
+                authorRole = "Student",
+                body = "Great point! We can run 100+ state tests in <500ms on pure JVM.",
+                postedAtMillis = hoursAgo(30)
+            ),
+            DiscussionPostReply(
+                id = "rep-4120-2",
+                threadId = "thr-4120-1",
+                parentReplyId = "rep-4120-1",
+                authorName = "Dr. Elena Vance",
+                authorRole = "Instructor",
+                body = "Spot on Jordan. Test execution speed is crucial for TDD cycles in studio.",
+                postedAtMillis = hoursAgo(20)
+            ),
+            DiscussionPostReply(
+                id = "rep-4120-3",
+                threadId = "thr-4120-1",
+                parentReplyId = null,
+                authorName = "Priya Nair",
+                authorRole = "Student",
+                body = "And JSON serialization is straightforward to inspect in logcat or device file explorer.",
+                postedAtMillis = hoursAgo(12)
+            ),
+            DiscussionPostReply(
+                id = "rep-4120-4",
+                threadId = "thr-4120-2",
+                parentReplyId = null,
+                authorName = "Dr. Elena Vance",
+                authorRole = "Instructor",
+                body = "Minimum interval on WorkManager is 15 minutes. Use constraints like NetworkType.CONNECTED.",
+                postedAtMillis = hoursAgo(18)
+            )
+        )
+
         return AcademicSnapshot(
             institution = institution,
             terms = terms,
@@ -1561,7 +1710,10 @@ class DemoAcademicRepository(
             gradeItems = gradeItems,
             externalEvents = externalEvents,
             notifications = notifications,
-            moreTools = moreTools
+            moreTools = moreTools,
+            discussionTopics = discussionTopics,
+            discussionThreads = discussionThreads,
+            discussionPostReplies = discussionPostReplies
         )
     }
 }

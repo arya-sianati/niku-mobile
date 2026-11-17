@@ -14,6 +14,7 @@ import com.niku.app.util.FixedClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.TimeZone
@@ -244,5 +245,75 @@ class PlannerAndCalendarTest {
         saturdayState.selectCalendarDate(DayKey(2026, 11, 10))
         saturdayState.jumpCalendarToToday()
         assertEquals(DayKey(2026, 11, 13), saturdayState.calendarSelectedDate)
+    }
+
+    @Test
+    fun calendarSeparatesAcademicTasksAndRoutesPersonalTasksToExternalEvents() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(
+            DemoAcademicRepository(timeZone = tz),
+            store,
+            FixedClock(wednesday1300),
+            tz
+        )
+        val today = DayKey(2026, 11, 11)
+
+        // Create a personal task due today
+        val todayDueMillis = DateMath.atTimeMillis(today, 16, 0, timeZone = tz)
+        val personalTask = state.createPersonalTask("Buy groceries", "Milk and coffee", todayDueMillis)!!
+        assertTrue(personalTask.isPersonal)
+        assertNull(personalTask.courseId)
+
+        // Academic tasks contains ONLY course-related tasks (courseId != null)
+        val academicTasks = state.academicTasksForCalendarDay(today)
+        assertTrue(academicTasks.isNotEmpty())
+        assertTrue(academicTasks.all { it.courseId != null })
+        assertFalse(academicTasks.any { it.id == personalTask.id })
+
+        // Personal tasks for day contains personal task (courseId == null)
+        val personalTasks = state.personalTasksForCalendarDay(today)
+        assertTrue(personalTasks.any { it.id == personalTask.id })
+        assertTrue(personalTasks.all { it.courseId == null })
+
+        // External events list is distinct
+        val events = state.eventsForCalendarDay(today)
+        assertNotNull(events)
+    }
+
+    @Test
+    fun calendarExpansionStateIsIndependentPerDateAndPersistsWithinSession() {
+        val state = NikuStateHolder(
+            DemoAcademicRepository(timeZone = tz),
+            InMemoryPersistenceStore(),
+            FixedClock(wednesday1300),
+            tz
+        )
+        val nov11 = DayKey(2026, 11, 11)
+        val nov12 = DayKey(2026, 11, 12)
+
+        // Default: Classes on Nov 11 (midday, 2 remaining) is expanded
+        val nov11Classes = state.classesForCalendarDay(nov11)
+        val nov11Default = nov11Classes.isNotEmpty() && !nov11Classes.all { it.isFinished }
+        assertTrue(nov11Default)
+        assertTrue(state.isCalendarSectionExpanded(nov11, "classes", nov11Default))
+
+        // Default: External events is collapsed by default
+        assertFalse(state.isCalendarSectionExpanded(nov11, "external-events", false))
+        assertFalse(state.isCalendarSectionExpanded(nov12, "external-events", false))
+
+        // Collapse classes on Nov 11
+        state.toggleCalendarSection(nov11, "classes", nov11Default)
+        assertFalse(state.isCalendarSectionExpanded(nov11, "classes", nov11Default))
+
+        // Nov 12 classes expansion is independent and unaffected!
+        val nov12Classes = state.classesForCalendarDay(nov12)
+        val nov12Default = nov12Classes.isNotEmpty() && !nov12Classes.all { it.isFinished }
+        assertTrue(state.isCalendarSectionExpanded(nov12, "classes", nov12Default))
+
+        // Expand external events on Nov 11
+        state.toggleCalendarSection(nov11, "external-events", false)
+        assertTrue(state.isCalendarSectionExpanded(nov11, "external-events", false))
+        // Nov 12 external events remains collapsed
+        assertFalse(state.isCalendarSectionExpanded(nov12, "external-events", false))
     }
 }
