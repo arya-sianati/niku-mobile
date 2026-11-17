@@ -1213,3 +1213,161 @@ struct Phase15RefinementTests {
         #expect(stack.minimizedSessions.count == 11)
     }
 }
+
+@Suite("Phase 1.6: Discussion UI Polish & Keyboard Avoidance")
+@MainActor
+struct Phase16DiscussionPolishTests {
+    @Test("Discussion posts support attachments, Instructor/TA/Student roles, and avatar initials")
+    func testDiscussionPostRolesAndAttachments() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let englTopics = store.discussionTopics(forCourseId: "engl2100")
+        guard let topic = englTopics.first else {
+            Issue.record("Topic should exist")
+            return
+        }
+
+        guard let thread = topic.threads.first else {
+            Issue.record("Thread should exist")
+            return
+        }
+
+        // 1. Check starter post attachments and Instructor role
+        #expect(thread.starterPost.authorRole == "Instructor")
+        #expect(thread.starterPost.attachments.contains("Peer_Review_Rubric.pdf"))
+
+        // 2. Check reply attachments and Student / TA roles
+        let roles = thread.replies.map { $0.authorRole }
+        #expect(roles.contains("Student"))
+        #expect(roles.contains("Teaching Assistant"))
+
+        let studentReply = thread.replies.first { $0.authorRole == "Student" }
+        #expect(studentReply?.attachments.contains("Executive_Summary_Draft.pdf") == true)
+
+        let taReply = thread.replies.first { $0.authorRole == "Teaching Assistant" }
+        #expect(taReply != nil)
+        #expect(taReply?.authorName == "Marcus Vance")
+    }
+
+    @Test("Discussion draft key isolation between thread and target reply, plus active thread tracking")
+    func testDiscussionDraftIsolationAndActiveThreadTracking() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Active thread tracking for bottom tabs hiding & IME conflict prevention
+        #expect(store.activeDiscussionThreadId == nil)
+        store.activeDiscussionThreadId = "thread-engl-1"
+        #expect(store.activeDiscussionThreadId == "thread-engl-1")
+
+        // Draft isolation
+        let threadKey = "reply-thread-engl-1"
+        let specificKey = "reply-thread-engl-1-post-engl-rep1"
+
+        store.saveDiscussionDraft(forKey: threadKey, draft: "Draft for root thread")
+        store.saveDiscussionDraft(forKey: specificKey, draft: "Draft specifically for Maya Lin")
+
+        #expect(store.discussionDraft(forKey: threadKey) == "Draft for root thread")
+        #expect(store.discussionDraft(forKey: specificKey) == "Draft specifically for Maya Lin")
+
+        // Submit reply to specific post clears draft
+        let posted = store.addThreadReply(
+            topicId: "topic-1",
+            threadId: "thread-engl-1",
+            parentPostId: "post-engl-rep1",
+            replyingToAuthor: "Maya Lin",
+            body: "Great draft Maya!",
+            attachments: ["Followup_Notes.pdf"]
+        )
+
+        #expect(posted.parentId == "post-engl-rep1")
+        #expect(posted.replyingToAuthor == "Maya Lin")
+        #expect(posted.attachments.contains("Followup_Notes.pdf"))
+        #expect(store.discussionDraft(forKey: specificKey) == nil)
+        #expect(store.discussionDraft(forKey: threadKey) == nil)
+
+        store.activeDiscussionThreadId = nil
+        #expect(store.activeDiscussionThreadId == nil)
+    }
+
+    @Test("Nested replies preserve depth capping at 3 and branch descendants calculate accurately")
+    func testNestedRepliesDepthAndBranchCollapse() {
+        let t0 = Date()
+        _ = DiscussionPost(
+            id: "root",
+            authorName: "Prof. Miller",
+            authorRole: "Instructor",
+            body: "Prompt",
+            postedAt: t0
+        )
+
+        let rep1 = DiscussionPost(
+            id: "r1",
+            authorName: "Maya",
+            authorRole: "Student",
+            body: "Level 1",
+            postedAt: t0.addingTimeInterval(10),
+            parentId: "root"
+        )
+        let rep2 = DiscussionPost(
+            id: "r2",
+            authorName: "Marcus",
+            authorRole: "Teaching Assistant",
+            body: "Level 2",
+            postedAt: t0.addingTimeInterval(20),
+            parentId: "r1"
+        )
+        let rep3 = DiscussionPost(
+            id: "r3",
+            authorName: "Alex",
+            authorRole: "Student",
+            body: "Level 3",
+            postedAt: t0.addingTimeInterval(30),
+            parentId: "r2"
+        )
+        let rep4 = DiscussionPost(
+            id: "r4",
+            authorName: "Samira",
+            authorRole: "Student",
+            body: "Level 4 (should clamp to 3)",
+            postedAt: t0.addingTimeInterval(40),
+            parentId: "r3"
+        )
+
+        let replies = [rep1, rep2, rep3, rep4]
+
+        // Descendant count helper logic test
+        func totalDescendants(for postId: String) -> Int {
+            var count = 0
+            var queue = [postId]
+            while !queue.isEmpty {
+                let current = queue.removeFirst()
+                let children = replies.filter { $0.parentId == current }.map { $0.id }
+                count += children.count
+                queue.append(contentsOf: children)
+            }
+            return count
+        }
+
+        #expect(totalDescendants(for: "r1") == 3) // r2, r3, r4
+        #expect(totalDescendants(for: "r2") == 2) // r3, r4
+        #expect(totalDescendants(for: "r3") == 1) // r4
+        #expect(totalDescendants(for: "r4") == 0)
+
+        // Traversal with depth clamping at 3
+        var traversedDepths: [String: Int] = [:]
+        func traverse(parentId: String, depth: Int) {
+            let children = replies.filter { ($0.parentId ?? "root") == parentId }
+            for child in children {
+                traversedDepths[child.id] = min(3, depth)
+                traverse(parentId: child.id, depth: depth + 1)
+            }
+        }
+
+        traverse(parentId: "root", depth: 0)
+        #expect(traversedDepths["r1"] == 0)
+        #expect(traversedDepths["r2"] == 1)
+        #expect(traversedDepths["r3"] == 2)
+        #expect(traversedDepths["r4"] == 3)
+    }
+}

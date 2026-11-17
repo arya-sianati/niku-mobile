@@ -61,21 +61,23 @@ public struct MainTabView: View {
             .toolbar(.hidden, for: .tabBar)
             #endif
 
-            // 2. Five-tab navigation bar (always visible)
-            NikuNativeTabBar(
-                selectedTab: $selectedTab,
-                unreadBadgeCount: store.unreadNotificationsCount
-            )
+            // 2. Five-tab navigation bar (hidden when viewing a discussion thread to eliminate IME conflicts and keyboard dead space)
+            if store.activeDiscussionThreadId == nil {
+                NikuNativeTabBar(
+                    selectedTab: $selectedTab,
+                    unreadBadgeCount: store.unreadNotificationsCount
+                )
 
-            // 3. Minimized viewer dock (Telegram-style dock docked below tabs)
-            #if os(iOS)
-            if viewerManager.stack.activeSession == nil && !viewerManager.stack.minimizedSessions.isEmpty {
-                TelegramMinimizedViewerDock(viewerManager: viewerManager)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                // 3. Minimized viewer dock (Telegram-style dock docked below tabs)
+                #if os(iOS)
+                if viewerManager.stack.activeSession == nil && !viewerManager.stack.minimizedSessions.isEmpty {
+                    TelegramMinimizedViewerDock(viewerManager: viewerManager)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                #endif
             }
-            #endif
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .ignoresSafeArea(store.activeDiscussionThreadId != nil ? [] : .keyboard, edges: .bottom)
         .preferredColorScheme(store.persistedState.appearanceMode.preferredColorScheme)
         #if os(iOS)
         .fullScreenCover(

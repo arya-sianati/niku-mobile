@@ -46,6 +46,20 @@ public struct CourseDiscussionsListView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text("Discussions")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    if let course {
+                        Text(course.code)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -286,6 +300,21 @@ public struct DiscussionTopicView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(topic?.title ?? "Discussion")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let course = store.course(id: courseId) {
+                        Text(course.code)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showingNewThreadSheet) {
             if let topic {
                 NewDiscussionThreadSheet(store: store, topic: topic)
@@ -363,6 +392,142 @@ private struct DiscussionThreadRow: View {
 
 // MARK: - Individual Thread View (Nested Replies & Indentation)
 
+public struct DiscussionAvatarView: View {
+    public let name: String
+    public let role: String
+    public let colorToken: CourseColorToken
+    public var size: CGFloat
+
+    public init(name: String, role: String, colorToken: CourseColorToken, size: CGFloat = 32) {
+        self.name = name
+        self.role = role
+        self.colorToken = colorToken
+        self.size = size
+    }
+
+    private var initials: String {
+        let cleanName = name
+            .replacingOccurrences(of: "Prof. ", with: "")
+            .replacingOccurrences(of: "Dr. ", with: "")
+            .replacingOccurrences(of: "Mr. ", with: "")
+            .replacingOccurrences(of: "Ms. ", with: "")
+        let parts = cleanName.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        if parts.count >= 2 {
+            let first = parts.first!.prefix(1)
+            let last = parts.last!.prefix(1)
+            return "\(first)\(last)".uppercased()
+        } else if let first = parts.first, !first.isEmpty {
+            return String(first.prefix(2)).uppercased()
+        }
+        return "U"
+    }
+
+    private var avatarFill: Color {
+        let lower = role.lowercased()
+        if lower.contains("instructor") {
+            return CourseColorToken.indigo.softBackgroundColor
+        } else if lower.contains("assistant") || lower.contains("ta") {
+            return CourseColorToken.teal.softBackgroundColor
+        } else {
+            return colorToken.softBackgroundColor
+        }
+    }
+
+    private var avatarText: Color {
+        let lower = role.lowercased()
+        if lower.contains("instructor") {
+            return CourseColorToken.indigo.textColor
+        } else if lower.contains("assistant") || lower.contains("ta") {
+            return CourseColorToken.teal.textColor
+        } else {
+            return colorToken.textColor
+        }
+    }
+
+    public var body: some View {
+        ZStack {
+            Circle()
+                .fill(avatarFill)
+            Text(initials)
+                .font(.system(size: size * 0.42, weight: .bold))
+                .foregroundStyle(avatarText)
+        }
+        .frame(width: size, height: size)
+        .overlay(
+            Circle()
+                .strokeBorder(avatarText.opacity(0.25), lineWidth: 1)
+        )
+    }
+}
+
+public struct DiscussionRoleBadge: View {
+    public let role: String
+    public let colorToken: CourseColorToken
+
+    public init(role: String, colorToken: CourseColorToken) {
+        self.role = role
+        self.colorToken = colorToken
+    }
+
+    public var body: some View {
+        let lower = role.lowercased()
+        let isInstructor = lower.contains("instructor")
+        let isTA = lower.contains("assistant") || lower.contains("ta")
+
+        HStack(spacing: 3) {
+            if isInstructor {
+                Image(systemName: "graduationcap.fill")
+                    .font(.system(size: 9))
+            } else if isTA {
+                Image(systemName: "person.badge.shield.checkmark.fill")
+                    .font(.system(size: 9))
+            }
+            Text(role)
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(
+            isInstructor ? CourseColorToken.indigo.softBackgroundColor :
+            isTA ? CourseColorToken.teal.softBackgroundColor :
+            NikuTheme.subtleFill
+        )
+        .foregroundStyle(
+            isInstructor ? CourseColorToken.indigo.textColor :
+            isTA ? CourseColorToken.teal.textColor :
+            Color.secondary
+        )
+        .clipShape(Capsule())
+    }
+}
+
+private struct DiscussionAttachmentPills: View {
+    let attachments: [String]
+    let colorToken: CourseColorToken
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(attachments, id: \.self) { item in
+                    HStack(spacing: 4) {
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 10))
+                            .foregroundStyle(colorToken.textColor)
+                        Text(item)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(NikuTheme.subtleFill)
+                    .clipShape(Capsule())
+                }
+            }
+        }
+    }
+}
+
 public struct DiscussionThreadView: View {
     public let store: NikuStore
     public let courseId: String
@@ -371,7 +536,9 @@ public struct DiscussionThreadView: View {
 
     @State private var replyingToPost: DiscussionPost?
     @State private var replyText: String = ""
+    @State private var collapsedPostIds: Set<String> = []
     @FocusState private var isFieldFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(store: NikuStore, courseId: String, topicId: String, threadId: String) {
         self.store = store
@@ -380,8 +547,12 @@ public struct DiscussionThreadView: View {
         self.threadId = threadId
     }
 
-    private var draftKey: String {
-        "reply-\(threadId)"
+    private var currentDraftKey: String {
+        if let replyingTo = replyingToPost {
+            return "reply-\(threadId)-\(replyingTo.id)"
+        } else {
+            return "reply-\(threadId)"
+        }
     }
 
     public var body: some View {
@@ -390,211 +561,349 @@ public struct DiscussionThreadView: View {
         let colorToken = store.courseColor(for: courseId)
         let isLocked = (topic?.isLocked ?? false) || (thread?.isLocked ?? false)
 
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // Original Thread Starter Card
-                    if let thread {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .center, spacing: 8) {
-                                if thread.isPinned {
-                                    Label("Pinned", systemImage: "pin.fill")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(colorToken.textColor)
-                                }
-
-                                Text(thread.title)
-                                    .font(.headline.weight(.bold))
-                                    .foregroundStyle(.primary)
-
-                                Spacer()
-
-                                if thread.isLocked {
-                                    Image(systemName: "lock.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            // Author info row
-                            HStack(spacing: 6) {
-                                Text(thread.starterPost.authorName)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(colorToken.textColor)
-
-                                Text(thread.starterPost.authorRole)
-                                    .font(.caption2)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(colorToken.softBackgroundColor)
-                                    .foregroundStyle(colorToken.textColor)
-                                    .clipShape(Capsule())
-
-                                Spacer()
-
-                                Text(thread.starterPost.postedAt.formatted(.dateTime.month().day().hour().minute()))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Divider()
-
-                            Text(thread.starterPost.body)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-
-                            // Reply to root post button
-                            if !isLocked {
-                                HStack {
-                                    Spacer()
-                                    Button {
-                                        replyingToPost = thread.starterPost
-                                        isFieldFocused = true
-                                    } label: {
-                                        Label("Reply to Thread", systemImage: "arrowshape.turn.up.left.fill")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(colorToken.textColor)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.top, 4)
-                            }
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // Original Thread Starter Card
+                        if let thread {
+                            starterPostCard(thread: thread, colorToken: colorToken, isLocked: isLocked)
+                                .id("starter-card")
                         }
-                        .padding(14)
-                        .nikuCard(padding: 0)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                    }
 
-                    // Replies Section
-                    if let thread {
-                        HStack {
-                            Text("Replies (\(thread.replies.count))")
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-
-                        if thread.replies.isEmpty {
-                            Text("No replies yet. Be the first to reply!")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .nikuCard(padding: 14)
-                                .padding(.horizontal, 16)
-                        } else {
-                            let orderedReplies = buildNestedReplyTree(from: thread.replies, rootId: thread.starterPost.id)
-                            LazyVStack(spacing: 8) {
-                                ForEach(orderedReplies, id: \.post.id) { node in
-                                    DiscussionReplyRow(
-                                        post: node.post,
-                                        depth: node.depth,
-                                        colorToken: colorToken,
-                                        onReply: {
-                                            replyingToPost = node.post
-                                            isFieldFocused = true
-                                        }
-                                    )
-                                }
-                            }
-                            .padding(.horizontal, 16)
+                        // Replies Section
+                        if let thread {
+                            repliesSection(thread: thread, colorToken: colorToken, isLocked: isLocked)
                         }
                     }
+                    .padding(.bottom, 20)
                 }
-                .padding(.bottom, 20)
+                #if os(iOS)
+                .scrollDismissesKeyboard(.interactively)
+                #endif
+
+                // Anchored Bottom Composing Bar
+                if !isLocked {
+                    composingBottomBar(colorToken: colorToken, proxy: proxy)
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                        Text("This thread is locked and cannot receive replies.")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(NikuTheme.cardBackground)
+                }
             }
-
-            // Anchored Bottom Composing Bar
-            if !isLocked {
-                composingBottomBar(colorToken: colorToken)
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "lock.fill")
-                    Text("This thread is locked and cannot receive replies.")
+            .onChange(of: isFieldFocused) { _, focused in
+                if focused {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            if let replyingTo = replyingToPost {
+                                proxy.scrollTo(replyingTo.id, anchor: .bottom)
+                            } else if let last = thread?.replies.last {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            } else {
+                                proxy.scrollTo("starter-card", anchor: .bottom)
+                            }
+                        }
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .background(.bar)
             }
         }
         .background(NikuTheme.groupedBackground)
-        .navigationTitle(thread?.title ?? "Thread")
+        .navigationTitle("Thread")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text("Thread")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    if let course = store.course(id: courseId) {
+                        Text(course.code)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
         .onAppear {
-            if let saved = store.discussionDraft(forKey: draftKey) {
+            store.activeDiscussionThreadId = threadId
+            if let saved = store.discussionDraft(forKey: currentDraftKey) {
                 replyText = saved
+            }
+        }
+        .onDisappear {
+            if store.activeDiscussionThreadId == threadId {
+                store.activeDiscussionThreadId = nil
             }
         }
     }
 
-    private func composingBottomBar(colorToken: CourseColorToken) -> some View {
-        VStack(spacing: 6) {
-            if let replyingTo = replyingToPost {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrowshape.turn.up.left.fill")
+    private func starterPostCard(thread: DiscussionThread, colorToken: CourseColorToken, isLocked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Header: Avatar, Name, Role badge, Timestamp, Status Icons
+            HStack(alignment: .center, spacing: 10) {
+                DiscussionAvatarView(
+                    name: thread.starterPost.authorName,
+                    role: thread.starterPost.authorRole,
+                    colorToken: colorToken,
+                    size: 34
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(thread.starterPost.authorName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+
+                        DiscussionRoleBadge(
+                            role: thread.starterPost.authorRole,
+                            colorToken: colorToken
+                        )
+                    }
+
+                    Text(thread.starterPost.postedAt.formatted(.dateTime.month().day().hour().minute()))
                         .font(.caption2)
-                        .foregroundStyle(colorToken.textColor)
-                    Text("Replying to \(replyingTo.authorName)")
-                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if thread.isPinned {
+                    Label("Pinned", systemImage: "pin.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(colorToken.textColor)
+                }
+
+                if thread.isLocked {
+                    Image(systemName: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Complete thread title wrapped inside page content (multiline wrapping)
+            Text(thread.title)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Divider()
+
+            // Post body
+            Text(thread.starterPost.body)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // Attachments
+            if !thread.starterPost.attachments.isEmpty {
+                DiscussionAttachmentPills(attachments: thread.starterPost.attachments, colorToken: colorToken)
+            }
+
+            // Action
+            if !isLocked {
+                HStack {
                     Spacer()
                     Button {
-                        replyingToPost = nil
+                        setReplyTarget(thread.starterPost)
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Label("Reply to Thread", systemImage: "arrowshape.turn.up.left.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(colorToken.textColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Reply to Thread")
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(14)
+        .nikuCard(padding: 0, cornerRadius: 12)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private func repliesSection(thread: DiscussionThread, colorToken: CourseColorToken, isLocked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Replies (\(thread.replies.count))")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+
+                if !collapsedPostIds.isEmpty {
+                    Button {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            collapsedPostIds.removeAll()
+                        }
+                    } label: {
+                        Text("Expand All")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(colorToken.textColor)
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+
+            if thread.replies.isEmpty {
+                Text("No replies yet. Be the first to reply!")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .nikuCard(padding: 14, cornerRadius: 12)
+                    .padding(.horizontal, 16)
+            } else {
+                let orderedReplies = buildNestedReplyTree(
+                    from: thread.replies,
+                    rootId: thread.starterPost.id,
+                    collapsedIds: collapsedPostIds
+                )
+                LazyVStack(spacing: 8) {
+                    ForEach(orderedReplies, id: \.post.id) { node in
+                        let childCount = directChildCount(for: node.post.id, in: thread.replies)
+                        let totalDescendants = totalDescendantCount(for: node.post.id, in: thread.replies)
+                        let isCollapsed = collapsedPostIds.contains(node.post.id)
+
+                        DiscussionReplyRow(
+                            post: node.post,
+                            depth: node.depth,
+                            colorToken: colorToken,
+                            hasChildren: childCount > 0,
+                            totalDescendants: totalDescendants,
+                            isCollapsed: isCollapsed,
+                            isLocked: isLocked,
+                            onToggleCollapse: {
+                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                    if isCollapsed {
+                                        collapsedPostIds.remove(node.post.id)
+                                    } else {
+                                        collapsedPostIds.insert(node.post.id)
+                                    }
+                                }
+                            },
+                            onReply: {
+                                setReplyTarget(node.post)
+                            }
+                        )
+                        .id(node.post.id)
+                    }
+                }
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func setReplyTarget(_ target: DiscussionPost?) {
+        store.saveDiscussionDraft(forKey: currentDraftKey, draft: replyText)
+
+        replyingToPost = target
+
+        let newKey = target != nil ? "reply-\(threadId)-\(target!.id)" : "reply-\(threadId)"
+        if let saved = store.discussionDraft(forKey: newKey) {
+            replyText = saved
+        } else if target != nil && !replyText.isEmpty {
+            // Keep typing if no previous draft for this target
+        } else {
+            replyText = ""
+        }
+
+        isFieldFocused = true
+    }
+
+    private func composingBottomBar(colorToken: CourseColorToken, proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 0) {
+            if let replyingTo = replyingToPost {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrowshape.turn.up.left.fill")
+                        .font(.caption2)
+                        .foregroundStyle(colorToken.textColor)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Replying to \(replyingTo.authorName)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(replyingTo.body)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            setReplyTarget(nil)
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel reply to \(replyingTo.authorName)")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(colorToken.softBackgroundColor)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            HStack(spacing: 10) {
+            Divider()
+
+            HStack(alignment: .bottom, spacing: 10) {
                 TextField(
                     replyingToPost != nil ? "Write a reply to \(replyingToPost!.authorName)…" : "Write a reply to thread…",
                     text: $replyText,
                     axis: .vertical
                 )
-                .lineLimit(1...4)
+                .lineLimit(1...5)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color(.secondarySystemBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .focused($isFieldFocused)
                 .onChange(of: replyText) { _, newValue in
-                    store.saveDiscussionDraft(forKey: draftKey, draft: newValue)
+                    store.saveDiscussionDraft(forKey: currentDraftKey, draft: newValue)
                 }
 
                 Button {
-                    submitReply()
+                    submitReply(proxy: proxy)
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 30))
+                        .font(.system(size: 32))
                         .foregroundStyle(replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary.opacity(0.4) : colorToken.color)
                 }
                 .buttonStyle(.plain)
                 .disabled(replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send reply")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(NikuTheme.cardBackground)
         }
-        .background(.bar)
+        .background(NikuTheme.cardBackground)
+        .overlay(
+            Rectangle()
+                .frame(height: 0.5)
+                .foregroundStyle(Color.primary.opacity(0.12)),
+            alignment: .top
+        )
     }
 
-    private func submitReply() {
+    private func submitReply(proxy: ScrollViewProxy) {
         let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        _ = store.addThreadReply(
+        let newPost = store.addThreadReply(
             topicId: topicId,
             threadId: threadId,
             parentPostId: replyingToPost?.id,
@@ -602,10 +911,32 @@ public struct DiscussionThreadView: View {
             body: trimmed
         )
 
+        store.clearDiscussionDraft(forKey: currentDraftKey)
         replyText = ""
         replyingToPost = nil
         isFieldFocused = false
-        store.clearDiscussionDraft(forKey: draftKey)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                proxy.scrollTo(newPost.id, anchor: .bottom)
+            }
+        }
+    }
+
+    private func directChildCount(for postId: String, in replies: [DiscussionPost]) -> Int {
+        replies.filter { $0.parentId == postId }.count
+    }
+
+    private func totalDescendantCount(for postId: String, in replies: [DiscussionPost]) -> Int {
+        var count = 0
+        var queue = [postId]
+        while !queue.isEmpty {
+            let current = queue.removeFirst()
+            let children = replies.filter { $0.parentId == current }.map { $0.id }
+            count += children.count
+            queue.append(contentsOf: children)
+        }
+        return count
     }
 
     /// Tree structure representing nested replies with visual depth capped at sensible max depth (3)
@@ -614,17 +945,22 @@ public struct DiscussionThreadView: View {
         let depth: Int
     }
 
-    private func buildNestedReplyTree(from replies: [DiscussionPost], rootId: String) -> [ReplyNode] {
+    private func buildNestedReplyTree(
+        from replies: [DiscussionPost],
+        rootId: String,
+        collapsedIds: Set<String>
+    ) -> [ReplyNode] {
         var result: [ReplyNode] = []
         let childrenByParent = Dictionary(grouping: replies) { $0.parentId ?? rootId }
 
         func traverse(parentId: String, depth: Int) {
             guard let children = childrenByParent[parentId] else { return }
             for child in children {
-                // Max sensible visual depth capped at 3
                 let clampedDepth = min(3, depth)
                 result.append(ReplyNode(post: child, depth: clampedDepth))
-                traverse(parentId: child.id, depth: depth + 1)
+                if !collapsedIds.contains(child.id) {
+                    traverse(parentId: child.id, depth: depth + 1)
+                }
             }
         }
 
@@ -645,42 +981,57 @@ private struct DiscussionReplyRow: View {
     let post: DiscussionPost
     let depth: Int
     let colorToken: CourseColorToken
+    let hasChildren: Bool
+    let totalDescendants: Int
+    let isCollapsed: Bool
+    let isLocked: Bool
+    let onToggleCollapse: () -> Void
     let onReply: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            // Visual indentation: 16pt per level, max depth 3
+            // Visual indentation: 14pt per level, max depth 3 with subtle guide line
             if depth > 0 {
-                HStack(spacing: 6) {
+                HStack(spacing: 0) {
                     ForEach(0..<depth, id: \.self) { _ in
                         Rectangle()
-                            .fill(Color.secondary.opacity(0.2))
-                            .frame(width: 2)
+                            .fill(Color.secondary.opacity(0.25))
+                            .frame(width: 1.5)
                             .padding(.vertical, 4)
+                            .frame(width: 14, alignment: .leading)
                     }
                 }
                 .frame(width: CGFloat(depth * 14))
-                .padding(.trailing, 6)
+                .padding(.trailing, 4)
             }
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Text(post.authorName)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 8) {
+                // Header: Avatar, Name & Role, Timestamp
+                HStack(alignment: .center, spacing: 8) {
+                    DiscussionAvatarView(
+                        name: post.authorName,
+                        role: post.authorRole,
+                        colorToken: colorToken,
+                        size: 26
+                    )
 
-                    Text(post.authorRole)
-                        .font(.caption2)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(colorToken.softBackgroundColor)
-                        .foregroundStyle(colorToken.textColor)
-                        .clipShape(Capsule())
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(post.authorName)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.primary)
 
-                    if let replyingTo = post.replyingToAuthor {
-                        Text("replied to \(replyingTo)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            DiscussionRoleBadge(
+                                role: post.authorRole,
+                                colorToken: colorToken
+                            )
+                        }
+
+                        if let replyingTo = post.replyingToAuthor {
+                            Text("replied to \(replyingTo)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     Spacer()
@@ -690,23 +1041,53 @@ private struct DiscussionReplyRow: View {
                         .foregroundStyle(.secondary)
                 }
 
+                // Body
                 Text(post.body)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                HStack {
-                    Spacer()
-                    Button(action: onReply) {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(colorToken.textColor)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Reply to \(post.authorName)")
+                // Attachments
+                if !post.attachments.isEmpty {
+                    DiscussionAttachmentPills(attachments: post.attachments, colorToken: colorToken)
                 }
+
+                // Footer controls: Collapsible toggle + Reply button
+                HStack(alignment: .center) {
+                    if hasChildren {
+                        Button(action: onToggleCollapse) {
+                            HStack(spacing: 4) {
+                                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                                    .font(.system(size: 8, weight: .bold))
+                                Text(isCollapsed ? "\(totalDescendants) \(totalDescendants == 1 ? "reply" : "replies") hidden" : "Collapse branch")
+                                    .font(.caption2.weight(.medium))
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(NikuTheme.subtleFill)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isCollapsed ? "Expand \(totalDescendants) replies" : "Collapse replies branch")
+                    }
+
+                    Spacer()
+
+                    if !isLocked {
+                        Button(action: onReply) {
+                            Label("Reply", systemImage: "arrowshape.turn.up.left")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(colorToken.textColor)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Reply to \(post.authorName)")
+                    }
+                }
+                .padding(.top, 2)
             }
             .padding(10)
-            .nikuCard(padding: 0)
+            .nikuCard(padding: 0, cornerRadius: 10)
         }
     }
 }
