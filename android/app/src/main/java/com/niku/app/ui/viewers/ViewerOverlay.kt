@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -245,6 +246,11 @@ fun ViewerOverlay(
                     onUpdateItem = updater,
                     modifier = Modifier.weight(1f)
                 )
+                ViewerKind.DISCUSSION_DRAFT -> {
+                    LaunchedEffect(viewer.id) {
+                        state.restoreDiscussionViewerSession(viewer)
+                    }
+                }
             }
         }
     }
@@ -280,10 +286,10 @@ fun MinimizedViewerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenSwitcher)
+                    .clickable(onClick = onRestoreTop)
                     .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                     .semantics {
-                        contentDescription = "Minimized viewer ${top.title}. Tap to manage viewers."
+                        contentDescription = "Minimized viewer ${top.title}. Tap to restore."
                     },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -303,7 +309,11 @@ fun MinimizedViewerBar(
                     )
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onRestoreTop)
+                ) {
                     Text(
                         text = top.title,
                         style = MaterialTheme.typography.labelLarge,
@@ -312,7 +322,7 @@ fun MinimizedViewerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = sessionProgressHint(top),
+                        text = if (top.kind == ViewerKind.DISCUSSION_DRAFT && top.subtitle.isNotBlank()) top.subtitle else sessionProgressHint(top),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -504,10 +514,38 @@ fun CloseActiveQuizConfirmDialog(
     )
 }
 
+@Composable
+fun DiscardDraftConfirmDialog(
+    session: ViewerItem,
+    onConfirmDiscard: () -> Unit,
+    onKeepEditing: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onKeepEditing,
+        title = { Text("Discard Draft?") },
+        text = {
+            Text("Are you sure you want to discard your unsent reply draft for ${session.title}? Your text will be lost.")
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirmDiscard
+            ) {
+                Text("Discard", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeepEditing) {
+                Text("Keep Editing")
+            }
+        }
+    )
+}
+
 private fun viewerKindIcon(kind: ViewerKind): ImageVector = when (kind) {
     ViewerKind.PDF, ViewerKind.DOCUMENT -> NikuIcons.Document
     ViewerKind.VIDEO -> Icons.Filled.PlayArrow
     ViewerKind.WEB -> NikuIcons.Globe
+    ViewerKind.DISCUSSION_DRAFT -> NikuIcons.Chat
 }
 
 private fun sessionProgressHint(item: ViewerItem): String = when (item.kind) {
@@ -526,5 +564,13 @@ private fun sessionProgressHint(item: ViewerItem): String = when (item.kind) {
         "Active quiz session (in memory only)"
     } else {
         item.webTitle ?: "Web resource"
+    }
+    ViewerKind.DISCUSSION_DRAFT -> {
+        val snippet = if (item.replyTargetAuthor != null) {
+            "To ${item.replyTargetAuthor}: ${item.draftText.trim().replace("\n", " ")}"
+        } else {
+            item.draftText.trim().replace("\n", " ")
+        }
+        if (snippet.isNotBlank()) snippet else "Draft in progress"
     }
 }
