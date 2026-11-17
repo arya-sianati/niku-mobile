@@ -95,8 +95,7 @@ fun CourseDetailScreen(
     val isFavorite = state.isCourseFavorite(course.id)
     val announcements = state.announcementsForCourse(course.id)
     val isDiscussionActive = state.activeDiscussionThreadId != null || state.activeDiscussionTopicId != null
-    val isAnnouncementActive = state.activeMoreToolKind == CourseMoreToolKind.ANNOUNCEMENTS
-    val hasCustomSubscreenTopBar = isDiscussionActive || isAnnouncementActive
+    val hasCustomSubscreenTopBar = isDiscussionActive
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

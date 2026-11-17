@@ -176,6 +176,32 @@ class NikuStateHolder(
     )
         private set
 
+    init {
+        // Register any persisted non-blank discussion drafts into viewerManager
+        persisted.discussionDraftRecords.values.filter { it.text.isNotBlank() }.forEach { draft ->
+            val course = courseById(draft.courseId)
+            val thread = discussionThreadById(draft.threadId)
+            val colorToken = courseColor(draft.courseId)
+            val courseCode = course?.code ?: draft.courseId.uppercase()
+            val threadTitle = thread?.title ?: "Discussion Thread"
+            val item = ViewerItem(
+                id = draft.key,
+                title = "Reply draft · $courseCode",
+                subtitle = threadTitle,
+                kind = ViewerKind.DISCUSSION_DRAFT,
+                courseColorToken = colorToken,
+                sourceReference = draft.key,
+                draftText = draft.text,
+                courseId = draft.courseId,
+                topicId = draft.topicId,
+                threadId = draft.threadId,
+                replyTargetId = draft.replyTargetId,
+                replyTargetAuthor = draft.replyTargetAuthor
+            )
+            viewerManager.registerDiscussionDraft(item)
+        }
+    }
+
     // --- Session-scoped navigation & transient states ---
     var selectedTab by mutableStateOf(AppTab.HOME)
         private set
@@ -1307,6 +1333,8 @@ class NikuStateHolder(
         val stableKey = DiscussionDraft.buildKey(institution.id, courseId, topicId, threadId, parentReplyId)
         val updatedRecords = persisted.discussionDraftRecords - stableKey - draftKey
         updatePersisted { copy(userPostReplies = updated, discussionDrafts = updatedDrafts, discussionDraftRecords = updatedRecords) }
+        viewerManager.removeDiscussionDraft(stableKey)
+        viewerManager.removeDiscussionDraft(draftKey)
         return newReply
     }
 
@@ -1324,6 +1352,31 @@ class NikuStateHolder(
             persisted.discussionDrafts + (key to draft.text) + (legacyKey to draft.text)
         }
         updatePersisted { copy(discussionDraftRecords = updatedRecords, discussionDrafts = updatedLegacy) }
+
+        if (draft.text.isBlank()) {
+            viewerManager.removeDiscussionDraft(key)
+        } else {
+            val course = courseById(draft.courseId)
+            val thread = discussionThreadById(draft.threadId)
+            val colorToken = courseColor(draft.courseId)
+            val courseCode = course?.code ?: draft.courseId.uppercase()
+            val threadTitle = thread?.title ?: "Discussion Thread"
+            val item = ViewerItem(
+                id = key,
+                title = "Reply draft · $courseCode",
+                subtitle = threadTitle,
+                kind = ViewerKind.DISCUSSION_DRAFT,
+                courseColorToken = colorToken,
+                sourceReference = key,
+                draftText = draft.text,
+                courseId = draft.courseId,
+                topicId = draft.topicId,
+                threadId = draft.threadId,
+                replyTargetId = draft.replyTargetId,
+                replyTargetAuthor = draft.replyTargetAuthor
+            )
+            viewerManager.registerDiscussionDraft(item)
+        }
     }
 
     fun discardDiscussionDraft(key: String) {
@@ -1338,6 +1391,7 @@ class NikuStateHolder(
             persisted.discussionDrafts - key
         }
         updatePersisted { copy(discussionDraftRecords = updatedRecords, discussionDrafts = updatedLegacy) }
+        viewerManager.removeDiscussionDraft(key)
     }
 
     fun allDiscussionDrafts(): List<DiscussionDraft> {
@@ -1365,6 +1419,21 @@ class NikuStateHolder(
         selectedTab = AppTab.COURSES
         openCourseDiscussions(draft.courseId, topicId = draft.topicId, threadId = draft.threadId)
         activeDiscussionReplyTargetId = draft.replyTargetId
+        viewerManager.promoteSession(draft.key)
+        viewerManager.activeDiscussionDraftId = draft.key
+    }
+
+    fun restoreDiscussionViewerSession(session: ViewerItem) {
+        if (session.kind != ViewerKind.DISCUSSION_DRAFT) return
+        val courseId = session.courseId ?: return
+        selectedTab = AppTab.COURSES
+        openCourseDiscussions(courseId, topicId = session.topicId, threadId = session.threadId)
+        activeDiscussionReplyTargetId = session.replyTargetId
+        if (viewerManager.activeViewerId != null) {
+            viewerManager.minimizeActive()
+        }
+        viewerManager.promoteSession(session.id)
+        viewerManager.activeDiscussionDraftId = session.id
     }
 
     fun saveDiscussionDraft(key: String, draft: String) {

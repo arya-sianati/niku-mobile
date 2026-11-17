@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -665,6 +666,15 @@ private fun DiscussionThreadDetailView(
     }
     var showDiscardDraftDialog by remember { mutableStateOf(false) }
 
+    DisposableEffect(stableKey) {
+        state.viewerManager.activeDiscussionDraftId = stableKey
+        onDispose {
+            if (state.viewerManager.activeDiscussionDraftId == stableKey) {
+                state.viewerManager.activeDiscussionDraftId = null
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // ONE compact thread navigation toolbar with subtle course/topic breadcrumb context
         Surface(
@@ -921,8 +931,11 @@ private fun DiscussionThreadDetailView(
                 border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.ime.union(
+                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                        )
+                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -1049,6 +1062,7 @@ private fun DiscussionThreadDetailView(
                                 if (replyInput.isNotBlank()) {
                                     val trimmed = replyInput.trim()
                                     val pId = replyingToTarget?.parentReplyId
+                                    state.discardDiscussionDraft(stableKey)
                                     replyInput = ""
                                     replyingToTarget = null
                                     state.activeDiscussionReplyTargetId = null
@@ -1080,8 +1094,11 @@ private fun DiscussionThreadDetailView(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.ime.union(
+                            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                        )
+                    )
                     .padding(14.dp)
             ) {
                 Text(
@@ -1363,8 +1380,6 @@ private fun NestedReplyCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(1.dp))
                     }
 
                     if (!isLocked) {

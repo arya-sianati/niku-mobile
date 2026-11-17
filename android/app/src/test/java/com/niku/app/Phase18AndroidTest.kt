@@ -4,9 +4,13 @@ import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.InMemoryPersistenceStore
 import com.niku.app.model.Announcement
 import com.niku.app.model.AnnouncementAttachment
+import com.niku.app.model.ContentType
+import com.niku.app.model.CourseColorToken
 import com.niku.app.model.CourseMoreToolKind
 import com.niku.app.model.DiscussionDraft
 import com.niku.app.model.MoreToolKind
+import com.niku.app.model.ViewerItem
+import com.niku.app.model.ViewerKind
 import com.niku.app.state.AppTab
 import com.niku.app.state.CourseSection
 import com.niku.app.state.NikuStateHolder
@@ -363,5 +367,188 @@ class Phase18AndroidTest {
         assertNull(extractYouTubeId("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"))
         assertNull(extractYouTubeId("https://instructure.brightspace.test/lecture1.pdf"))
         assertNull(extractYouTubeId(""))
+    }
+
+    // =========================================================================
+    // 5. Phase 1.8.1 Fixes Verification
+    // =========================================================================
+
+    @Test
+    fun test12_announcementCourseHeaderHierarchy() {
+        val state = createTestState()
+        val courseId = "cs-4120"
+
+        // Open Announcements list
+        state.openCourseAnnouncements(courseId)
+        assertEquals(courseId, state.selectedCourseId)
+        assertEquals(CourseMoreToolKind.ANNOUNCEMENTS, state.activeMoreToolKind)
+        assertNull(state.activeDiscussionThreadId)
+        assertNull(state.activeDiscussionTopicId)
+
+        // Course header back exits course
+        state.closeCourse()
+        assertNull(state.selectedCourseId)
+
+        // Open Announcement detail
+        val announcement = state.announcementsForCourse(courseId).first()
+        state.openCourseAnnouncementDetail(courseId, announcement.id)
+        assertEquals(announcement.id, state.activeAnnouncementId)
+        assertNull(state.activeDiscussionThreadId)
+        assertNull(state.activeDiscussionTopicId)
+
+        // Local back returns to Announcement list
+        state.closeAnnouncementDetail()
+        assertNull(state.activeAnnouncementId)
+        assertEquals(CourseMoreToolKind.ANNOUNCEMENTS, state.activeMoreToolKind)
+    }
+
+    @Test
+    fun test13_videoPlaybackRealSourcesAndYouTubeId() {
+        val repo = DemoAcademicRepository(timeZone = tz)
+        val snapshot = repo.loadSnapshot(referenceNowMillis = testClockMillis)
+
+        // Verify item-cs4120-video has real MP4 URL
+        val videoItem = snapshot.modules.flatMap { it.submodules }.flatMap { it.items }.firstOrNull { it.id == "item-cs4120-video" }
+        assertNotNull(videoItem)
+        assertEquals(ContentType.VIDEO, videoItem?.type)
+        assertEquals("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", videoItem?.urlOrReference)
+
+        // Verify announcement YouTube attachment has verified embed-enabled URL
+        val announcement = snapshot.announcements.firstOrNull { it.id == "ann-cs4120-2" }
+        assertNotNull(announcement)
+        val ytAttachment = announcement?.attachments?.firstOrNull { it.type == "video/youtube" }
+        assertNotNull(ytAttachment)
+        assertEquals("https://www.youtube.com/watch?v=kJQP7kiw5Fk", ytAttachment?.url)
+        assertEquals("kJQP7kiw5Fk", extractYouTubeId(ytAttachment!!.url))
+    }
+
+    @Test
+    fun test14_discussionDraftViewerSessionsNativeIntegration() {
+        val state = createTestState()
+        val accountId = state.institution.id
+        val courseId = "cs-4120"
+        val topicId = "top-4120-1"
+        val threadId = "thr-4120-1"
+
+        // 1. Verify ViewerKind.DISCUSSION_DRAFT
+        assertEquals("Discussion Draft", ViewerKind.DISCUSSION_DRAFT.label)
+
+        // 2. Save discussion draft
+        val stableKey = DiscussionDraft.buildKey(accountId, courseId, topicId, threadId, null)
+        val draft = DiscussionDraft(
+            accountId = accountId,
+            courseId = courseId,
+            topicId = topicId,
+            threadId = threadId,
+            replyTargetId = null,
+            replyTargetAuthor = null,
+            text = "Testing discussion draft session persistence",
+            updatedAtMillis = testClockMillis
+        )
+        state.saveDiscussionDraftRecord(draft)
+
+        // 3. Verify session was registered in ViewerSessionManager
+        val draftSession = state.viewerManager.sessions.firstOrNull { it.id == stableKey }
+        assertNotNull("Draft must be registered in viewerManager.sessions", draftSession)
+        assertEquals(ViewerKind.DISCUSSION_DRAFT, draftSession?.kind)
+        assertEquals("Testing discussion draft session persistence", draftSession?.draftText)
+        assertEquals("Reply draft · CS 4120", draftSession?.title)
+
+        // 4. When viewing this thread, activeDiscussionDraftId excludes it from minimizedSessions
+        state.viewerManager.activeDiscussionDraftId = stableKey
+        assertFalse(state.viewerManager.minimizedSessions.any { it.id == stableKey })
+
+        // 5. When user navigates away, activeDiscussionDraftId is cleared -> it appears in minimizedSessions
+        state.viewerManager.activeDiscussionDraftId = null
+        assertTrue(state.viewerManager.minimizedSessions.any { it.id == stableKey })
+
+        // 6. Open a PDF viewer: both PDF and discussion draft coexist in viewerManager
+        val pdfItem = ViewerItem(
+            id = "test-pdf-1",
+            title = "Lecture 1 Notes",
+            subtitle = "CS 4120",
+            kind = ViewerKind.PDF,
+            courseColorToken = CourseColorToken.COBALT,
+            sourceReference = "https://demo.test/lecture1.pdf"
+        )
+        state.viewerManager.open(pdfItem)
+        assertEquals("test-pdf-1", state.viewerManager.activeViewerId)
+        // Minimized sessions still contains the discussion draft!
+        assertTrue(state.viewerManager.minimizedSessions.any { it.id == stableKey })
+
+        // Minimize PDF: both coexist in minimizedSessions
+        state.viewerManager.minimizeActive()
+        assertEquals(2, state.viewerManager.minimizedSessions.size)
+        assertTrue(state.viewerManager.minimizedSessions.any { it.id == "test-pdf-1" })
+        assertTrue(state.viewerManager.minimizedSessions.any { it.id == stableKey })
+
+        // 7. Restore discussion draft session
+        state.restoreDiscussionViewerSession(draftSession!!)
+        assertEquals(AppTab.COURSES, state.selectedTab)
+        assertEquals(courseId, state.selectedCourseId)
+        assertEquals(CourseMoreToolKind.DISCUSSIONS, state.activeMoreToolKind)
+        assertEquals(topicId, state.activeDiscussionTopicId)
+        assertEquals(threadId, state.activeDiscussionThreadId)
+        assertEquals(stableKey, state.viewerManager.activeDiscussionDraftId)
+
+        // 8. Close / discard confirmation behavior
+        val closeSuccessImmediately = state.viewerManager.requestClose(stableKey)
+        // Since draft text is non-blank, it should require confirmation
+        assertFalse("Closing non-empty draft must require confirmation", closeSuccessImmediately)
+        assertEquals(stableKey, state.viewerManager.pendingCloseConfirmationSession?.id)
+
+        // Confirm discard
+        state.discardDiscussionDraft(stableKey)
+        assertNull(state.persisted.discussionDraftRecords[stableKey])
+        assertFalse(state.viewerManager.sessions.any { it.id == stableKey })
+    }
+
+    @Test
+    fun test15_postingReplyClearsOnlyThatDraftSession() {
+        val state = createTestState()
+        val accountId = state.institution.id
+
+        // Create two separate drafts on actual demo threads
+        val key1 = DiscussionDraft.buildKey(accountId, "cs-4120", "top-4120-1", "thr-4120-1", null)
+        val key2 = DiscussionDraft.buildKey(accountId, "cs-4120", "top-4120-1", "thr-4120-2", null)
+
+        state.saveDiscussionDraftRecord(
+            DiscussionDraft(
+                accountId = accountId,
+                courseId = "cs-4120",
+                topicId = "top-4120-1",
+                threadId = "thr-4120-1",
+                replyTargetId = null,
+                replyTargetAuthor = null,
+                text = "CS draft on thr-1",
+                updatedAtMillis = testClockMillis
+            )
+        )
+        state.saveDiscussionDraftRecord(
+            DiscussionDraft(
+                accountId = accountId,
+                courseId = "cs-4120",
+                topicId = "top-4120-1",
+                threadId = "thr-4120-2",
+                replyTargetId = null,
+                replyTargetAuthor = null,
+                text = "CS draft on thr-2",
+                updatedAtMillis = testClockMillis
+            )
+        )
+
+        assertEquals(2, state.viewerManager.sessions.size)
+
+        // Post reply to thr-4120-1
+        state.addDiscussionPostReply(
+            threadId = "thr-4120-1",
+            parentReplyId = null,
+            body = "CS draft posted"
+        )
+
+        // Key1 session should be cleared, Key2 session must remain!
+        assertFalse(state.viewerManager.sessions.any { it.id == key1 })
+        assertTrue(state.viewerManager.sessions.any { it.id == key2 })
+        assertEquals(1, state.viewerManager.sessions.size)
     }
 }

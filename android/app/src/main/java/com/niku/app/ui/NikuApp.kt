@@ -66,7 +66,9 @@ import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.NikuTheme
 import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
+import com.niku.app.model.ViewerKind
 import com.niku.app.ui.viewers.CloseActiveQuizConfirmDialog
+import com.niku.app.ui.viewers.DiscardDraftConfirmDialog
 import com.niku.app.ui.viewers.MinimizedViewerBar
 import com.niku.app.ui.viewers.MinimizedViewerSwitcherSheet
 import com.niku.app.ui.viewers.ViewerOverlay
@@ -143,7 +145,14 @@ fun NikuApp(
                         MinimizedViewerBar(
                             sessions = minimizedSessions,
                             onRestoreTop = {
-                                minimizedSessions.firstOrNull()?.let { state.viewerManager.restore(it.id) }
+                                minimizedSessions.firstOrNull()?.let { top ->
+                                    if (top.kind == ViewerKind.DISCUSSION_DRAFT) {
+                                        state.closeTaskDetail()
+                                        state.restoreDiscussionViewerSession(top)
+                                    } else {
+                                        state.viewerManager.restore(top.id)
+                                    }
+                                }
                             },
                             onOpenSwitcher = { showViewerSwitcher = true },
                             onRequestCloseTop = {
@@ -164,8 +173,7 @@ fun NikuApp(
             } else {
                 val unreadCount = state.unreadNotificationCount()
                 val hideBottomNav = state.activeDiscussionThreadId != null
-                val activeDrafts = state.activeDiscussionDraftsForDock()
-                val hasBottomDock = activeViewer == null && (minimizedSessions.isNotEmpty() || activeDrafts.isNotEmpty())
+                val hasBottomDock = activeViewer == null && minimizedSessions.isNotEmpty()
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.background,
@@ -235,18 +243,16 @@ fun NikuApp(
                                         }
                                     }
                                 }
-                                if (activeViewer == null && activeDrafts.isNotEmpty()) {
-                                    DiscussionDraftsDock(
-                                        drafts = activeDrafts,
-                                        state = state
-                                    )
-                                }
                                 if (activeViewer == null && minimizedSessions.isNotEmpty()) {
                                     MinimizedViewerBar(
                                         sessions = minimizedSessions,
                                         onRestoreTop = {
-                                            minimizedSessions.firstOrNull()?.let {
-                                                state.viewerManager.restore(it.id)
+                                            minimizedSessions.firstOrNull()?.let { top ->
+                                                if (top.kind == ViewerKind.DISCUSSION_DRAFT) {
+                                                    state.restoreDiscussionViewerSession(top)
+                                                } else {
+                                                    state.viewerManager.restore(top.id)
+                                                }
                                             }
                                         },
                                         onOpenSwitcher = { showViewerSwitcher = true },
@@ -305,7 +311,12 @@ fun NikuApp(
                 sessions = minimizedSessions,
                 onRestore = { id ->
                     showViewerSwitcher = false
-                    state.viewerManager.restore(id)
+                    val target = state.viewerManager.sessions.firstOrNull { it.id == id }
+                    if (target?.kind == ViewerKind.DISCUSSION_DRAFT) {
+                        state.restoreDiscussionViewerSession(target)
+                    } else {
+                        state.viewerManager.restore(id)
+                    }
                 },
                 onRequestClose = { id ->
                     state.viewerManager.requestClose(id)
@@ -316,11 +327,23 @@ fun NikuApp(
 
         val pendingClose = state.viewerManager.pendingCloseConfirmationSession
         if (pendingClose != null) {
-            CloseActiveQuizConfirmDialog(
-                session = pendingClose,
-                onConfirmClose = { state.viewerManager.confirmClosePending() },
-                onKeepOpen = { state.viewerManager.dismissClosePending() }
-            )
+            if (pendingClose.kind == ViewerKind.DISCUSSION_DRAFT) {
+                DiscardDraftConfirmDialog(
+                    session = pendingClose,
+                    onConfirmDiscard = {
+                        state.discardDiscussionDraft(pendingClose.id)
+                    },
+                    onKeepEditing = {
+                        state.viewerManager.dismissClosePending()
+                    }
+                )
+            } else {
+                CloseActiveQuizConfirmDialog(
+                    session = pendingClose,
+                    onConfirmClose = { state.viewerManager.confirmClosePending() },
+                    onKeepOpen = { state.viewerManager.dismissClosePending() }
+                )
+            }
         }
     }
 }

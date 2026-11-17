@@ -510,7 +510,8 @@ enum class ViewerKind(val label: String) {
     PDF("PDF"),
     DOCUMENT("Document"),
     VIDEO("Video"),
-    WEB("Web")
+    WEB("Web"),
+    DISCUSSION_DRAFT("Discussion Draft")
 }
 
 data class ViewerItem(
@@ -535,5 +536,11 @@ data class ViewerItem(
     val webCurrentUrl: String? = null,
     val webTitle: String? = null,
     val webCanGoBack: Boolean = false,
-    val webCanGoForward: Boolean = false
+    val webCanGoForward: Boolean = false,
+    val courseId: String? = null,
+    val topicId: String? = null,
+    val threadId: String? = null,
+    val replyTargetId: String? = null,
+    val replyTargetAuthor: String? = null,
+    val draftText: String = ""
 )

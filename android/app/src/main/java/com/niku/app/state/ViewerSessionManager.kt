@@ -4,11 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.niku.app.model.ViewerItem
+import com.niku.app.model.ViewerKind
 
 /**
  * Pure-Kotlin viewer pool & Telegram-style minimized bar session manager.
  * Unlimited sessions permitted without silent eviction, state
- * preservation across minimize/restore, and active quiz/form close warnings.
+ * preservation across minimize/restore, active quiz/form close warnings,
+ * and native discussion reply draft sessions.
  */
 class ViewerSessionManager(
     val maxSessions: Int = Int.MAX_VALUE,
@@ -20,6 +22,8 @@ class ViewerSessionManager(
     var activeViewerId by mutableStateOf<String?>(null)
         private set
 
+    var activeDiscussionDraftId by mutableStateOf<String?>(null)
+
     var pendingCloseConfirmationSession by mutableStateOf<ViewerItem?>(null)
         private set
 
@@ -27,10 +31,8 @@ class ViewerSessionManager(
         get() = activeViewerId?.let { id -> sessions.firstOrNull { it.id == id } }
 
     val minimizedSessions: List<ViewerItem>
-        get() = if (activeViewerId == null) {
-            sessions
-        } else {
-            sessions.filterNot { it.id == activeViewerId }
+        get() = sessions.filterNot { session ->
+            session.id == activeViewerId || (session.kind == ViewerKind.DISCUSSION_DRAFT && session.id == activeDiscussionDraftId)
         }
 
     val topMinimizedSession: ViewerItem?
@@ -59,6 +61,27 @@ class ViewerSessionManager(
         activeViewerId = item.id
     }
 
+    fun registerDiscussionDraft(item: ViewerItem) {
+        val existing = sessions.firstOrNull { it.id == item.id }
+        sessions = if (existing != null) {
+            listOf(item) + sessions.filterNot { it.id == item.id }
+        } else {
+            listOf(item) + sessions
+        }
+    }
+
+    fun removeDiscussionDraft(sessionId: String) {
+        forceClose(sessionId)
+        if (activeDiscussionDraftId == sessionId) {
+            activeDiscussionDraftId = null
+        }
+    }
+
+    fun promoteSession(sessionId: String) {
+        val target = sessions.firstOrNull { it.id == sessionId } ?: return
+        sessions = listOf(target) + sessions.filterNot { it.id == sessionId }
+    }
+
     fun minimizeActive() {
         val active = activeViewer ?: return
         if (active.requiresLockDownBrowser) return
@@ -83,11 +106,11 @@ class ViewerSessionManager(
     }
 
     /**
-     * Returns true if closed immediately, or false when an active quiz/form warning confirmation is required.
+     * Returns true if closed immediately, or false when an active quiz/form warning or unsent draft confirmation is required.
      */
     fun requestClose(sessionId: String): Boolean {
         val target = sessions.firstOrNull { it.id == sessionId } ?: return true
-        if (target.hasActiveQuizOrForm) {
+        if (target.hasActiveQuizOrForm || (target.kind == ViewerKind.DISCUSSION_DRAFT && target.draftText.isNotBlank())) {
             pendingCloseConfirmationSession = target
             return false
         }
@@ -111,6 +134,9 @@ class ViewerSessionManager(
         if (activeViewerId == sessionId) {
             activeViewerId = null
         }
+        if (activeDiscussionDraftId == sessionId) {
+            activeDiscussionDraftId = null
+        }
         if (pendingCloseConfirmationSession?.id == sessionId) {
             pendingCloseConfirmationSession = null
         }
@@ -123,6 +149,7 @@ class ViewerSessionManager(
         val ids = sessions.map { it.id }
         sessions = emptyList()
         activeViewerId = null
+        activeDiscussionDraftId = null
         pendingCloseConfirmationSession = null
         ids.forEach(onSessionRemoved)
     }

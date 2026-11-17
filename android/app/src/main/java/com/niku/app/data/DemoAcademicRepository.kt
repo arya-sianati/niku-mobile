@@ -269,7 +269,7 @@ class DemoAcademicRepository(
                         name = "Lecture 9 Recording (YouTube)",
                         sizeBytes = 0L,
                         type = "video/youtube",
-                        url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                        url = "https://www.youtube.com/watch?v=kJQP7kiw5Fk"
                     ),
                     AnnouncementAttachment(
                         id = "att-cs4120-2-vid",
@@ -516,7 +516,7 @@ class DemoAcademicRepository(
                                 title = "Live Demo: Multi-Screen State Architecture",
                                 type = ContentType.VIDEO,
                                 summary = "Recorded studio walk-through of separating repository interfaces from Jetpack Compose UI.",
-                                urlOrReference = "ucm-media://cs4120/state-architecture-walkthrough",
+                                urlOrReference = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
                                 durationOrPages = "18:40",
                                 updatedAtMillis = hoursAgo(26),
                                 estimatedCacheBytes = 8_900_000L
