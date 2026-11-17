@@ -146,56 +146,6 @@ fun CourseActivitiesTab(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Discussions shortcut
-                item(key = "discussions-shortcut") {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colorToken.softTint(isDark),
-                        border = BorderStroke(1.dp, colorToken.accessibleInk(isDark).copy(alpha = 0.25f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { state.openCourseDiscussions(course.id) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = NikuIcons.Chat,
-                                    contentDescription = null,
-                                    tint = colorToken.accessibleInk(isDark),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = "Course Discussions",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colorToken.accessibleInk(isDark)
-                                    )
-                                    Text(
-                                        text = "Browse topics, post-first threads & nested replies",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Open discussions",
-                                tint = colorToken.accessibleInk(isDark)
-                            )
-                        }
-                    }
-                }
-
                 item(key = "activities-list") {
                     GroupedSectionCard {
                         activities.forEachIndexed { idx, task ->

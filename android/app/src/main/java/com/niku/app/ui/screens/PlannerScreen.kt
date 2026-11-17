@@ -83,7 +83,6 @@ import androidx.compose.ui.unit.dp
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.ExternalEvent
 import com.niku.app.model.PlannerSegment
-import com.niku.app.model.ResolvedClassSession
 import com.niku.app.model.TodoGrouping
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.CompactTaskRow
@@ -339,26 +338,20 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
         }
     }
 
-    var sheetClass by remember { mutableStateOf<ResolvedClassSession?>(null) }
     var sheetEvent by remember { mutableStateOf<ExternalEvent?>(null) }
 
-    val classes = state.classesForCalendarDay(selectedDate)
     val academicTasks = state.academicTasksForCalendarDay(selectedDate)
     val personalTasks = state.personalTasksForCalendarDay(selectedDate)
     val events = state.eventsForCalendarDay(selectedDate)
 
     // Auto-collapse logic per selected date and section:
-    // 1. Classes: start collapsed if empty, or if all items have passed; otherwise default expanded.
-    val classesDefaultExpanded = classes.isNotEmpty() && !classes.all { it.isFinished }
-    val classesExpanded = state.isCalendarSectionExpanded(selectedDate, "classes", classesDefaultExpanded)
-
-    // 2. Academic Tasks: start collapsed if empty, if all items have passed, or if all tasks are completed; otherwise default expanded.
+    // 1. Academic Tasks: start collapsed if empty, if all items have passed, or if all tasks are completed; otherwise default expanded.
     val academicTasksAllPassed = academicTasks.isNotEmpty() && academicTasks.all { it.dueAtMillis < now }
     val academicTasksAllCompleted = academicTasks.isNotEmpty() && academicTasks.all { state.isTaskFinishedInPlanner(it) }
     val tasksDefaultExpanded = academicTasks.isNotEmpty() && !academicTasksAllPassed && !academicTasksAllCompleted
     val tasksExpanded = state.isCalendarSectionExpanded(selectedDate, "academic-tasks", tasksDefaultExpanded)
 
-    // 3. External Events: contains external calendar events AND personal planner tasks. Collapsed by default.
+    // 2. External Events: contains external calendar events AND personal planner tasks. Collapsed by default.
     val eventsDefaultExpanded = false
     val eventsExpanded = state.isCalendarSectionExpanded(selectedDate, "external-events", eventsDefaultExpanded)
     val totalEventsCount = events.size + personalTasks.size
@@ -457,15 +450,6 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (selectedDate == today) {
-                FilterChip(
-                    selected = state.persisted.autoHideFinishedClassesToday,
-                    onClick = {
-                        state.setAutoHideFinishedClassesToday(!state.persisted.autoHideFinishedClassesToday)
-                    },
-                    label = { Text("Hide finished") }
-                )
-            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -475,48 +459,7 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Collapsible Classes Section
-            item(key = "agenda-classes") {
-                CollapsibleAgendaSection(
-                    title = "Classes",
-                    count = classes.size,
-                    expanded = classesExpanded,
-                    onToggleExpand = { state.toggleCalendarSection(selectedDate, "classes", classesDefaultExpanded) }
-                ) {
-                    if (classes.isEmpty()) {
-                        Text(
-                            text = if (selectedDate == today && state.persisted.autoHideFinishedClassesToday) {
-                                "No remaining classes today."
-                            } else {
-                                "No classes scheduled on this day."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    } else {
-                        classes.forEachIndexed { idx, resolved ->
-                            val colorToken = state.courseColor(resolved.session.courseId)
-                            val greyed = resolved.isFinished
-                            CalendarClassRow(
-                                resolved = resolved,
-                                colorToken = colorToken,
-                                isDark = isDark,
-                                greyed = greyed,
-                                onClick = { sheetClass = resolved }
-                            )
-                            if (idx < classes.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Collapsible Academic Tasks Section (course-related tasks: courseId != null)
+            // 1. Collapsible Academic Tasks Section (course-related tasks: courseId != null)
             item(key = "agenda-tasks") {
                 CollapsibleAgendaSection(
                     title = "Academic Tasks",
@@ -608,66 +551,6 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    // Expandable ModalBottomSheet for tapped Class
-    if (sheetClass != null) {
-        val target = sheetClass!!
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-        val token = state.courseColor(target.session.courseId)
-        ModalBottomSheet(
-            onDismissRequest = { sheetClass = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "${target.session.courseCode} • ${target.session.sessionType}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = token.accessibleInk(isDark)
-                )
-                Text(
-                    text = target.session.courseTitle,
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Text(
-                    text = DateMath.formatTimeRange(
-                        target.session.startHour,
-                        target.session.startMinute,
-                        target.session.endHour,
-                        target.session.endMinute
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Location: ${target.session.location}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Instructor: ${target.session.instructor}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Button(
-                    onClick = {
-                        sheetClass = null
-                        state.openCourse(target.session.courseId)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Open Course Overview")
                 }
             }
         }
@@ -866,93 +749,6 @@ private fun CollapsibleAgendaSection(
     }
 }
 
-@Composable
-private fun CalendarClassRow(
-    resolved: ResolvedClassSession,
-    colorToken: CourseColorToken,
-    isDark: Boolean,
-    greyed: Boolean,
-    onClick: () -> Unit
-) {
-    val session = resolved.session
-    val barColor = if (greyed) MaterialTheme.colorScheme.onSurfaceVariant else colorToken.toColor()
-    val ink = if (greyed) MaterialTheme.colorScheme.onSurfaceVariant else colorToken.accessibleInk(isDark)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clickable(onClick = onClick)
-            .alpha(if (greyed) 0.58f else 1f)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .fillMaxHeight()
-                .padding(vertical = 2.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(barColor)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = session.courseCode,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ink
-                )
-                if (resolved.isInProgress) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = colorToken.softTint(isDark)
-                    ) {
-                        Text(
-                            text = "Now",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorToken.accessibleInk(isDark),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
-                    }
-                } else if (greyed) {
-                    Text(
-                        text = "Finished",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Text(
-                text = session.courseTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${session.location} • ${session.sessionType}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = DateMath.formatTimeRange(
-                session.startHour,
-                session.startMinute,
-                session.endHour,
-                session.endMinute
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
 
 @Composable
 private fun CalendarEventRow(

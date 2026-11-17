@@ -36,21 +36,25 @@ data class Course(
     val title: String,
     val instructor: String,
     val instructorEmail: String,
-    val officeLocation: String,
-    val officeHours: String,
-    val meetingSummary: String,
-    val room: String,
+    val description: String = "",
+    val startDate: String? = null,
+    val endDate: String? = null,
     val credits: Int,
     val currentGradePercent: Double,
     val letterGrade: String,
     val defaultColorToken: CourseColorToken,
     val defaultFavorite: Boolean,
-    val syllabusSummary: String,
     val gradingPolicyNote: String,
+    val syllabusContentItemId: String? = null,
     val classStatsPermitted: Boolean = true,
     /** Explicit null when instructor disables/restricts class statistics; never fabricated. */
     val classStats: GradeClassStats?,
-    val statsRestrictionNote: String? = null
+    val statsRestrictionNote: String? = null,
+    val officeLocation: String = "",
+    val officeHours: String = "",
+    val meetingSummary: String = "",
+    val room: String = "",
+    val syllabusSummary: String = ""
 )
 
 data class ClassSession(
@@ -144,6 +148,35 @@ enum class TaskKind(val displayLabel: String) {
     PERSONAL("Personal")
 }
 
+enum class SubmissionType(val displayLabel: String) {
+    FILE("File Upload"),
+    FILE_OR_TEXT("File or Text"),
+    TEXT_ONLY("Text Only"),
+    ON_PAPER("In Person / On Paper"),
+    OBSERVED_IN_PERSON("Observed in Person");
+
+    val allowsFileUpload: Boolean
+        get() = this == FILE || this == FILE_OR_TEXT
+}
+
+data class SelectedSubmissionFile(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String,
+    val sizeBytes: Long,
+    val uriString: String? = null,
+    val mimeType: String = "application/octet-stream",
+    val localCachePath: String? = null
+) {
+    val formattedSize: String
+        get() {
+            if (sizeBytes < 1024) return "$sizeBytes B"
+            val kb = sizeBytes / 1024.0
+            if (kb < 1024) return String.format(java.util.Locale.US, "%.1f KB", kb)
+            val mb = kb / 1024.0
+            return String.format(java.util.Locale.US, "%.1f MB", mb)
+        }
+}
+
 /**
  * Brightspace LMS submission state — strictly distinct from manual Planner completion!
  */
@@ -201,7 +234,9 @@ data class AcademicTask(
     val requiresLockDownBrowser: Boolean = false,
     val quizTimeLimitMinutes: Int? = null,
     val quizAttemptsAllowed: Int? = null,
-    val seedDiscussionPosts: List<DiscussionReply> = emptyList()
+    val seedDiscussionPosts: List<DiscussionReply> = emptyList(),
+    val submissionType: SubmissionType = SubmissionType.FILE_OR_TEXT,
+    val dropboxFolderId: String? = null
 )
 
 data class TaskSubmissionRecord(
@@ -210,7 +245,9 @@ data class TaskSubmissionRecord(
     val submittedText: String?,
     val attachmentName: String?,
     val status: BrightspaceSubmissionStatus,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val submittedFiles: List<SelectedSubmissionFile> = emptyList(),
+    val submissionComments: String? = null
 )
 
 data class DiscussionReply(

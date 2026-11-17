@@ -6,6 +6,7 @@ data class InstitutionConfig(
     val name: String,
     val shortName: String,
     val lmsName: String,
+    val host: String = "ucm.brightspace.com",
     val status: String,
     val isDemoMode: Boolean,
     val demoIndicatorLabel: String,

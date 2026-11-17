@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -484,6 +485,25 @@ fun CourseInfoScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (!course.startDate.isNullOrBlank() && !course.endDate.isNullOrBlank()) {
+                            Text(
+                                text = "Term Dates: ${course.startDate} – ${course.endDate}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (course.description.isNotBlank()) {
+                            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(
+                                text = "Description",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = course.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -494,17 +514,60 @@ fun CourseInfoScreen(
                         InfoDetailRow(label = "Instructor", value = course.instructor)
                         HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
                         InfoDetailRow(label = "Email", value = course.instructorEmail)
-                        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        InfoDetailRow(label = "Office", value = course.officeLocation)
-                        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        InfoDetailRow(label = "Office Hours", value = course.officeHours)
-                        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        InfoDetailRow(label = "Schedule & Room", value = "${course.meetingSummary}\n${course.room}")
                     }
                 }
             }
 
-            item(key = "info-syllabus") {
+            if (state.hasValidSyllabus(course.id)) {
+                item(key = "info-syllabus-viewer") {
+                    GroupedSectionCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    state.closeCourseInfo()
+                                    state.openCourseSyllabus(course.id)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Icon(
+                                    imageVector = NikuIcons.Document,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Course Syllabus (PDF)",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "View official syllabus in continuous PDF viewer",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open course syllabus",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "info-grading-policy") {
                 GroupedSectionCard {
                     Column(
                         modifier = Modifier
@@ -512,16 +575,6 @@ fun CourseInfoScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Syllabus Summary",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = course.syllabusSummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
                             text = "Grading Policy",
                             style = MaterialTheme.typography.titleSmall
