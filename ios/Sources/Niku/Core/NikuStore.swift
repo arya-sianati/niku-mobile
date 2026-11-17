@@ -14,6 +14,9 @@ public final class NikuStore {
     /// In-session only: persists across tabs during a session, RESETS to `.unread` on fresh launch.
     public var updatesFilter: UpdatesFilter = .unread
 
+    /// In-session only: tracks active discussion thread to hide main tabs & avoid keyboard conflict.
+    public var activeDiscussionThreadId: String? = nil
+
     /// Active reference timestamp (defaults to current time in app; injectable in tests).
     public var referenceDate: Date
     public private(set) var diskCacheBytes: Int64 = 0
@@ -558,7 +561,8 @@ public final class NikuStore {
         threadId: String,
         parentPostId: String?,
         replyingToAuthor: String?,
-        body: String
+        body: String,
+        attachments: [String] = []
     ) -> DiscussionPost {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         let replyId = "reply-user-\(UUID().uuidString.prefix(8))"
@@ -570,12 +574,16 @@ public final class NikuStore {
             postedAt: referenceDate,
             parentId: parentPostId,
             replyingToAuthor: replyingToAuthor,
-            threadId: threadId
+            threadId: threadId,
+            attachments: attachments
         )
         var replies = persistedState.discussionReplies[topicId] ?? []
         replies.append(reply)
         persistedState.discussionReplies[topicId] = replies
         clearDiscussionDraft(forKey: "reply-\(threadId)")
+        if let parentPostId {
+            clearDiscussionDraft(forKey: "reply-\(threadId)-\(parentPostId)")
+        }
         persist()
 
         return DiscussionPost(
@@ -585,7 +593,8 @@ public final class NikuStore {
             body: trimmed,
             postedAt: referenceDate,
             parentId: parentPostId,
-            replyingToAuthor: replyingToAuthor
+            replyingToAuthor: replyingToAuthor,
+            attachments: attachments
         )
     }
 
@@ -608,7 +617,8 @@ public final class NikuStore {
                         body: "Uploaded my draft focusing on GraphQL gateway consolidation—curious if my risk matrix feels too dense.",
                         postedAt: referenceDate.addingTimeInterval(-86400 * 2),
                         parentId: "post-1",
-                        replyingToAuthor: "Prof. Hannah Miller"
+                        replyingToAuthor: "Prof. Hannah Miller",
+                        attachments: ["Executive_Summary_Draft.pdf"]
                     ),
                     DiscussionPost(
                         id: "post-engl-rep2",
@@ -618,6 +628,15 @@ public final class NikuStore {
                         postedAt: referenceDate.addingTimeInterval(-86400 * 1.5),
                         parentId: "post-engl-rep1",
                         replyingToAuthor: "Maya Lin"
+                    ),
+                    DiscussionPost(
+                        id: "post-engl-rep3",
+                        authorName: "Marcus Vance",
+                        authorRole: "Teaching Assistant",
+                        body: "Office hours tomorrow 2-4 PM if anyone wants live feedback on executive summaries before submission.",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 1.2),
+                        parentId: "post-1",
+                        replyingToAuthor: "Prof. Hannah Miller"
                     )
                 ]
 
@@ -630,7 +649,8 @@ public final class NikuStore {
                         authorName: "Prof. Hannah Miller",
                         authorRole: "Instructor",
                         body: act.instructions,
-                        postedAt: referenceDate.addingTimeInterval(-86400 * 3)
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 3),
+                        attachments: ["Peer_Review_Rubric.pdf"]
                     ),
                     replies: starterReplies,
                     isPinned: true,
@@ -663,7 +683,8 @@ public final class NikuStore {
                         authorName: "Dr. Elena Vance",
                         authorRole: "Instructor",
                         body: act.instructions,
-                        postedAt: referenceDate.addingTimeInterval(-86400 * 1)
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 1),
+                        attachments: ["Ergonomics_Mobile_Rubric.pdf"]
                     ),
                     replies: [
                         DiscussionPost(
@@ -672,6 +693,15 @@ public final class NikuStore {
                             authorRole: "Student",
                             body: "The 7-day strip keeps today within immediate thumb reach without overwhelming the screen with 35 cells.",
                             postedAt: referenceDate.addingTimeInterval(-86400 * 0.5),
+                            parentId: "post-cs4120-1",
+                            replyingToAuthor: "Dr. Elena Vance"
+                        ),
+                        DiscussionPost(
+                            id: "post-cs4120-rep2",
+                            authorName: "Kevin Zhang",
+                            authorRole: "Teaching Assistant",
+                            body: "Remember to test one-handed reachability in both portrait and landscape orientation.",
+                            postedAt: referenceDate.addingTimeInterval(-86400 * 0.3),
                             parentId: "post-cs4120-1",
                             replyingToAuthor: "Dr. Elena Vance"
                         )
@@ -730,7 +760,8 @@ public final class NikuStore {
                             body: rep.body,
                             postedAt: rep.postedAt,
                             parentId: rep.parentId,
-                            replyingToAuthor: rep.replyingToAuthor
+                            replyingToAuthor: rep.replyingToAuthor,
+                            attachments: rep.attachments
                         )
                     }
                     if matchingUserReplies.isEmpty {

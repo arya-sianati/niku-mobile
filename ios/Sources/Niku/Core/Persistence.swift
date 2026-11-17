@@ -158,6 +158,7 @@ public struct DiscussionReply: Identifiable, Codable, Equatable, Hashable, Senda
     public let parentId: String?
     public let replyingToAuthor: String?
     public let threadId: String?
+    public let attachments: [String]
 
     public init(
         id: String = UUID().uuidString,
@@ -167,7 +168,8 @@ public struct DiscussionReply: Identifiable, Codable, Equatable, Hashable, Senda
         postedAt: Date = Date(),
         parentId: String? = nil,
         replyingToAuthor: String? = nil,
-        threadId: String? = nil
+        threadId: String? = nil,
+        attachments: [String] = []
     ) {
         self.id = id
         self.activityId = activityId
@@ -177,6 +179,24 @@ public struct DiscussionReply: Identifiable, Codable, Equatable, Hashable, Senda
         self.parentId = parentId
         self.replyingToAuthor = replyingToAuthor
         self.threadId = threadId
+        self.attachments = attachments
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, activityId, authorName, body, postedAt, parentId, replyingToAuthor, threadId, attachments
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        activityId = try container.decode(String.self, forKey: .activityId)
+        authorName = try container.decode(String.self, forKey: .authorName)
+        body = try container.decode(String.self, forKey: .body)
+        postedAt = try container.decode(Date.self, forKey: .postedAt)
+        parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
+        replyingToAuthor = try container.decodeIfPresent(String.self, forKey: .replyingToAuthor)
+        threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
+        attachments = try container.decodeIfPresent([String].self, forKey: .attachments) ?? []
     }
 }
 

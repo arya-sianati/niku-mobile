@@ -326,6 +326,7 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
     public let postedAt: Date
     public let parentId: String?
     public let replyingToAuthor: String?
+    public let attachments: [String]
 
     public init(
         id: String,
@@ -334,7 +335,8 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
         body: String,
         postedAt: Date,
         parentId: String? = nil,
-        replyingToAuthor: String? = nil
+        replyingToAuthor: String? = nil,
+        attachments: [String] = []
     ) {
         self.id = id
         self.authorName = authorName
@@ -343,6 +345,23 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
         self.postedAt = postedAt
         self.parentId = parentId
         self.replyingToAuthor = replyingToAuthor
+        self.attachments = attachments
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, authorName, authorRole, body, postedAt, parentId, replyingToAuthor, attachments
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        authorName = try container.decode(String.self, forKey: .authorName)
+        authorRole = try container.decode(String.self, forKey: .authorRole)
+        body = try container.decode(String.self, forKey: .body)
+        postedAt = try container.decode(Date.self, forKey: .postedAt)
+        parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
+        replyingToAuthor = try container.decodeIfPresent(String.self, forKey: .replyingToAuthor)
+        attachments = try container.decodeIfPresent([String].self, forKey: .attachments) ?? []
     }
 }
 
