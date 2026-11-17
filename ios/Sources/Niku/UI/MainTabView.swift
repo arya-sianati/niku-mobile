@@ -128,7 +128,23 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
             case .course(let courseId, let initialCategory):
                 CourseDetailView(store: store, courseId: courseId, initialCategory: initialCategory)
             case .courseInfo(let courseId):
+                #if os(iOS)
+                CourseInfoView(
+                    store: store,
+                    courseId: courseId,
+                    onOpenContentItem: viewerManager.map { manager in
+                        { item in
+                            manager.openContentItem(
+                                item,
+                                course: store.course(id: item.courseId),
+                                color: store.courseColor(for: item.courseId)
+                            )
+                        }
+                    }
+                )
+                #else
                 CourseInfoView(store: store, courseId: courseId)
+                #endif
             case .courseModule(let courseId, let moduleId, let highlightedContentId):
                 #if os(iOS)
                 CourseModuleDetailView(

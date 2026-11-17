@@ -97,6 +97,9 @@ public struct UpdatesView: View {
                 #if os(iOS)
                 .listStyle(.insetGrouped)
                 #endif
+                .refreshable {
+                    await store.synchronize(force: true)
+                }
             }
         }
         .background(NikuTheme.groupedBackground)
@@ -142,7 +145,7 @@ public struct UpdatesView: View {
         case .courseGrades(let courseId):
             path.append(AppRoute.course(courseId: courseId, initialCategory: .grades))
         case .activity(_, let activityId):
-            path.append(AppRoute.taskDetail(taskId: activityId))
+            path.append(store.routeForActivity(taskId: activityId))
         case .contentItem(let courseId, let contentItemId):
             path.append(AppRoute.course(courseId: courseId, initialCategory: .content))
             let chain = store.moduleChain(forContentItemId: contentItemId)

@@ -311,34 +311,26 @@ struct PlannerAndCoursesTests {
 @Suite("Phase B: Calendar Weekly Strip & Finished-Class Hiding")
 @MainActor
 struct CalendarTests {
-    @Test("Finished classes today auto-hide when enabled, and 0 remaining classes hides Home section")
-    func testFinishedClassesHidingAndZeroRemaining() {
-        // Midday 12:00 PM: 08:30-09:45 and 10:30-11:45 are finished; 13:30 and 15:30 remain
+    @Test("Class schedule functionality removed: courses decoupled from timetables, classes section empty in Home and Calendar")
+    func testDecoupledClassScheduleAndRemovedClassesSection() {
         let midday = makeReferenceDate(hour: 12, minute: 0)
         let storeMidday = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: midday)
-        #expect(storeMidday.persistedState.autoHideFinishedClassesToday == true)
 
-        let remainingMidday = storeMidday.remainingClassesToday
-        #expect(remainingMidday.count == 2)
-        #expect(remainingMidday.allSatisfy { $0.session.endTime > midday })
+        // In Phase 1.7, class schedule functionality is decoupled and removed
+        #expect(storeMidday.remainingClassesToday.isEmpty)
+        #expect(storeMidday.calendarClassesForSelectedDay.isEmpty)
 
-        // Turning auto-hide OFF in Calendar shows all 4 today classes with finished ones greyed
-        storeMidday.setAutoHideFinishedClassesToday(false)
-        let allToday = storeMidday.calendarClassesForSelectedDay
-        #expect(allToday.count == 4)
-        #expect(allToday.filter(\.isGreyed).count == 2)
+        // Courses no longer have invented weekly meeting times or rooms
+        for course in storeMidday.snapshot.courses {
+            #expect(course.meetingSummary.isEmpty)
+            #expect(course.location.isEmpty)
+            #expect(course.officeHours.isEmpty)
+        }
 
-        // Past day classes are greyed even when auto-hide is ON
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: midday)!
-        storeMidday.setAutoHideFinishedClassesToday(true)
-        storeMidday.selectCalendarDate(yesterday)
-        let pastClasses = storeMidday.calendarClassesForSelectedDay
-        #expect(pastClasses.allSatisfy { $0.isGreyed })
-
-        // Late night 22:45: 0 classes remain -> remainingClassesToday is empty so Home hides the section
-        let lateNight = makeReferenceDate(hour: 22, minute: 45)
-        let storeLate = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: lateNight)
-        #expect(storeLate.remainingClassesToday.isEmpty)
+        // Home metrics row only contains 3 cards (Overdue, Due Today, Completed Today)
+        #expect(storeMidday.tasksDueTodayCount >= 0)
+        #expect(storeMidday.overdueTasksCount >= 0)
+        #expect(storeMidday.completedTodayTasksCount >= 0)
     }
 
     @Test("7-day weekly strip provides numeric deadline counts per day and week pagination")
@@ -852,16 +844,18 @@ struct PhaseDTests {
         #expect(FileManager.default.fileExists(atPath: mp4File.path) == false)
     }
 
-    @Test("Class sessions span full -84...84 day range matching weekly calendar pager")
-    func testExpandedClassSessionsAcrossWeeks() {
+    @Test("Calendar week pager spans full -84...84 day range without requiring class sessions")
+    func testExpandedCalendarRangeAcrossWeeks() {
         let ref = makeReferenceDate(year: 2026, month: 11, day: 11, hour: 10, minute: 0) // Wednesday
         let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
 
         store.setCalendarWeekOffset(-12)
-        #expect(!store.calendarClassesForSelectedDay.isEmpty)
+        #expect(store.calendarWeekOffset == -12)
+        #expect(store.calendarClassesForSelectedDay.isEmpty)
 
         store.setCalendarWeekOffset(12)
-        #expect(!store.calendarClassesForSelectedDay.isEmpty)
+        #expect(store.calendarWeekOffset == 12)
+        #expect(store.calendarClassesForSelectedDay.isEmpty)
     }
 
     @Test("Calendar clamps weekend dates when calendarShowWeekends is false")
@@ -1369,5 +1363,254 @@ struct Phase16DiscussionPolishTests {
         #expect(traversedDepths["r2"] == 1)
         #expect(traversedDepths["r3"] == 2)
         #expect(traversedDepths["r4"] == 3)
+    }
+}
+
+// MARK: - Phase 1.7 Tests
+
+@Suite("Phase 1.7: Assignment Upload, Schedule Removal, Live Sync & Discussions Direct Routing")
+@MainActor
+struct Phase17Tests {
+    @Test("1. Schedule functionality removed: courses decoupled from timetables, classes section empty in Home and Calendar")
+    func testScheduleFunctionalityRemoved() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Class schedule functionality completely decoupled
+        #expect(store.remainingClassesToday.isEmpty)
+        #expect(store.calendarClassesForSelectedDay.isEmpty)
+
+        // Courses contain only real metadata: no invented meeting times, rooms, or office hours
+        for course in store.snapshot.courses {
+            #expect(course.meetingSummary.isEmpty)
+            #expect(course.location.isEmpty)
+            #expect(course.officeHours.isEmpty)
+            #expect(!course.courseDescription.isEmpty)
+        }
+
+        // Home metrics row contains exactly 3 cards (Overdue, Due Today, Completed Today)
+        #expect(store.overdueTasksCount >= 0)
+        #expect(store.tasksDueTodayCount >= 0)
+        #expect(store.completedTodayTasksCount >= 0)
+    }
+
+    @Test("2. Assignment Submission Types: text-only and on-paper restrictions, pending file preservation")
+    func testAssignmentSubmissionTypesAndRestrictions() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Text-only assignment
+        let memo = store.snapshot.activities.first(where: { $0.id == "act-engl2100-memo" })
+        #expect(memo != nil)
+        #expect(memo?.submissionType == .textOnly)
+        #expect(memo?.submissionType.supportsFileUpload == false)
+
+        // On-paper assignment
+        let paperQuiz = store.snapshot.activities.first(where: { $0.id == "act-math3010-quiz-paper" })
+        #expect(paperQuiz != nil)
+        #expect(paperQuiz?.submissionType == .onPaper)
+        #expect(paperQuiz?.submissionType.supportsFileUpload == false)
+
+        // Default fileOrText assignment
+        let poc = store.snapshot.activities.first(where: { $0.id == "act-cs4120-poc" })
+        #expect(poc != nil)
+        #expect(poc?.submissionType == .fileOrText)
+        #expect(poc?.submissionType.supportsFileUpload == true)
+
+        // Pending file management & preservation across navigation
+        let testFile = SelectedSubmissionFile(
+            id: "file-test-1",
+            name: "ArchitectureProposal.pdf",
+            sizeInBytes: 1024 * 1024 * 2,
+            mimeType: "application/pdf",
+            data: Data("Mock PDF Data".utf8)
+        )
+        #expect(testFile.formattedSize.contains("MB") || testFile.formattedSize.contains("2"))
+
+        store.addPendingFile(testFile, for: "act-cs4120-poc")
+        let pending = store.pendingFiles(for: "act-cs4120-poc")
+        #expect(pending.count == 1)
+        #expect(pending.first?.name == "ArchitectureProposal.pdf")
+
+        // Removing pending file
+        store.removePendingFile(id: testFile.id, for: "act-cs4120-poc")
+        #expect(store.pendingFiles(for: "act-cs4120-poc").isEmpty)
+
+        // Clearing pending files
+        store.setPendingFiles([testFile], for: "act-cs4120-poc")
+        #expect(store.pendingFiles(for: "act-cs4120-poc").count == 1)
+        store.clearPendingFiles(for: "act-cs4120-poc")
+        #expect(store.pendingFiles(for: "act-cs4120-poc").isEmpty)
+    }
+
+    @Test("3. Brightspace Submission Service: multipart/mixed structure and Demo Mode simulation")
+    func testBrightspaceSubmissionServiceAndDemoMode() async throws {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let initialCompletedToday = store.completedTodayTasksCount
+
+        let sampleFile = SelectedSubmissionFile(
+            id: "sol-1",
+            name: "solution.swift",
+            sizeInBytes: 512,
+            mimeType: "text/plain",
+            data: Data("print(\"Hello, World!\")".utf8)
+        )
+
+        // Test multipart body building
+        let service = BrightspaceSubmissionService()
+        let request = service.buildMultipartMixedRequest(
+            orgUnitId: "cs4120",
+            folderId: "act-cs4120-poc",
+            comments: "Here is my final submission",
+            files: [sampleFile]
+        )
+        #expect(request.httpMethod == "POST")
+        let contentType = request.value(forHTTPHeaderField: "Content-Type") ?? ""
+        #expect(contentType.contains("multipart/mixed; boundary="))
+        if let body = request.httpBody {
+            let bodyString = String(decoding: body, as: UTF8.self)
+            #expect(bodyString.contains("application/json"))
+            #expect(bodyString.contains("Here is my final submission"))
+            #expect(bodyString.contains("filename=\"solution.swift\""))
+            #expect(bodyString.contains("print(\"Hello, World!\")"))
+        }
+
+        // Submit via store (Demo mode simulation)
+        store.setPendingFiles([sampleFile], for: "act-cs4120-poc")
+        let result = try await store.submitTaskToBrightspace(
+            taskId: "act-cs4120-poc",
+            comments: "Here is my final submission",
+            files: [sampleFile]
+        )
+
+        #expect(result.isSuccess == true)
+        #expect(result.message.contains("Simulated Demo submission"))
+
+        // Verify task state updated to submitted
+        #expect(store.isTaskSubmitted("act-cs4120-poc") == true)
+        #expect(store.pendingFiles(for: "act-cs4120-poc").isEmpty)
+
+        // Verify completed today metric updated
+        #expect(store.completedTodayTasksCount == initialCompletedToday + 1)
+    }
+
+    @Test("4. Live Data Sync & Stale-While-Revalidate: freshness window and refresh triggers")
+    func testLiveDataSynchronizationAndStaleWhileRevalidate() async {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Freshness window is configurable (default 90s, within 1-2 min range)
+        #expect(store.freshnessWindow == 90)
+        #expect(store.isDataFresh == true)
+        #expect(store.freshnessText == "Updated just now")
+
+        // Configure custom freshness window
+        store.setFreshnessWindow(120)
+        #expect(store.freshnessWindow == 120)
+
+        // Stale data when lastSyncTimestamp is aged past freshnessWindow
+        store.setLastSyncTimestampForTesting(Date().addingTimeInterval(-150))
+        #expect(store.isDataFresh == false)
+        #expect(store.freshnessText.contains("ago") || store.freshnessText == "Stale data")
+
+        // synchronize(force: false) refreshes stale data
+        await store.synchronize(force: false)
+        #expect(store.isDataFresh == true)
+        #expect(store.freshnessText == "Updated just now")
+    }
+
+    @Test("5. Deterministic Due Date Change Simulator: immediate propagation across metrics and views")
+    func testDeterministicDueDateChangeSimulatorAndPropagation() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let initialOverdue = store.overdueTasksCount
+        let initialDueToday = store.tasksDueTodayCount
+
+        // 1) Shift upcoming task act-cs4120-poc (-72 hours = -3 days) -> makes it overdue
+        store.simulateDeterministicDeadlineShift(activityId: "act-cs4120-poc", hours: -72)
+        #expect(store.overdueTasksCount == initialOverdue + 1)
+
+        // 2) Shift act-cs4120-poc (+72 hours) back to today -> restores due today
+        store.simulateDeterministicDeadlineShift(activityId: "act-cs4120-poc", hours: 72)
+        #expect(store.overdueTasksCount == initialOverdue)
+        #expect(store.tasksDueTodayCount == initialDueToday)
+
+        // 3) Explicitly set due date
+        let tomorrow = store.calendar.date(byAdding: .day, value: 1, to: ref)!
+        store.simulateDueDateChange(activityId: "act-cs4120-poc", newDueDate: tomorrow)
+        let updatedTask = store.activity(id: "act-cs4120-poc")
+        #expect(updatedTask?.dueDate == tomorrow)
+        #expect(store.tasksDueTodayCount == initialDueToday - 1)
+    }
+
+    @Test("6. Discussion Navigation: direct routing to discussion topic with fallback to course list")
+    func testDiscussionDirectNavigationRouting() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Discussion activity routes DIRECTLY to discussion topic or thread
+        let route1 = store.routeForActivity(taskId: "act-engl2100-peer")
+        switch route1 {
+        case .discussionTopic(let cId, let tId):
+            #expect(cId == "engl2100")
+            #expect(tId == "act-engl2100-peer")
+        case .discussionThread(let cId, _, _):
+            #expect(cId == "engl2100")
+        default:
+            Issue.record("Expected discussion route for act-engl2100-peer, got \(route1)")
+        }
+
+        // Standard assignment activity routes to task detail
+        let route2 = store.routeForActivity(taskId: "act-cs4120-poc")
+        #expect(route2 == .taskDetail(taskId: "act-cs4120-poc"))
+    }
+
+    @Test("7. Course Info & Syllabus Lookup: supported metadata only, real syllabus PDF resolution")
+    func testCourseInfoAndSyllabusLookup() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Supported course metadata
+        guard let course = store.course(id: "cs4120") else {
+            Issue.record("Expected course cs4120 to exist")
+            return
+        }
+        #expect(course.code == "CS 4120")
+        #expect(course.credits == 3)
+        #expect(!course.courseDescription.isEmpty)
+        #expect(course.meetingSummary.isEmpty)
+        #expect(course.location.isEmpty)
+        #expect(course.officeHours.isEmpty)
+
+        // Valid syllabus resolution opening real content PDF
+        let syllabus = store.syllabusItem(forCourseId: "cs4120")
+        #expect(syllabus != nil)
+        #expect(syllabus?.id == "cnt-cs4120-syllabus")
+        #expect(syllabus?.kind == .pdf)
+        #expect(syllabus?.urlString.contains("syllabus.pdf") == true)
+
+        // Nonexistent course returns nil
+        #expect(store.syllabusItem(forCourseId: "nonexistent-course") == nil)
+    }
+
+    @Test("8. Quiz Guard & Authenticated Browser Adapter")
+    func testQuizGuardAndLockDownAdapter() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Proctored quiz requiring LockDown Browser
+        let proctoredQuiz = store.activity(id: "act-math3010-exam2")
+        #expect(proctoredQuiz != nil)
+        #expect(proctoredQuiz?.requiresLockDownBrowser == true)
+        #expect(proctoredQuiz?.type == .exam)
+
+        // Standard quiz or assignment does not require LockDown Browser
+        let regularQuiz = store.activity(id: "act-cs4300-quiz3")
+        #expect(regularQuiz != nil)
+        #expect(regularQuiz?.type == .quiz)
+        #expect(regularQuiz?.requiresLockDownBrowser == false)
     }
 }

@@ -269,7 +269,7 @@ public struct CourseIdentityHeaderOptionB: View {
                 .foregroundStyle(.primary)
                 .lineLimit(2)
 
-            // Instructor & schedule summary
+            // Instructor & credits
             HStack(spacing: 6) {
                 Text(course.instructorName)
                     .font(.subheadline)
@@ -277,7 +277,7 @@ public struct CourseIdentityHeaderOptionB: View {
                 Text("•")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
-                Text(course.meetingSummary)
+                Text("\(course.credits) Credits")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -463,7 +463,7 @@ public struct CourseOverviewView: View {
                 VStack(spacing: 8) {
                     ForEach(activities) { item in
                         let isOverdue = item.isOverdue(relativeTo: store.referenceDate)
-                        NavigationLink(value: AppRoute.taskDetail(taskId: item.id)) {
+                        NavigationLink(value: store.routeForActivity(taskId: item.id)) {
                             HStack(spacing: 12) {
                                 ActivityTypeBadge(type: item.type)
 
@@ -549,40 +549,85 @@ public struct CourseAnnouncementsSheet: View {
 public struct CourseInfoView: View {
     public let store: NikuStore
     public let courseId: String
+    public var onOpenContentItem: ((ContentItem) -> Void)?
 
-    public init(store: NikuStore, courseId: String) {
+    @State private var previewSyllabusItem: ContentItem?
+
+    public init(store: NikuStore, courseId: String, onOpenContentItem: ((ContentItem) -> Void)? = nil) {
         self.store = store
         self.courseId = courseId
+        self.onOpenContentItem = onOpenContentItem
     }
 
     public var body: some View {
         let course = store.course(id: courseId)
-        let termName = store.terms.first { $0.id == course?.termId }?.name ?? "Fall 2026"
+        let term = store.terms.first { $0.id == course?.termId }
+        let termName = term?.name ?? "Fall 2026"
+        let termDates: String? = {
+            guard let t = term else { return nil }
+            return "\(NikuDateFormatter.mediumDate(t.startDate)) – \(NikuDateFormatter.mediumDate(t.endDate))"
+        }()
+        let syllabusItem = store.syllabusItem(forCourseId: courseId)
 
         List {
             if let course {
                 Section("Course Details") {
                     LabeledContent("Course Code", value: "\(course.code) (Sec \(course.section))")
                     LabeledContent("Title", value: course.title)
-                    LabeledContent("Term", value: termName)
+                    LabeledContent("Semester", value: termName)
+                    if let termDates {
+                        LabeledContent("Semester Dates", value: termDates)
+                    }
                     LabeledContent("Credits", value: "\(course.credits)")
                     LabeledContent("Brightspace ID", value: course.brightspaceCourseCode)
                 }
 
-                Section("Schedule & Room") {
-                    LabeledContent("Meeting Times", value: course.meetingSummary)
-                    LabeledContent("Location", value: course.location)
+                if !course.courseDescription.isEmpty {
+                    Section("Description") {
+                        Text(course.courseDescription)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                    }
                 }
 
                 Section("Instructor") {
                     LabeledContent("Name", value: course.instructorName)
                     LabeledContent("Email", value: course.instructorEmail)
-                    LabeledContent("Office Hours", value: course.officeHours)
                 }
 
-                Section("Syllabus Summary") {
-                    Text(course.syllabusSummary)
-                        .font(.body)
+                if let syllabusItem {
+                    Section("Syllabus") {
+                        Button {
+                            if let onOpenContentItem {
+                                onOpenContentItem(syllabusItem)
+                            } else {
+                                previewSyllabusItem = syllabusItem
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc.text.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(CourseColorToken.emerald.textColor)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(syllabusItem.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(syllabusItem.durationOrSizeLabel)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                Label("Open in PDF Viewer", systemImage: "arrow.up.right.square")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(CourseColorToken.cobalt.textColor)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             } else {
                 Text("Course information unavailable.")
@@ -593,6 +638,35 @@ public struct CourseInfoView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .sheet(item: $previewSyllabusItem) { item in
+            NavigationStack {
+                List {
+                    Section("Document") {
+                        Text(item.title)
+                            .font(.headline)
+                        LabeledContent("Format", value: item.kind.displayName)
+                        LabeledContent("Size", value: item.durationOrSizeLabel)
+                    }
+                    Section("Summary") {
+                        Text(item.summary)
+                        if !item.bodyNotes.isEmpty {
+                            Text(item.bodyNotes)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .navigationTitle(item.title)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { previewSyllabusItem = nil }
+                    }
+                }
+            }
+        }
     }
 }
 #endif

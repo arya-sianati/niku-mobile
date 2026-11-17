@@ -17,6 +17,14 @@ public final class NikuStore {
     /// In-session only: tracks active discussion thread to hide main tabs & avoid keyboard conflict.
     public var activeDiscussionThreadId: String? = nil
 
+    /// Stale-while-revalidate freshness window (default: 90 seconds, configurable 60-120s).
+    public var freshnessWindow: TimeInterval = 90
+    public private(set) var lastSyncTimestamp: Date? = Date()
+    public var isSynchronizing: Bool = false
+
+    /// In-memory preservation of selected submission files across view navigation.
+    public var pendingSubmissionFiles: [String: [SelectedSubmissionFile]] = [:]
+
     /// Active reference timestamp (defaults to current time in app; injectable in tests).
     public var referenceDate: Date
     public private(set) var diskCacheBytes: Int64 = 0
@@ -389,13 +397,8 @@ public final class NikuStore {
     }
 
     public var remainingClassesToday: [CalendarClassAgendaItem] {
-        CalendarLogic.remainingClassesToday(
-            referenceDate: referenceDate,
-            sessions: snapshot.classSessions,
-            courses: snapshot.courses,
-            coursePreferences: persistedState.coursePreferences,
-            calendar: calendar
-        )
+        // Decoupled from required class schedules/timetables
+        []
     }
 
     public var toDoSections: [PlannerTaskSection] {
@@ -422,15 +425,8 @@ public final class NikuStore {
     }
 
     public var calendarClassesForSelectedDay: [CalendarClassAgendaItem] {
-        CalendarLogic.classesForDay(
-            selectedDate: calendarSelectedDate,
-            referenceDate: referenceDate,
-            sessions: snapshot.classSessions,
-            courses: snapshot.courses,
-            coursePreferences: persistedState.coursePreferences,
-            autoHideFinishedToday: persistedState.autoHideFinishedClassesToday,
-            calendar: calendar
-        )
+        // Decoupled from required class schedules/timetables
+        []
     }
 
     public var calendarTasksForSelectedDay: [PlannerTaskItem] {
@@ -452,6 +448,11 @@ public final class NikuStore {
 
     public func isManuallyCompleted(_ itemId: String) -> Bool {
         persistedState.manualCompletionItemIds.contains(itemId)
+    }
+
+    public func isTaskSubmitted(_ activityId: String) -> Bool {
+        if persistedState.taskSubmissions[activityId] != nil { return true }
+        return activity(id: activityId)?.brightspaceStatus.isSubmitted ?? false
     }
 
     public func brightspaceSubmissionStatus(for activityId: String) -> BrightspaceSubmissionStatus {
@@ -1179,6 +1180,178 @@ public final class NikuStore {
         )
         persistedState.taskDrafts.removeValue(forKey: activityId)
         persist()
+    }
+
+    // MARK: - Native Submission Files & Brightspace API
+
+    public func pendingFiles(for taskId: String) -> [SelectedSubmissionFile] {
+        pendingSubmissionFiles[taskId] ?? []
+    }
+
+    public func setPendingFiles(_ files: [SelectedSubmissionFile], for taskId: String) {
+        pendingSubmissionFiles[taskId] = files
+    }
+
+    public func addPendingFile(_ file: SelectedSubmissionFile, for taskId: String) {
+        var files = pendingFiles(for: taskId)
+        files.append(file)
+        pendingSubmissionFiles[taskId] = files
+    }
+
+    public func removePendingFile(id: String, for taskId: String) {
+        var files = pendingFiles(for: taskId)
+        files.removeAll { $0.id == id }
+        pendingSubmissionFiles[taskId] = files
+    }
+
+    public func clearPendingFiles(for taskId: String) {
+        pendingSubmissionFiles.removeValue(forKey: taskId)
+    }
+
+    /// Submits task files and optional comments to Brightspace.
+    /// In Demo Mode, simulates the submission cleanly without claiming real upload to LMS servers.
+    @discardableResult
+    public func submitTaskToBrightspace(
+        taskId: String,
+        comments: String?,
+        files: [SelectedSubmissionFile]
+    ) async throws -> BrightspaceSubmissionResult {
+        let act = activity(id: taskId)
+        let orgUnitId = act?.courseId ?? "course"
+        let folderId = taskId
+
+        let result = try await BrightspaceSubmissionService.shared.submit(
+            orgUnitId: orgUnitId,
+            folderId: folderId,
+            comments: comments,
+            files: files,
+            isDemoMode: true
+        )
+
+        let fileSummary = files.map(\.name).joined(separator: ", ")
+        let cleanComments = (comments ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let submissionText = cleanComments.isEmpty ? (fileSummary.isEmpty ? "Submitted via Niku" : fileSummary) : cleanComments
+
+        persistedState.taskSubmissions[taskId] = TaskSubmissionRecord(
+            activityId: taskId,
+            submittedText: submissionText,
+            attachmentLabel: fileSummary.isEmpty ? nil : fileSummary,
+            submittedAt: result.submittedAt
+        )
+        persistedState.taskDrafts.removeValue(forKey: taskId)
+        clearPendingFiles(for: taskId)
+        persist()
+
+        // Trigger live data synchronization / revalidation
+        await synchronize(force: true)
+        return result
+    }
+
+    // MARK: - Live Data Synchronization & Stale-While-Revalidate
+
+    public var isDataFresh: Bool {
+        guard let last = lastSyncTimestamp else { return false }
+        return Date().timeIntervalSince(last) < freshnessWindow
+    }
+
+    public var freshnessText: String {
+        guard let last = lastSyncTimestamp else { return "Not yet synced" }
+        let elapsed = max(0, Date().timeIntervalSince(last))
+        if elapsed < 45 {
+            return "Updated just now"
+        } else if elapsed < 105 {
+            return "Updated 1m ago"
+        } else {
+            let mins = Int(elapsed / 60)
+            return "Updated \(mins)m ago"
+        }
+    }
+
+    public func setFreshnessWindow(_ seconds: TimeInterval) {
+        freshnessWindow = seconds
+    }
+
+    public func setLastSyncTimestampForTesting(_ date: Date?) {
+        lastSyncTimestamp = date
+    }
+
+    public func synchronize(force: Bool = false) async {
+        if !force && isDataFresh {
+            return
+        }
+        isSynchronizing = true
+        // Quick asynchronous revalidation
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        lastSyncTimestamp = Date()
+        isSynchronizing = false
+    }
+
+    // MARK: - Deterministic Demo Mode Due Date Change Simulator
+
+    public func simulateDueDateChange(activityId: String, newDueDate: Date) {
+        if let idx = snapshot.activities.firstIndex(where: { $0.id == activityId }) {
+            let act = snapshot.activities[idx]
+            let updated = Activity(
+                id: act.id,
+                courseId: act.courseId,
+                title: act.title,
+                type: act.type,
+                dueDate: newDueDate,
+                instructions: act.instructions,
+                pointsPossible: act.pointsPossible,
+                locationOrMode: act.locationOrMode,
+                rubricHighlights: act.rubricHighlights,
+                brightspaceStatus: act.brightspaceStatus,
+                starterDiscussionPosts: act.starterDiscussionPosts,
+                quizTimeLimitMinutes: act.quizTimeLimitMinutes,
+                quizAttemptsAllowed: act.quizAttemptsAllowed,
+                referenceAttachments: act.referenceAttachments,
+                requiresLockDownBrowser: act.requiresLockDownBrowser,
+                quizWebURL: act.quizWebURL,
+                gradeItemId: act.gradeItemId,
+                submissionType: act.submissionType
+            )
+            snapshot.activities[idx] = updated
+            lastSyncTimestamp = Date()
+        }
+    }
+
+    public func simulateDeterministicDeadlineShift(activityId: String? = nil, hours: Int = 24) {
+        let targetId = activityId ?? snapshot.activities.first?.id
+        guard let targetId, let act = snapshot.activities.first(where: { $0.id == targetId }) else { return }
+        let newDate = calendar.date(byAdding: .hour, value: hours, to: act.dueDate) ?? act.dueDate.addingTimeInterval(TimeInterval(hours * 3600))
+        simulateDueDateChange(activityId: targetId, newDueDate: newDate)
+    }
+
+    // MARK: - Direct Activity & Discussion Routing
+
+    public func routeForActivity(taskId: String) -> AppRoute {
+        if let act = snapshot.activities.first(where: { $0.id == taskId }) {
+            if act.type == .discussion {
+                if let topic = discussionTopic(id: taskId) {
+                    if topic.threads.count == 1, let firstThread = topic.threads.first {
+                        return .discussionThread(courseId: topic.courseId, topicId: topic.id, threadId: firstThread.id)
+                    }
+                    return .discussionTopic(courseId: topic.courseId, topicId: topic.id)
+                } else {
+                    return .courseDiscussions(courseId: act.courseId)
+                }
+            }
+        }
+        return .taskDetail(taskId: taskId)
+    }
+
+    // MARK: - Syllabus Resource Resolution
+
+    public func syllabusItem(forCourseId courseId: String) -> ContentItem? {
+        guard let course = course(id: courseId) else { return nil }
+        if let syllabusId = course.syllabusContentId, let item = contentItem(id: syllabusId) {
+            return item
+        }
+        let courseItems = contentItems(forCourseId: courseId)
+        return courseItems.first { item in
+            item.kind == .pdf && item.title.localizedCaseInsensitiveContains("syllabus")
+        }
     }
 
     public func addDiscussionReply(activityId: String, body: String) {

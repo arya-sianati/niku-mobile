@@ -194,9 +194,9 @@ public struct CourseListCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    // Bottom info: Meeting summary & Published Grade Pill
+                    // Bottom info: Credits & Published Grade Pill
                     HStack(alignment: .center) {
-                        Text(course.meetingSummary)
+                        Text("\(course.credits) Credits")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
