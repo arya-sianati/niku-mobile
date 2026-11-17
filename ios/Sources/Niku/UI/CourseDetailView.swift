@@ -5,6 +5,7 @@ public struct CourseDetailView: View {
     public let store: NikuStore
     public let courseId: String
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedCategory: CourseCategoryTab
 
@@ -68,6 +69,17 @@ public struct CourseDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Courses")
+                    }
+                }
+            }
+
             if let course {
                 ToolbarItem(placement: .primaryAction) {
                     HStack(spacing: 8) {
@@ -101,7 +113,19 @@ public struct CourseDetailView: View {
     }
 
     private func cleanCourseHeader(course: Course, accentToken: CourseColorToken) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to Courses list")
+
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(accentToken.color)
                 .frame(width: 4, height: 38)
@@ -304,8 +328,6 @@ public struct CourseOverviewView: View {
     public let course: Course
     public var onOpenGrades: (() -> Void)? = nil
 
-    @State private var showingAnnouncementsSheet = false
-
     public init(store: NikuStore, course: Course, onOpenGrades: (() -> Void)? = nil) {
         self.store = store
         self.course = course
@@ -334,13 +356,6 @@ public struct CourseOverviewView: View {
                 nextActivitiesSection(activities: nextActivities)
             }
             .padding(16)
-        }
-        .sheet(isPresented: $showingAnnouncementsSheet) {
-            CourseAnnouncementsSheet(
-                course: course,
-                announcements: store.announcements(forCourseId: course.id),
-                accent: colorToken.textColor
-            )
         }
     }
 
@@ -395,17 +410,16 @@ public struct CourseOverviewView: View {
                     .font(.headline)
                 Spacer()
                 if totalCount > 0 {
-                    Button("See All (\(totalCount))") {
-                        showingAnnouncementsSheet = true
+                    NavigationLink(value: AppRoute.courseAnnouncements(courseId: course.id)) {
+                        Text("See All (\(totalCount))")
+                            .font(.subheadline.weight(.medium))
                     }
-                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.plain)
                 }
             }
 
             if let announcement {
-                Button {
-                    showingAnnouncementsSheet = true
-                } label: {
+                NavigationLink(value: AppRoute.announcementDetail(courseId: course.id, announcementId: announcement.id)) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 6) {
                             if announcement.isPinned {
@@ -432,7 +446,7 @@ public struct CourseOverviewView: View {
                     .nikuCard(padding: 14)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Opens all course announcements")
+                .accessibilityHint("Opens announcement detail view directly")
             } else {
                 Text("No announcements posted yet.")
                     .font(.subheadline)

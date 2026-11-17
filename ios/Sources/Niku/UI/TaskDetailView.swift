@@ -174,6 +174,9 @@ public struct TaskDetailView: View {
             }
         }
         .sheet(item: $previewSubmissionFile) { file in
+            #if os(iOS)
+            SubmissionFilePreviewSheet(file: file)
+            #else
             NavigationStack {
                 List {
                     Section("File Details") {
@@ -181,21 +184,10 @@ public struct TaskDetailView: View {
                         LabeledContent("Size", value: file.formattedSize)
                         LabeledContent("Type", value: file.mimeType)
                     }
-                    Section("Preview Status") {
-                        Label("Ready to submit to Brightspace", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(CourseColorToken.emerald.textColor)
-                    }
                 }
                 .navigationTitle(file.name)
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { previewSubmissionFile = nil }
-                    }
-                }
             }
+            #endif
         }
         .fileImporter(
             isPresented: $showingFileImporter,

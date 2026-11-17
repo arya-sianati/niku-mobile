@@ -65,6 +65,8 @@ public enum AppRoute: Hashable, Sendable {
     case courseInfo(courseId: String)
     case courseModule(courseId: String, moduleId: String, highlightedContentId: String? = nil)
     case courseMoreTool(courseId: String, tool: CourseMoreToolKind)
+    case courseAnnouncements(courseId: String)
+    case announcementDetail(courseId: String, announcementId: String)
     case courseDiscussions(courseId: String)
     case discussionTopic(courseId: String, topicId: String)
     case discussionThread(courseId: String, topicId: String, threadId: String)

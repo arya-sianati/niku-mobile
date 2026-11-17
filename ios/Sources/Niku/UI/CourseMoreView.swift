@@ -15,8 +15,28 @@ public struct CourseMoreView: View {
         let accentToken = store.courseColor(for: course.id)
 
         List {
-            // Discussions Usability (Phase 1.5)
+            // Communication: Announcements & Discussions
             Section {
+                NavigationLink(value: AppRoute.courseAnnouncements(courseId: course.id)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "megaphone.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(accentToken.textColor)
+                            .frame(width: 28, height: 28)
+                            .background(accentToken.color.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Announcements")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Course news, updates, and attachments")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
                 NavigationLink(value: AppRoute.courseDiscussions(courseId: course.id)) {
                     HStack(spacing: 12) {
                         Image(systemName: "bubble.left.and.bubble.right.fill")
@@ -75,6 +95,7 @@ public struct CourseMoreView: View {
 
     private func iconName(for tool: CourseMoreToolKind) -> String {
         switch tool {
+        case .announcements: return "megaphone.fill"
         case .groups: return "person.3.fill"
         case .checklists: return "checklist.checked"
         case .surveys: return "chart.bar.doc.horizontal"
@@ -105,9 +126,15 @@ public struct CourseMoreToolDetailView: View {
         let moreData = store.moreData(forCourseId: courseId)
         let accent = store.courseColor(for: courseId).textColor
 
-        List {
-            switch tool {
-            case .groups:
+        Group {
+            if tool == .announcements {
+                CourseAnnouncementsListView(store: store, courseId: courseId)
+            } else {
+                List {
+                    switch tool {
+                    case .announcements:
+                        EmptyView()
+                    case .groups:
                 if moreData.groups.isEmpty {
                     Text("No groups assigned in this course.")
                         .foregroundStyle(.secondary)
@@ -250,7 +277,9 @@ public struct CourseMoreToolDetailView: View {
                     Text("Tool details unavailable.")
                         .foregroundStyle(.secondary)
                 }
+                }
             }
+        }
         }
         .navigationTitle(tool.title)
         #if os(iOS)

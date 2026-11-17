@@ -45,6 +45,11 @@ public final class ViewerManager {
         open(resource)
     }
 
+    public func openAnnouncementAttachment(_ attachment: AnnouncementAttachment, course: Course?, color: CourseColorToken?) {
+        let resource = ViewerResource.from(announcementAttachment: attachment, course: course, color: color)
+        open(resource)
+    }
+
     public func openQuizWeb(for activity: Activity, course: Course?, color: CourseColorToken?) {
         let resource = ViewerResource.quizSession(for: activity, course: course, color: color)
         open(resource)
@@ -447,14 +452,70 @@ struct UnifiedViewerOverlay: View {
 
 public struct TelegramMinimizedViewerDock: View {
     public let viewerManager: ViewerManager
+    public var store: NikuStore? = nil
+    public var onRestoreDraft: ((DiscussionDraftItem) -> Void)? = nil
 
-    public init(viewerManager: ViewerManager) {
+    @State private var draftToDiscard: DiscussionDraftItem? = nil
+    @State private var showingDiscardDraftAlert: Bool = false
+
+    public init(
+        viewerManager: ViewerManager,
+        store: NikuStore? = nil,
+        onRestoreDraft: ((DiscussionDraftItem) -> Void)? = nil
+    ) {
         self.viewerManager = viewerManager
+        self.store = store
+        self.onRestoreDraft = onRestoreDraft
     }
 
     public var body: some View {
+        let drafts = store?.activeDiscussionDrafts ?? []
         let minimized = viewerManager.stack.minimizedSessions
-        if let recent = minimized.first {
+        let totalCount = drafts.count + minimized.count
+
+        if let firstDraft = drafts.first, let store {
+            let course = store.course(id: firstDraft.courseId)
+            let courseCode = course?.code ?? firstDraft.courseId.uppercased()
+            let colorToken = store.courseColor(for: firstDraft.courseId)
+
+            MinimizedDraftDockRow(
+                draft: firstDraft,
+                courseCode: courseCode,
+                color: colorToken,
+                totalCount: totalCount,
+                onRestore: { onRestoreDraft?(firstDraft) },
+                onOpenSwitcher: { viewerManager.showSwitcherSheet = true },
+                onDiscard: {
+                    draftToDiscard = firstDraft
+                    showingDiscardDraftAlert = true
+                }
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(NikuTheme.cardBackground)
+            .overlay(
+                Rectangle()
+                    .frame(height: 0.5)
+                    .foregroundStyle(Color.primary.opacity(0.08)),
+                alignment: .top
+            )
+            .alert("Discard Draft?", isPresented: $showingDiscardDraftAlert, presenting: draftToDiscard) { draft in
+                Button("Discard Draft", role: .destructive) {
+                    store.clearDiscussionDraft(forKey: draft.key)
+                    store.clearDiscussionDraft(forKey: "reply-\(draft.threadId)")
+                    if let target = draft.replyTargetId {
+                        store.clearDiscussionDraft(forKey: "reply-\(draft.threadId)-\(target)")
+                    }
+                    draftToDiscard = nil
+                }
+                Button("Keep Draft", role: .cancel) {
+                    draftToDiscard = nil
+                }
+            } message: { draft in
+                let c = store.course(id: draft.courseId)?.code ?? draft.courseId.uppercased()
+                Text("Are you sure you want to discard your unsent reply draft for \(c)?")
+            }
+        } else if let recent = minimized.first {
             HStack(spacing: 12) {
                 Button {
                     viewerManager.showSwitcherSheet = true
@@ -481,11 +542,11 @@ public struct TelegramMinimizedViewerDock: View {
 
                         Spacer(minLength: 4)
 
-                        if minimized.count > 1 {
+                        if totalCount > 1 {
                             HStack(spacing: 4) {
                                 Image(systemName: "square.stack.fill")
                                     .font(.caption2)
-                                Text("\(minimized.count)")
+                                Text("\(totalCount)")
                                     .font(.caption2.weight(.bold))
                             }
                             .padding(.horizontal, 7)
@@ -532,64 +593,67 @@ public typealias MinimizedViewerBar = TelegramMinimizedViewerDock
 
 struct MinimizedViewersSwitcherSheet: View {
     let viewerManager: ViewerManager
+    var store: NikuStore? = nil
+    var onRestoreDraft: ((DiscussionDraftItem) -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
+    @State private var draftToDiscard: DiscussionDraftItem? = nil
+    @State private var showingDiscardDraftAlert: Bool = false
 
     var body: some View {
         NavigationStack {
             List {
-                if viewerManager.stack.minimizedSessions.isEmpty {
-                    Text("No minimized viewers.")
+                let drafts = store?.activeDiscussionDrafts ?? []
+                if drafts.isEmpty && viewerManager.stack.minimizedSessions.isEmpty {
+                    Text("No minimized viewers or drafts.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Section {
-                        ForEach(viewerManager.stack.minimizedSessions) { session in
-                            HStack(spacing: 12) {
-                                Button {
-                                    viewerManager.restore(sessionId: session.id)
-                                    dismiss()
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                            .fill((session.resource.courseColor ?? .cobalt).color)
-                                            .frame(width: 4, height: 34)
-
-                                        Image(systemName: session.resource.kind.systemImageName)
-                                            .foregroundStyle((session.resource.courseColor ?? .cobalt).textColor)
-
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(session.resource.title)
-                                                .font(.subheadline.weight(.medium))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            Text(session.state.progressSummary(for: session.resource.kind) ?? session.resource.subtitle)
-                                                .font(.caption)
-                                                .foregroundStyle(session.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
-                                        }
-                                        Spacer()
+                    if let store, !drafts.isEmpty {
+                        Section("Reply Drafts (\(drafts.count))") {
+                            ForEach(drafts) { draft in
+                                let course = store.course(id: draft.courseId)
+                                let courseCode = course?.code ?? draft.courseId.uppercased()
+                                let color = store.courseColor(for: draft.courseId)
+                                MinimizedDraftSwitcherRow(
+                                    draft: draft,
+                                    courseCode: courseCode,
+                                    color: color,
+                                    onRestore: {
+                                        onRestoreDraft?(draft)
+                                        dismiss()
+                                    },
+                                    onDiscard: {
+                                        draftToDiscard = draft
+                                        showingDiscardDraftAlert = true
                                     }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    viewerManager.requestClose(sessionId: session.id)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(.secondary)
-                                        .frame(minWidth: 44, minHeight: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Close \(session.resource.title)")
+                                )
                             }
                         }
-                    } footer: {
-                        Text("Minimized viewers preserve PDF page positions, reading offsets, video playback time, and active WebView sessions. Open sessions are retained without limit until explicitly closed. Unsaved quiz responses do not survive app termination.")
+                    }
+
+                    if !viewerManager.stack.minimizedSessions.isEmpty {
+                        Section {
+                            ForEach(viewerManager.stack.minimizedSessions) { session in
+                                MinimizedSessionSwitcherRow(
+                                    session: session,
+                                    onRestore: {
+                                        viewerManager.restore(sessionId: session.id)
+                                        dismiss()
+                                    },
+                                    onClose: {
+                                        viewerManager.requestClose(sessionId: session.id)
+                                    }
+                                )
+                            }
+                        } header: {
+                            Text("Minimized Viewers (\(viewerManager.stack.minimizedSessions.count))")
+                        } footer: {
+                            Text("Minimized viewers and discussion reply drafts are retained without limit until explicitly closed or discarded. Unsaved quiz responses do not survive app termination.")
+                        }
                     }
                 }
             }
-            .navigationTitle("Minimized Viewers")
+            .navigationTitle("Dock Items")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -597,6 +661,190 @@ struct MinimizedViewersSwitcherSheet: View {
                 }
             }
             .activeQuizCloseAlert(viewerManager: viewerManager, isActiveContext: viewerManager.showSwitcherSheet)
+            .alert("Discard Draft?", isPresented: $showingDiscardDraftAlert, presenting: draftToDiscard) { draft in
+                Button("Discard Draft", role: .destructive) {
+                    store?.clearDiscussionDraft(forKey: draft.key)
+                    store?.clearDiscussionDraft(forKey: "reply-\(draft.threadId)")
+                    if let target = draft.replyTargetId {
+                        store?.clearDiscussionDraft(forKey: "reply-\(draft.threadId)-\(target)")
+                    }
+                    draftToDiscard = nil
+                }
+                Button("Keep Draft", role: .cancel) {
+                    draftToDiscard = nil
+                }
+            } message: { draft in
+                let c = store?.course(id: draft.courseId)?.code ?? draft.courseId.uppercased()
+                Text("Are you sure you want to discard your unsent reply draft for \(c)?")
+            }
+        }
+    }
+}
+
+// MARK: - Minimized Draft Rows
+
+private struct MinimizedDraftDockRow: View {
+    let draft: DiscussionDraftItem
+    let courseCode: String
+    let color: CourseColorToken
+    let totalCount: Int
+    let onRestore: () -> Void
+    let onOpenSwitcher: () -> Void
+    let onDiscard: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                if totalCount > 1 {
+                    onOpenSwitcher()
+                } else {
+                    onRestore()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(color.color)
+                        .frame(width: 4, height: 26)
+
+                    Image(systemName: "bubble.left.and.pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(color.textColor)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Reply draft - \(courseCode)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(draft.text)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if totalCount > 1 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.stack.fill")
+                                .font(.caption2)
+                            Text("\(totalCount)")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.12))
+                        .foregroundStyle(Color.accentColor)
+                        .clipShape(Capsule())
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Reply draft for \(courseCode). Tap to restore thread.")
+
+            Button(action: onDiscard) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Color(uiColor: .tertiarySystemFill))
+                    .clipShape(Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Discard reply draft for \(courseCode)")
+        }
+    }
+}
+
+private struct MinimizedDraftSwitcherRow: View {
+    let draft: DiscussionDraftItem
+    let courseCode: String
+    let color: CourseColorToken
+    let onRestore: () -> Void
+    let onDiscard: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onRestore) {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(color.color)
+                        .frame(width: 4, height: 34)
+
+                    Image(systemName: "bubble.left.and.pencil")
+                        .foregroundStyle(color.textColor)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reply draft - \(courseCode)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(draft.text)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onDiscard) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Discard draft for \(courseCode)")
+        }
+    }
+}
+
+private struct MinimizedSessionSwitcherRow: View {
+    let session: ViewerSession
+    let onRestore: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onRestore) {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill((session.resource.courseColor ?? .cobalt).color)
+                        .frame(width: 4, height: 34)
+
+                    Image(systemName: session.resource.kind.systemImageName)
+                        .foregroundStyle((session.resource.courseColor ?? .cobalt).textColor)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.resource.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(session.state.progressSummary(for: session.resource.kind) ?? session.resource.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(session.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close \(session.resource.title)")
         }
     }
 }

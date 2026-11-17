@@ -163,17 +163,35 @@ public final class NikuStore {
     public func announcements(forCourseId courseId: String) -> [Announcement] {
         snapshot.announcements
             .filter { $0.courseId == courseId }
+            .map { announcement in
+                var item = announcement
+                if persistedState.readAnnouncementIds.contains(announcement.id) {
+                    item.isRead = true
+                }
+                return item
+            }
             .sorted { lhs, rhs in
                 if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
                 return lhs.publishedAt > rhs.publishedAt
             }
     }
 
+    public func announcement(id: String) -> Announcement? {
+        guard let item = snapshot.announcements.first(where: { $0.id == id }) else { return nil }
+        var result = item
+        if persistedState.readAnnouncementIds.contains(item.id) {
+            result.isRead = true
+        }
+        return result
+    }
+
+    public func markAnnouncementAsRead(id: String) {
+        persistedState.readAnnouncementIds.insert(id)
+        persist()
+    }
+
     public func latestAnnouncement(forCourseId courseId: String) -> Announcement? {
-        snapshot.announcements
-            .filter { $0.courseId == courseId }
-            .sorted { $0.publishedAt > $1.publishedAt }
-            .first
+        announcements(forCourseId: courseId).first
     }
 
     public func modules(forCourseId courseId: String) -> [ContentModule] {
@@ -506,6 +524,68 @@ public final class NikuStore {
         persistedState.discussionDrafts[key]
     }
 
+    public static func discussionDraftKey(
+        courseId: String,
+        topicId: String,
+        threadId: String,
+        replyTargetId: String? = nil
+    ) -> String {
+        let target = replyTargetId ?? "root"
+        return "draft:\(courseId):\(topicId):\(threadId):\(target)"
+    }
+
+    public var activeDiscussionDrafts: [DiscussionDraftItem] {
+        var items: [DiscussionDraftItem] = []
+        for (key, text) in persistedState.discussionDrafts {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+
+            if key.hasPrefix("draft:") {
+                let parts = key.components(separatedBy: ":")
+                if parts.count >= 5 {
+                    let courseId = parts[1]
+                    let topicId = parts[2]
+                    let threadId = parts[3]
+                    let replyTargetId = parts[4] == "root" ? nil : parts[4]
+                    items.append(
+                        DiscussionDraftItem(
+                            key: key,
+                            courseId: courseId,
+                            topicId: topicId,
+                            threadId: threadId,
+                            replyTargetId: replyTargetId,
+                            text: trimmed
+                        )
+                    )
+                    continue
+                }
+            }
+
+            // Fallback for simple/legacy keys e.g. "reply-{threadId}" or "reply-{threadId}-{parentId}"
+            if key.hasPrefix("reply-") {
+                let stripped = String(key.dropFirst("reply-".count))
+                let allTopics = snapshot.courses.flatMap { discussionTopics(forCourseId: $0.id) }
+                for topic in allTopics {
+                    if let thread = topic.threads.first(where: { stripped.hasPrefix($0.id) }) {
+                        let target = stripped == thread.id ? nil : String(stripped.dropFirst(thread.id.count + 1))
+                        items.append(
+                            DiscussionDraftItem(
+                                key: key,
+                                courseId: topic.courseId,
+                                topicId: topic.id,
+                                threadId: thread.id,
+                                replyTargetId: target?.isEmpty == false ? target : nil,
+                                text: trimmed
+                            )
+                        )
+                        break
+                    }
+                }
+            }
+        }
+        return items.sorted { $0.courseId < $1.courseId }
+    }
+
     public func saveDiscussionDraft(forKey key: String, draft: String) {
         if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             persistedState.discussionDrafts.removeValue(forKey: key)
@@ -584,6 +664,15 @@ public final class NikuStore {
         clearDiscussionDraft(forKey: "reply-\(threadId)")
         if let parentPostId {
             clearDiscussionDraft(forKey: "reply-\(threadId)-\(parentPostId)")
+        }
+        if let topic = discussionTopic(id: topicId) {
+            clearDiscussionDraft(forKey: Self.discussionDraftKey(courseId: topic.courseId, topicId: topicId, threadId: threadId, replyTargetId: parentPostId))
+            clearDiscussionDraft(forKey: Self.discussionDraftKey(courseId: topic.courseId, topicId: topicId, threadId: threadId, replyTargetId: nil))
+        }
+        for key in Array(persistedState.discussionDrafts.keys) {
+            if key.contains(":\(topicId):\(threadId):") {
+                clearDiscussionDraft(forKey: key)
+            }
         }
         persist()
 

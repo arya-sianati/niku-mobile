@@ -124,6 +124,28 @@ public struct ViewerResource: Identifiable, Codable, Equatable, Hashable, Sendab
         )
     }
 
+    public static func from(
+        announcementAttachment: AnnouncementAttachment,
+        course: Course?,
+        color: CourseColorToken?
+    ) -> ViewerResource {
+        let courseLabel = course.map { "\($0.code) • \(announcementAttachment.formattedSize)" } ?? announcementAttachment.formattedSize
+        return ViewerResource(
+            id: "announcement-att:\(announcementAttachment.id)",
+            title: announcementAttachment.name,
+            subtitle: courseLabel,
+            kind: viewerKind(for: announcementAttachment.kind),
+            courseId: course?.id,
+            courseColor: color,
+            urlString: announcementAttachment.url,
+            summary: announcementAttachment.name,
+            bodyNotes: "",
+            requiresLockDownBrowser: false,
+            simulateUnsupportedFormat: false,
+            isQuizOrFormCandidate: false
+        )
+    }
+
     public static func quizSession(
         for activity: Activity,
         course: Course?,
@@ -148,11 +170,59 @@ public struct ViewerResource: Identifiable, Codable, Equatable, Hashable, Sendab
     }
 }
 
+// MARK: - YouTube Video Helper
+
+public enum YouTubeVideoHelper {
+    public static func extractId(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // Raw 11-character video ID
+        if trimmed.count == 11 && !trimmed.contains("/") && !trimmed.contains("?") && !trimmed.contains(" ") {
+            return trimmed
+        }
+
+        guard let url = URL(string: trimmed) else { return nil }
+        let host = (url.host ?? "").lowercased()
+
+        if host.contains("youtu.be") {
+            let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let id = path.components(separatedBy: "?").first ?? path
+            return id.isEmpty ? nil : id
+        }
+
+        if host.contains("youtube.com") {
+            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                if let v = components.queryItems?.first(where: { $0.name == "v" })?.value, !v.isEmpty {
+                    return v
+                }
+            }
+            if url.path.contains("/embed/") {
+                let parts = url.path.components(separatedBy: "/embed/")
+                if parts.count > 1, let id = parts.last?.components(separatedBy: "?").first, !id.isEmpty {
+                    return id
+                }
+            }
+            if url.path.contains("/v/") {
+                let parts = url.path.components(separatedBy: "/v/")
+                if parts.count > 1, let id = parts.last?.components(separatedBy: "?").first, !id.isEmpty {
+                    return id
+                }
+            }
+        }
+        return nil
+    }
+}
+
 public struct ViewerStatePayload: Codable, Equatable, Sendable {
     public var pdfPageIndex: Int
     public var pdfTotalPages: Int
     public var documentScrollOffset: Double
     public var videoPlaybackSeconds: Double
+    public var videoPositionMs: Int64 {
+        get { Int64((videoPlaybackSeconds * 1000).rounded()) }
+        set { videoPlaybackSeconds = Double(newValue) / 1000.0 }
+    }
     public var webCurrentURLString: String?
     public var webPageTitle: String?
     public var hasActiveQuizOrForm: Bool

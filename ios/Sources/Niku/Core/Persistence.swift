@@ -257,6 +257,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var simulatedCacheBytes: Int64
     public var userDiscussionThreads: [String: [UserDiscussionThread]]
     public var discussionDrafts: [String: String]
+    public var readAnnouncementIds: Set<String>
 
     public init(
         plannerSelectedSegment: PlannerSegment = .toDo,
@@ -281,7 +282,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         notificationSettings: NotificationSettings = .default,
         simulatedCacheBytes: Int64 = NikuPersistedState.defaultDemoCacheBytes,
         userDiscussionThreads: [String: [UserDiscussionThread]] = [:],
-        discussionDrafts: [String: String] = [:]
+        discussionDrafts: [String: String] = [:],
+        readAnnouncementIds: Set<String> = []
     ) {
         self.plannerSelectedSegment = plannerSelectedSegment
         self.toDoGrouping = toDoGrouping
@@ -306,6 +308,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.simulatedCacheBytes = simulatedCacheBytes
         self.userDiscussionThreads = userDiscussionThreads
         self.discussionDrafts = discussionDrafts
+        self.readAnnouncementIds = readAnnouncementIds
     }
 
     public init(from decoder: Decoder) throws {
@@ -333,6 +336,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         simulatedCacheBytes = try container.decodeIfPresent(Int64.self, forKey: .simulatedCacheBytes) ?? NikuPersistedState.defaultDemoCacheBytes
         userDiscussionThreads = try container.decodeIfPresent([String: [UserDiscussionThread]].self, forKey: .userDiscussionThreads) ?? [:]
         discussionDrafts = try container.decodeIfPresent([String: String].self, forKey: .discussionDrafts) ?? [:]
+        readAnnouncementIds = try container.decodeIfPresent(Set<String>.self, forKey: .readAnnouncementIds) ?? []
     }
 }
 

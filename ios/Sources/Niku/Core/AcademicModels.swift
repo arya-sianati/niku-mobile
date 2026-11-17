@@ -126,31 +126,90 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct AnnouncementAttachment: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let sizeBytes: Int64
+    public let type: String
+    public let url: String
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        sizeBytes: Int64,
+        type: String,
+        url: String
+    ) {
+        self.id = id
+        self.name = name
+        self.sizeBytes = sizeBytes
+        self.type = type
+        self.url = url
+    }
+
+    public var formattedSize: String {
+        if sizeBytes <= 0 {
+            return "Web Resource"
+        }
+        return ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
+    }
+
+    public var kind: ContentItemKind {
+        let lowerName = name.lowercased()
+        let lowerType = type.lowercased()
+        if lowerName.hasSuffix(".pdf") || lowerType.contains("pdf") {
+            return .pdf
+        } else if lowerName.hasSuffix(".png") || lowerName.hasSuffix(".jpg") || lowerName.hasSuffix(".jpeg") || lowerType.hasPrefix("image/") {
+            return .document
+        } else if lowerName.hasSuffix(".mp4") || lowerName.hasSuffix(".mov") || lowerType.hasPrefix("video/") || lowerName.contains("youtube") || url.contains("youtu") {
+            return .video
+        } else if lowerType.contains("html") || lowerType.contains("url") || lowerType.contains("web") || sizeBytes <= 0 || url.contains("http") && !url.contains("d2l/api") {
+            return .webLink
+        } else if lowerName.hasSuffix(".doc") || lowerName.hasSuffix(".docx") || lowerName.hasSuffix(".txt") || lowerType.contains("text/plain") {
+            return .document
+        } else {
+            return .webLink
+        }
+    }
+}
+
 public struct Announcement: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let id: String
     public let courseId: String
     public let title: String
     public let body: String
+    public let bodyHtml: String?
     public let authorName: String
+    public let authorRole: String?
     public let publishedAt: Date
     public let isPinned: Bool
+    public let attachments: [AnnouncementAttachment]
+    public var isRead: Bool
 
     public init(
         id: String,
         courseId: String,
         title: String,
         body: String,
+        bodyHtml: String? = nil,
         authorName: String,
+        authorRole: String? = nil,
         publishedAt: Date,
-        isPinned: Bool
+        isPinned: Bool,
+        attachments: [AnnouncementAttachment] = [],
+        isRead: Bool = true
     ) {
         self.id = id
         self.courseId = courseId
         self.title = title
         self.body = body
+        self.bodyHtml = bodyHtml
         self.authorName = authorName
+        self.authorRole = authorRole
         self.publishedAt = publishedAt
         self.isPinned = isPinned
+        self.attachments = attachments
+        self.isRead = isRead
     }
 }
 
@@ -556,6 +615,32 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct DiscussionDraftItem: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let key: String
+    public let courseId: String
+    public let topicId: String
+    public let threadId: String
+    public let replyTargetId: String?
+    public let text: String
+    public var id: String { key }
+
+    public init(
+        key: String,
+        courseId: String,
+        topicId: String,
+        threadId: String,
+        replyTargetId: String?,
+        text: String
+    ) {
+        self.key = key
+        self.courseId = courseId
+        self.topicId = topicId
+        self.threadId = threadId
+        self.replyTargetId = replyTargetId
+        self.text = text
+    }
+}
+
 public struct ClassStatistics: Codable, Equatable, Hashable, Sendable {
     public let meanPercent: Double
     public let medianPercent: Double
@@ -787,6 +872,7 @@ public struct NotificationItem: Identifiable, Codable, Equatable, Hashable, Send
 }
 
 public enum CourseMoreToolKind: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case announcements
     case groups
     case checklists
     case surveys
@@ -801,6 +887,7 @@ public enum CourseMoreToolKind: String, Codable, CaseIterable, Identifiable, Has
 
     public var title: String {
         switch self {
+        case .announcements: return "Announcements"
         case .groups: return "Groups"
         case .checklists: return "Checklists"
         case .surveys: return "Surveys"
@@ -815,6 +902,7 @@ public enum CourseMoreToolKind: String, Codable, CaseIterable, Identifiable, Has
 
     public var subtitle: String {
         switch self {
+        case .announcements: return "Course updates, news, and attachments"
         case .groups: return "Project teams and lab partners"
         case .checklists: return "Milestone preparation checklists"
         case .surveys: return "Course feedback and midterm polls"

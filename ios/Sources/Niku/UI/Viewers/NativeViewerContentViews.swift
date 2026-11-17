@@ -122,12 +122,12 @@ struct NativePDFViewer: View {
     }
 }
 
-private struct PDFKitRepresentableView: UIViewRepresentable {
+struct PDFKitRepresentableView: UIViewRepresentable {
     let url: URL
-    let initialPageIndex: Int
-    let onPageChange: @MainActor (Int, Int) -> Void
-    let onScrollDirectionChange: @MainActor (Bool) -> Void
-    let onTap: @MainActor () -> Void
+    var initialPageIndex: Int = 0
+    var onPageChange: @MainActor (Int, Int) -> Void = { _, _ in }
+    var onScrollDirectionChange: @MainActor (Bool) -> Void = { _ in }
+    var onTap: @MainActor () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onPageChange: onPageChange, onScrollDirectionChange: onScrollDirectionChange, onTap: onTap)
@@ -419,6 +419,95 @@ private struct RichDocumentTextView: UIViewRepresentable {
     }
 }
 
+// MARK: - YouTube Helper & Player
+
+struct YouTubeEmbeddedPlayerView: View {
+    let videoId: String
+    let title: String
+    let externalURLString: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            YouTubeWebViewRepresentable(videoId: videoId)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "play.rectangle.fill")
+                        .foregroundStyle(Color.red)
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer()
+                    if let url = URL(string: externalURLString) {
+                        Button {
+                            UIApplication.shared.open(url)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "safari")
+                                Text("Open in Safari")
+                            }
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.secondary.opacity(0.14))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text("Official YouTube IFrame Player (embed/\(videoId)?enablejsapi=1) • If playback is restricted by the content owner, tap 'Open in Safari'.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground))
+        }
+    }
+}
+
+private struct YouTubeWebViewRepresentable: UIViewRepresentable {
+    let videoId: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.backgroundColor = .black
+        webView.isOpaque = false
+        webView.scrollView.isScrollEnabled = false
+
+        let embedURLString = "https://www.youtube.com/embed/\(videoId)?enablejsapi=1&playsinline=1&rel=0"
+        let html = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+            <style>
+                body, html { margin: 0; padding: 0; width: 100%; height: 100%; background-color: #000; overflow: hidden; }
+                iframe { border: 0; width: 100%; height: 100%; }
+            </style>
+        </head>
+        <body>
+            <iframe id="player" type="text/html" width="100%" height="100%"
+                src="\(embedURLString)"
+                frameborder="0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowfullscreen>
+            </iframe>
+        </body>
+        </html>
+        """
+        webView.loadHTMLString(html, baseURL: URL(string: "https://localhost"))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
 // MARK: - AVKit Video Viewer
 
 struct NativeVideoViewer: View {
@@ -429,6 +518,10 @@ struct NativeVideoViewer: View {
     @State private var player: AVPlayer?
     @State private var loadError: String?
     @State private var isLoading = true
+    @State private var isPlaying = true
+    @State private var currentSeconds: Double = 0
+    @State private var totalDurationSeconds: Double = 0
+    @State private var timeObserverToken: Any?
 
     var body: some View {
         Group {
@@ -437,6 +530,12 @@ struct NativeVideoViewer: View {
                     icon: "film.stack",
                     title: "Video Playback Unavailable",
                     message: "Simulated unsupported or offline video stream. Open externally or retry once network access is restored.",
+                    externalURLString: session.resource.urlString
+                )
+            } else if let youtubeId = YouTubeVideoHelper.extractId(from: session.resource.urlString) {
+                YouTubeEmbeddedPlayerView(
+                    videoId: youtubeId,
+                    title: session.resource.title,
                     externalURLString: session.resource.urlString
                 )
             } else if let loadError {
@@ -452,6 +551,9 @@ struct NativeVideoViewer: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black)
 
+                    // Modern playback control bar (play/pause, seek scrubber, duration, fullscreen)
+                    videoControlsBar(player: player)
+
                     VStack(alignment: .leading, spacing: 6) {
                         Text(session.resource.title)
                             .font(.subheadline.weight(.semibold))
@@ -460,7 +562,7 @@ struct NativeVideoViewer: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("Local demo MP4 cached cleanly • Playback timestamp is preserved across minimize/restore.")
+                        Text("Playback position (\(session.state.videoPositionMs) ms) is preserved across minimize/restore. Audio pauses on minimize.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -479,19 +581,80 @@ struct NativeVideoViewer: View {
             }
         }
         .task(id: session.id) {
-            await preparePlayer()
+            if YouTubeVideoHelper.extractId(from: session.resource.urlString) == nil {
+                await preparePlayer()
+            }
         }
         .onDisappear {
             if let player {
-                let currentSeconds = player.currentTime().seconds
-                if currentSeconds.isFinite && currentSeconds >= 0 {
+                let current = player.currentTime().seconds
+                if current.isFinite && current >= 0 {
                     viewerManager.updateState(for: session.id) { state in
-                        state.videoPlaybackSeconds = currentSeconds
+                        state.videoPlaybackSeconds = current
                     }
                 }
                 player.pause()
             }
+            if let token = timeObserverToken, let player {
+                player.removeTimeObserver(token)
+                timeObserverToken = nil
+            }
         }
+    }
+
+    private func videoControlsBar(player: AVPlayer) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                if isPlaying {
+                    player.pause()
+                    isPlaying = false
+                } else {
+                    player.play()
+                    isPlaying = true
+                }
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isPlaying ? "Pause video" : "Play video")
+
+            Text(formatTime(currentSeconds))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Slider(
+                value: Binding(
+                    get: { currentSeconds },
+                    set: { newSecs in
+                        currentSeconds = newSecs
+                        let target = CMTime(seconds: newSecs, preferredTimescale: 600)
+                        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                        viewerManager.updateState(for: session.id) { state in
+                            state.videoPlaybackSeconds = newSecs
+                        }
+                    }
+                ),
+                in: 0...max(1, totalDurationSeconds > 0 ? totalDurationSeconds : 120)
+            )
+
+            Text(formatTime(totalDurationSeconds > 0 ? totalDurationSeconds : 120))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color(.tertiarySystemGroupedBackground))
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite && seconds >= 0 else { return "0:00" }
+        let total = Int(seconds)
+        let mins = total / 60
+        let secs = total % 60
+        return String(format: "%d:%02d", mins, secs)
     }
 
     @MainActor
@@ -509,9 +672,34 @@ struct NativeVideoViewer: View {
             if savedSeconds > 0.2 {
                 let targetTime = CMTime(seconds: savedSeconds, preferredTimescale: 600)
                 await acquiredPlayer.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
+                self.currentSeconds = savedSeconds
             }
+
+            // Duration and time observer
+            if let item = acquiredPlayer.currentItem {
+                let dur = try? await item.asset.load(.duration)
+                if let dur, dur.seconds.isFinite && dur.seconds > 0 {
+                    self.totalDurationSeconds = dur.seconds
+                }
+            }
+
+            let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+            self.timeObserverToken = acquiredPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak acquiredPlayer] time in
+                Task { @MainActor in
+                    let secs = time.seconds
+                    if secs.isFinite && secs >= 0 {
+                        self.currentSeconds = secs
+                        if let dur = acquiredPlayer?.currentItem?.duration.seconds, dur.isFinite && dur > 0 {
+                            self.totalDurationSeconds = dur
+                        }
+                    }
+                }
+            }
+
             self.player = acquiredPlayer
             self.isLoading = false
+            acquiredPlayer.play()
+            self.isPlaying = true
         } catch {
             self.loadError = error.localizedDescription
             self.isLoading = false

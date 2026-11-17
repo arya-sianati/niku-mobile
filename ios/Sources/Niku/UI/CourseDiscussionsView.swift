@@ -7,6 +7,7 @@ public struct CourseDiscussionsListView: View {
     public let store: NikuStore
     public let courseId: String
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(store: NikuStore, courseId: String) {
@@ -47,6 +48,17 @@ public struct CourseDiscussionsListView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("More")
+                    }
+                }
+            }
+
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text("Discussions")
@@ -137,6 +149,7 @@ public struct DiscussionTopicView: View {
     public let courseId: String
     public let topicId: String
 
+    @Environment(\.dismiss) private var dismiss
     @State private var showingNewThreadSheet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -301,6 +314,17 @@ public struct DiscussionTopicView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Discussions")
+                    }
+                }
+            }
+
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(topic?.title ?? "Discussion")
@@ -534,9 +558,11 @@ public struct DiscussionThreadView: View {
     public let topicId: String
     public let threadId: String
 
+    @Environment(\.dismiss) private var dismiss
     @State private var replyingToPost: DiscussionPost?
     @State private var replyText: String = ""
     @State private var collapsedPostIds: Set<String> = []
+    @State private var showingDiscardConfirmation: Bool = false
     @FocusState private var isFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -548,11 +574,12 @@ public struct DiscussionThreadView: View {
     }
 
     private var currentDraftKey: String {
-        if let replyingTo = replyingToPost {
-            return "reply-\(threadId)-\(replyingTo.id)"
-        } else {
-            return "reply-\(threadId)"
-        }
+        NikuStore.discussionDraftKey(
+            courseId: courseId,
+            topicId: topicId,
+            threadId: threadId,
+            replyTargetId: replyingToPost?.id
+        )
     }
 
     public var body: some View {
@@ -619,6 +646,17 @@ public struct DiscussionThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Topic")
+                    }
+                }
+            }
+
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text("Thread")
@@ -636,12 +674,35 @@ public struct DiscussionThreadView: View {
             store.activeDiscussionThreadId = threadId
             if let saved = store.discussionDraft(forKey: currentDraftKey) {
                 replyText = saved
+            } else if let draft = store.activeDiscussionDrafts.first(where: { $0.courseId == courseId && $0.topicId == topicId && $0.threadId == threadId }) {
+                replyText = draft.text
+                if let targetId = draft.replyTargetId, let targetPost = thread?.replies.first(where: { $0.id == targetId }) {
+                    replyingToPost = targetPost
+                }
+            } else if let legacy = store.discussionDraft(forKey: replyingToPost != nil ? "reply-\(threadId)-\(replyingToPost!.id)" : "reply-\(threadId)") {
+                replyText = legacy
             }
         }
         .onDisappear {
             if store.activeDiscussionThreadId == threadId {
                 store.activeDiscussionThreadId = nil
             }
+        }
+        .alert("Discard Draft?", isPresented: $showingDiscardConfirmation) {
+            Button("Discard Draft", role: .destructive) {
+                store.clearDiscussionDraft(forKey: currentDraftKey)
+                store.clearDiscussionDraft(forKey: "reply-\(threadId)")
+                if let replyingTo = replyingToPost {
+                    store.clearDiscussionDraft(forKey: "reply-\(threadId)-\(replyingTo.id)")
+                }
+                replyText = ""
+                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                    setReplyTarget(nil)
+                }
+            }
+            Button("Keep Draft", role: .cancel) {}
+        } message: {
+            Text("You have unsaved reply text. Discarding will clear your draft permanently.")
         }
     }
 
@@ -807,9 +868,13 @@ public struct DiscussionThreadView: View {
 
         replyingToPost = target
 
-        let newKey = target != nil ? "reply-\(threadId)-\(target!.id)" : "reply-\(threadId)"
+        let newKey = currentDraftKey
         if let saved = store.discussionDraft(forKey: newKey) {
             replyText = saved
+        } else if let target, let legacy = store.discussionDraft(forKey: "reply-\(threadId)-\(target.id)") {
+            replyText = legacy
+        } else if target == nil, let legacy = store.discussionDraft(forKey: "reply-\(threadId)") {
+            replyText = legacy
         } else if target != nil && !replyText.isEmpty {
             // Keep typing if no previous draft for this target
         } else {
@@ -840,8 +905,12 @@ public struct DiscussionThreadView: View {
                     Spacer()
 
                     Button {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            setReplyTarget(nil)
+                        if replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                setReplyTarget(nil)
+                            }
+                        } else {
+                            showingDiscardConfirmation = true
                         }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
@@ -873,6 +942,19 @@ public struct DiscussionThreadView: View {
                 .focused($isFieldFocused)
                 .onChange(of: replyText) { _, newValue in
                     store.saveDiscussionDraft(forKey: currentDraftKey, draft: newValue)
+                }
+
+                if !replyText.isEmpty && replyingToPost == nil {
+                    Button {
+                        showingDiscardConfirmation = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Discard draft")
+                    .padding(.bottom, 6)
                 }
 
                 Button {

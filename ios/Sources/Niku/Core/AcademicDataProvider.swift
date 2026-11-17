@@ -204,89 +204,188 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
     }
 
     // MARK: - Announcements
+    // Valence API Compliance:
+    // News / Announcements are fetched via GET /d2l/api/le/{version}/{orgUnitId}/news/
+    // Each announcement item contains news details and attachments:
+    // GET /d2l/api/le/{version}/{orgUnitId}/news/{newsItemId}/attachments/
+    // Demo examples below are explicitly simulated and labeled as fictional for offline testing.
 
     private func buildAnnouncements(from startOfToday: Date, now: Date) -> [Announcement] {
         [
+            // 1. Plain text announcement
             Announcement(
                 id: "ann-cs4120-1",
                 courseId: "cs4120",
-                title: "Architecture Checkpoint & Device Testing Guidelines",
-                body: "Please verify that your SwiftUI navigation stack supports Dynamic Type up to Accessibility Large and keeps offline sample persistence decoupled from view code. Open lab support is available tonight.",
+                title: "[Fictional Demo] Architecture Checkpoint & Device Testing Guidelines",
+                body: "Please verify that your SwiftUI navigation stack supports Dynamic Type up to Accessibility Large and keeps offline sample persistence decoupled from view code. Open lab support is available tonight in Room 412.",
+                bodyHtml: nil,
                 authorName: "Dr. Elena Vance",
-                publishedAt: calendar.date(byAdding: .hour, value: -3, to: now) ?? startOfToday,
-                isPinned: true
+                authorRole: "Instructor",
+                publishedAt: calendar.date(byAdding: .hour, value: -2, to: now) ?? startOfToday,
+                isPinned: true,
+                attachments: [],
+                isRead: true
             ),
+
+            // 2. Formatted HTML announcement with inline links
             Announcement(
                 id: "ann-cs4120-2",
                 courseId: "cs4120",
-                title: "Updated Lecture 9 Slides Uploaded",
-                body: "I added two extra slides covering presentationDetents and state restoration across tab switches in Week 9 Modules.",
+                title: "[Fictional Demo] Midterm Project Demo Sign-ups & Guidelines",
+                body: "Reserve a 10-minute presentation slot with your team before Friday at 5:00 PM. Review the evaluation rubric and submission checklist.",
+                bodyHtml: """
+                <p><b>Welcome to the Midterm Architecture Checkpoint!</b></p>
+                <p>Please verify that your SwiftUI navigation stack conforms to the following guidelines:</p>
+                <ul>
+                    <li><b>Dynamic Type:</b> Scales seamlessly up to Accessibility Large.</li>
+                    <li><b>Offline Persistence:</b> Keeps disk cache decoupled from views.</li>
+                    <li><b>Error States:</b> Handles network drops gracefully without crashing.</li>
+                </ul>
+                <p>For more details, visit the <a href="https://brightspace.ucm.demo/cs4120/guidelines">UCM Mobile Lab Portal</a>.</p>
+                <p><i>(Fictional demo data for Brightspace Valence news formatting)</i></p>
+                """,
                 authorName: "Dr. Elena Vance",
-                publishedAt: date(dayOffset: -2, hour: 15, minute: 30, from: startOfToday),
-                isPinned: false
+                authorRole: "Instructor",
+                publishedAt: date(dayOffset: -1, hour: 11, minute: 30, from: startOfToday),
+                isPinned: false,
+                attachments: [],
+                isRead: false
             ),
+
+            // 3. PDF attachment announcement
             Announcement(
                 id: "ann-cs4120-3",
                 courseId: "cs4120",
-                title: "Midterm Project Demo Sign-ups Open",
-                body: "Reserve a 10-minute presentation slot with your team before Friday at 5:00 PM.",
+                title: "[Fictional Demo] Final Milestone Rubric & Reference PDF",
+                body: "The complete rubric for the final milestone is attached below as a PDF. Please review grading weights before starting sprint 4.",
+                bodyHtml: "<p>The complete rubric for the final milestone is attached below. Review all grading weights before starting sprint 4.</p>",
                 authorName: "Dr. Elena Vance",
-                publishedAt: date(dayOffset: -6, hour: 9, minute: 15, from: startOfToday),
-                isPinned: false
+                authorRole: "Instructor",
+                publishedAt: date(dayOffset: -3, hour: 14, minute: 0, from: startOfToday),
+                isPinned: false,
+                attachments: [
+                    AnnouncementAttachment(
+                        id: "att-cs4120-rubric",
+                        name: "CS4120_Final_Milestone_Rubric.pdf",
+                        sizeBytes: 1048576,
+                        type: "application/pdf",
+                        url: "https://brightspace.ucm.demo/d2l/api/le/1.74/cs4120/news/attachments/CS4120_Final_Milestone_Rubric.pdf"
+                    )
+                ],
+                isRead: true
             ),
+
+            // 4. Image attachment announcement
             Announcement(
                 id: "ann-cs4300-1",
                 courseId: "cs4300",
-                title: "SQL Indexing Benchmark Rubric Clarification",
-                body: "Remember to include EXPLAIN ANALYZE screenshots for both sequential scan and composite B+ tree index queries in your benchmark PDF.",
+                title: "[Fictional Demo] SQL Indexing Benchmark & Cluster Topology Diagram",
+                body: "Attached is the distributed storage architecture diagram and query benchmark plan discussed in lecture today. Pay close attention to write quorum.",
+                bodyHtml: "<p>Attached is the <b>distributed storage architecture diagram</b> and benchmark plan from lecture. Review the consensus leader election sequence.</p>",
                 authorName: "Prof. Marcus Sterling",
+                authorRole: "Instructor",
                 publishedAt: date(dayOffset: 0, hour: 8, minute: 15, from: startOfToday),
-                isPinned: true
+                isPinned: true,
+                attachments: [
+                    AnnouncementAttachment(
+                        id: "att-cs4300-topology",
+                        name: "Cluster_Replication_Topology.png",
+                        sizeBytes: 614400,
+                        type: "image/png",
+                        url: "https://brightspace.ucm.demo/d2l/api/le/1.74/cs4300/news/attachments/Cluster_Replication_Topology.png"
+                    )
+                ],
+                isRead: true
             ),
+
+            // Plain text reminder
             Announcement(
                 id: "ann-cs4300-2",
                 courseId: "cs4300",
-                title: "Quiz 3 Window Reminder",
-                body: "The Transaction Isolation quiz closes tomorrow night. You have 30 minutes once started.",
+                title: "[Fictional Demo] Quiz 3 Window Reminder",
+                body: "The Transaction Isolation quiz closes tomorrow night. You have 30 minutes once started. Ensure a stable network connection.",
+                bodyHtml: nil,
                 authorName: "Prof. Marcus Sterling",
-                publishedAt: date(dayOffset: -3, hour: 11, minute: 0, from: startOfToday),
-                isPinned: false
+                authorRole: "Instructor",
+                publishedAt: date(dayOffset: -2, hour: 11, minute: 0, from: startOfToday),
+                isPinned: false,
+                attachments: [],
+                isRead: true
             ),
+
+            // 5. Web resource announcement
             Announcement(
                 id: "ann-math3010-1",
                 courseId: "math3010",
-                title: "Eigenvalues Review Session & Practice Solutions",
-                body: "Worked solutions for Characteristic Polynomials #1–6 are posted under Week 8 Content. Bring questions on diagonalization to class.",
+                title: "[Fictional Demo] Eigenvalues Review & Interactive Visualizer",
+                body: "Worked solutions for Characteristic Polynomials are posted under Week 8 Content. Use the attached web resource for interactive 2D/3D transformations.",
+                bodyHtml: "<p>Worked solutions are available in Week 8 Content. Explore interactive eigenvector transformations via the <a href=\"https://brightspace.ucm.demo/math/visualizer\">Matrix Visualizer Tool</a>.</p>",
                 authorName: "Dr. Mei Chen",
+                authorRole: "Instructor",
                 publishedAt: date(dayOffset: -1, hour: 16, minute: 45, from: startOfToday),
-                isPinned: false
+                isPinned: false,
+                attachments: [
+                    AnnouncementAttachment(
+                        id: "att-math3010-web",
+                        name: "Interactive Eigenvector Visualizer",
+                        sizeBytes: 0,
+                        type: "text/html",
+                        url: "https://brightspace.ucm.demo/math/visualizer"
+                    )
+                ],
+                isRead: true
             ),
+
+            // Plain text exam topic
             Announcement(
                 id: "ann-math3010-2",
                 courseId: "math3010",
-                title: "Exam 2 Topics Sheet Posted",
+                title: "[Fictional Demo] Exam 2 Topics Sheet Posted",
                 body: "Exam 2 covers Chapters 4 and 5 (vector spaces, basis, rank-nullity, and eigenvalues). Formula sheet is not permitted, but small integer matrices will be used.",
+                bodyHtml: nil,
                 authorName: "Dr. Mei Chen",
-                publishedAt: date(dayOffset: -5, hour: 13, minute: 0, from: startOfToday),
-                isPinned: true
+                authorRole: "Instructor",
+                publishedAt: date(dayOffset: -4, hour: 13, minute: 0, from: startOfToday),
+                isPinned: true,
+                attachments: [],
+                isRead: true
             ),
+
+            // 6. Video link announcement (YouTube and video stream)
             Announcement(
                 id: "ann-engl2100-1",
                 courseId: "engl2100",
-                title: "Peer Review Pairs for Technical Proposal",
-                body: "Your assigned peer review partner is listed in the Discussion prompt. Please leave constructive feedback using the clarity checklist.",
+                title: "[Fictional Demo] Technical Presentation Delivery Walkthrough Video",
+                body: "Watch the video guide on slide pacing, vocal delivery, and proposal structure before submitting your recorded team presentation.",
+                bodyHtml: "<p>Watch this video walkthrough on effective technical proposal pitches before your team presentation: <a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\">Presentation Video</a>.</p>",
                 authorName: "Prof. Hannah Miller",
+                authorRole: "Instructor",
                 publishedAt: date(dayOffset: -1, hour: 10, minute: 20, from: startOfToday),
-                isPinned: false
+                isPinned: false,
+                attachments: [
+                    AnnouncementAttachment(
+                        id: "att-engl2100-video",
+                        name: "Technical_Presentation_Delivery.mp4",
+                        sizeBytes: 15728640,
+                        type: "video/mp4",
+                        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                    )
+                ],
+                isRead: false
             ),
+
             Announcement(
                 id: "ann-cs3500-1",
                 courseId: "cs3500",
-                title: "Final Course Grades Posted (Spring 2026)",
-                body: "Thank you for a strong semester in CS 3500. Final letter grades have been recorded.",
+                title: "[Fictional Demo] Final Course Grades Posted (Spring 2026)",
+                body: "Thank you for a strong semester in CS 3500. Final letter grades have been recorded in the registrar database.",
+                bodyHtml: nil,
                 authorName: "Dr. Priya Nair",
+                authorRole: "Instructor",
                 publishedAt: date(dayOffset: -180, hour: 14, minute: 0, from: startOfToday),
-                isPinned: false
+                isPinned: false,
+                attachments: [],
+                isRead: true
             ),
         ]
     }

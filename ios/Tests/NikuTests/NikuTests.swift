@@ -1614,3 +1614,271 @@ struct Phase17Tests {
         #expect(regularQuiz?.requiresLockDownBrowser == false)
     }
 }
+
+@Suite("Phase 1.8: Announcements, Attachment Previews, Modern Video, Persistent Drafts & Navigation")
+@MainActor
+struct Phase18Tests {
+    @Test("1. Full Announcements Experience: rich models, Valence compliance, 6 demo types & read status")
+    func testFullAnnouncementsExperience() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let repo = DemoAcademicRepository()
+        let snapshot = repo.buildSnapshot(referenceDate: ref)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // 1. Model & CourseMoreToolKind verification
+        #expect(CourseMoreToolKind.announcements.title == "Announcements")
+        #expect(!CourseMoreToolKind.announcements.subtitle.isEmpty)
+
+        // 2. Valence API compliance & 6 rich demo announcement types across courses
+        let announcements = snapshot.announcements
+        #expect(!announcements.isEmpty)
+
+        // All demo announcements are clearly labeled as fictional
+        for announcement in announcements {
+            #expect(announcement.title.contains("[Fictional Demo]"), "Announcement \(announcement.id) must be labeled as fictional demo")
+        }
+
+        // Demo Type 1: Plain text announcement
+        let plainTextAnn = announcements.first { $0.id == "ann-cs4120-1" }
+        #expect(plainTextAnn != nil)
+        #expect(plainTextAnn?.bodyHtml == nil)
+        #expect(plainTextAnn?.attachments.isEmpty == true)
+        #expect(plainTextAnn?.authorRole == "Instructor")
+
+        // Demo Type 2: Formatted HTML announcement with inline links
+        let htmlAnn = announcements.first { $0.id == "ann-cs4120-2" }
+        #expect(htmlAnn != nil)
+        #expect(htmlAnn?.bodyHtml?.contains("<p>") == true)
+        #expect(htmlAnn?.bodyHtml?.contains("<b>") == true)
+        #expect(htmlAnn?.bodyHtml?.contains("<a href=") == true)
+
+        // Demo Type 3: PDF attachment announcement
+        let pdfAnn = announcements.first { $0.id == "ann-cs4120-3" }
+        #expect(pdfAnn != nil)
+        #expect(pdfAnn?.attachments.count == 1)
+        let pdfAtt = pdfAnn?.attachments.first
+        #expect(pdfAtt?.kind == .pdf)
+        #expect(pdfAtt?.name == "CS4120_Final_Milestone_Rubric.pdf")
+        #expect(pdfAtt?.type == "application/pdf")
+        #expect(pdfAtt?.formattedSize.contains("MB") == true)
+
+        // Demo Type 4: Image attachment announcement
+        let imgAnn = announcements.first { $0.id == "ann-cs4300-1" }
+        #expect(imgAnn != nil)
+        #expect(imgAnn?.attachments.count == 1)
+        let imgAtt = imgAnn?.attachments.first
+        #expect(imgAtt?.kind == .document)
+        #expect(imgAtt?.name == "Cluster_Replication_Topology.png")
+        #expect(imgAtt?.type == "image/png")
+
+        // Demo Type 5: Web resource announcement
+        let webAnn = announcements.first { $0.id == "ann-math3010-1" }
+        #expect(webAnn != nil)
+        #expect(webAnn?.attachments.count == 1)
+        let webAtt = webAnn?.attachments.first
+        #expect(webAtt?.kind == .webLink)
+        #expect(webAtt?.url.contains("brightspace.ucm.demo/math/visualizer") == true)
+
+        // Demo Type 6: Video link announcement
+        let videoAnn = announcements.first { $0.id == "ann-engl2100-1" }
+        #expect(videoAnn != nil)
+        #expect(videoAnn?.attachments.count == 1)
+        let videoAtt = videoAnn?.attachments.first
+        #expect(videoAtt?.kind == .video)
+        #expect(videoAtt?.url.contains("youtube.com") == true)
+
+        // 3. NikuStore read state tracking & persistence
+        let targetId = "ann-cs4120-2"
+        #expect(store.announcement(id: targetId)?.isRead == false)
+
+        store.markAnnouncementAsRead(id: targetId)
+        #expect(store.announcement(id: targetId)?.isRead == true)
+
+        let cs4120Announcements = store.announcements(forCourseId: "cs4120")
+        let updated = cs4120Announcements.first { $0.id == targetId }
+        #expect(updated?.isRead == true)
+    }
+
+    @Test("2. Assignment Attachment Previews: image, PDF, QuickLook documents and fallback details")
+    func testAssignmentAttachmentPreviews() {
+        // High fidelity image preview file
+        let imgFile = SelectedSubmissionFile(
+            name: "design_spec.png",
+            sizeInBytes: 1024 * 512,
+            mimeType: "image/png",
+            localFileURL: URL(fileURLWithPath: "/tmp/design_spec.png")
+        )
+        #expect(imgFile.formattedSize.contains("KB"))
+        #expect(imgFile.name.hasSuffix(".png"))
+
+        // Continuous PDF viewer file
+        let pdfFile = SelectedSubmissionFile(
+            name: "term_paper.pdf",
+            sizeInBytes: 1024 * 1024 * 3,
+            mimeType: "application/pdf",
+            localFileURL: URL(fileURLWithPath: "/tmp/term_paper.pdf")
+        )
+        #expect(pdfFile.formattedSize.contains("MB"))
+        #expect(pdfFile.mimeType == "application/pdf")
+
+        // Documents file for QuickLook
+        let docFile = SelectedSubmissionFile(
+            name: "notes.docx",
+            sizeInBytes: 1024 * 64,
+            mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            localFileURL: URL(fileURLWithPath: "/tmp/notes.docx")
+        )
+        #expect(docFile.formattedSize.contains("KB"))
+
+        // Unsupported fallback file: preserves metadata and provides explicit action
+        let binFile = SelectedSubmissionFile(
+            name: "firmware.bin",
+            sizeInBytes: 1024 * 1024 * 12,
+            mimeType: "application/octet-stream",
+            localFileURL: URL(fileURLWithPath: "/tmp/firmware.bin")
+        )
+        #expect(binFile.name == "firmware.bin")
+        #expect(binFile.formattedSize.contains("MB"))
+        #expect(binFile.mimeType == "application/octet-stream")
+    }
+
+    @Test("3. Modern Native Video Playback: YouTube extraction, stream viewers & dock minimization position")
+    func testModernNativeVideoPlaybackAndMinimization() {
+        // YouTube URL/ID extraction
+        #expect(YouTubeVideoHelper.extractId(from: "https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ")
+        #expect(YouTubeVideoHelper.extractId(from: "https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ")
+        #expect(YouTubeVideoHelper.extractId(from: "https://www.youtube.com/embed/dQw4w9WgXcQ?enablejsapi=1") == "dQw4w9WgXcQ")
+        #expect(YouTubeVideoHelper.extractId(from: "https://www.youtube.com/v/dQw4w9WgXcQ") == "dQw4w9WgXcQ")
+        #expect(YouTubeVideoHelper.extractId(from: "dQw4w9WgXcQ") == "dQw4w9WgXcQ")
+        #expect(YouTubeVideoHelper.extractId(from: "https://brightspace.ucm.demo/video.mp4") == nil)
+        #expect(YouTubeVideoHelper.extractId(from: "  ") == nil)
+
+        // ViewerResource from AnnouncementAttachment
+        let pdfAtt = AnnouncementAttachment(
+            id: "att-pdf-1",
+            name: "Guide.pdf",
+            sizeBytes: 1024 * 100,
+            type: "application/pdf",
+            url: "https://brightspace.ucm.demo/files/Guide.pdf"
+        )
+        let pdfResource = ViewerResource.from(announcementAttachment: pdfAtt, course: nil, color: nil)
+        #expect(pdfResource.kind == .pdf)
+        #expect(pdfResource.title == "Guide.pdf")
+
+        let imgAtt = AnnouncementAttachment(
+            id: "att-img-1",
+            name: "Chart.png",
+            sizeBytes: 1024 * 200,
+            type: "image/png",
+            url: "https://brightspace.ucm.demo/files/Chart.png"
+        )
+        let imgResource = ViewerResource.from(announcementAttachment: imgAtt, course: nil, color: nil)
+        #expect(imgResource.kind == .document)
+
+        let videoAtt = AnnouncementAttachment(
+            id: "att-vid-1",
+            name: "Lecture.mp4",
+            sizeBytes: 1024 * 1024 * 10,
+            type: "video/mp4",
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        )
+        let videoResource = ViewerResource.from(announcementAttachment: videoAtt, course: nil, color: nil)
+        #expect(videoResource.kind == .video)
+
+        let linkAtt = AnnouncementAttachment(
+            id: "att-link-1",
+            name: "Web Portal",
+            sizeBytes: 0,
+            type: "text/html",
+            url: "https://brightspace.ucm.demo/portal"
+        )
+        let linkResource = ViewerResource.from(announcementAttachment: linkAtt, course: nil, color: nil)
+        #expect(linkResource.kind == .web)
+
+        // ViewerStatePayload videoPositionMs synchronization with seconds
+        var payload = ViewerStatePayload()
+        #expect(payload.videoPositionMs == 0)
+
+        payload.videoPositionMs = 35400
+        #expect(payload.videoPositionMs == 35400)
+        #expect(payload.videoPlaybackSeconds == 35.4)
+
+        payload.videoPlaybackSeconds = 72.8
+        #expect(payload.videoPositionMs == 72800)
+    }
+
+    @Test("4. Persistent Discussion Reply Composer: key format, Telegram dock integration & clear on submit")
+    func testPersistentDiscussionReplyComposerAndDock() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Key isolation format: draft:{courseId}:{topicId}:{threadId}:{replyTargetId}
+        let rootKey = NikuStore.discussionDraftKey(
+            courseId: "cs4120",
+            topicId: "top-cs4120-welcome",
+            threadId: "thr-welcome-1",
+            replyTargetId: nil
+        )
+        #expect(rootKey == "draft:cs4120:top-cs4120-welcome:thr-welcome-1:root")
+
+        let targetKey = NikuStore.discussionDraftKey(
+            courseId: "cs4120",
+            topicId: "top-cs4120-welcome",
+            threadId: "thr-welcome-1",
+            replyTargetId: "reply-123"
+        )
+        #expect(targetKey == "draft:cs4120:top-cs4120-welcome:thr-welcome-1:reply-123")
+
+        // Track active drafts across topics without 5-session limit
+        store.saveDiscussionDraft(forKey: rootKey, draft: "Draft reply text for thread 1")
+        store.saveDiscussionDraft(forKey: targetKey, draft: "Nested reply draft text")
+
+        let activeDrafts = store.activeDiscussionDrafts
+        #expect(activeDrafts.count >= 2)
+        #expect(activeDrafts.contains { $0.key == rootKey && $0.text == "Draft reply text for thread 1" })
+        #expect(activeDrafts.contains { $0.key == targetKey && $0.text == "Nested reply draft text" })
+
+        // Submitting reply clears both draft key and legacy key
+        _ = store.addThreadReply(
+            topicId: "top-cs4120-welcome",
+            threadId: "thr-welcome-1",
+            parentPostId: "reply-123",
+            replyingToAuthor: "Alex Rivera",
+            body: "Submitted final reply"
+        )
+
+        #expect(store.discussionDraft(forKey: targetKey) == nil)
+        #expect(store.discussionDraft(forKey: rootKey) == nil)
+    }
+
+    @Test("5. Course vs Discussion Back Navigation: hierarchy, routes and direct activity routing")
+    func testCourseVsDiscussionBackNavigationRoutes() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Announcement routes
+        let announcementsListRoute = AppRoute.courseAnnouncements(courseId: "cs4120")
+        let announcementDetailRoute = AppRoute.announcementDetail(courseId: "cs4120", announcementId: "ann-cs4120-1")
+
+        #expect(announcementsListRoute != announcementDetailRoute)
+
+        // Discussions hierarchy routes: Course More -> Discussions -> Topic -> Thread
+        let discussionsRoute = AppRoute.courseDiscussions(courseId: "cs4120")
+        let topicRoute = AppRoute.discussionTopic(courseId: "cs4120", topicId: "top-cs4120-welcome")
+        let threadRoute = AppRoute.discussionThread(courseId: "cs4120", topicId: "top-cs4120-welcome", threadId: "thr-welcome-1")
+
+        #expect(discussionsRoute != topicRoute)
+        #expect(topicRoute != threadRoute)
+        #expect(discussionsRoute != announcementsListRoute)
+
+        // Route generation for activity continues to route directly to discussion topic
+        let activityRoute = store.routeForActivity(taskId: "act-engl2100-peer")
+        switch activityRoute {
+        case .discussionTopic(let cId, let tId):
+            #expect(cId == "engl2100")
+            #expect(tId == "act-engl2100-peer")
+        default:
+            Issue.record("Expected discussionTopic route for act-engl2100-peer, got \(activityRoute)")
+        }
+    }
+}

@@ -68,11 +68,19 @@ public struct MainTabView: View {
                     unreadBadgeCount: store.unreadNotificationsCount
                 )
 
-                // 3. Minimized viewer dock (Telegram-style dock docked below tabs)
+                // 3. Minimized viewer dock & discussion reply draft dock (Telegram-style dock docked below tabs)
                 #if os(iOS)
-                if viewerManager.stack.activeSession == nil && !viewerManager.stack.minimizedSessions.isEmpty {
-                    TelegramMinimizedViewerDock(viewerManager: viewerManager)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                let hasMinimized = !viewerManager.stack.minimizedSessions.isEmpty
+                let hasDrafts = !store.activeDiscussionDrafts.isEmpty
+                if (viewerManager.stack.activeSession == nil && hasMinimized) || hasDrafts {
+                    TelegramMinimizedViewerDock(
+                        viewerManager: viewerManager,
+                        store: store,
+                        onRestoreDraft: { draft in
+                            restoreDiscussionDraft(draft)
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 #endif
             }
@@ -97,8 +105,14 @@ public struct MainTabView: View {
             )
         }
         .sheet(isPresented: $viewerManager.showSwitcherSheet) {
-            MinimizedViewersSwitcherSheet(viewerManager: viewerManager)
-                .presentationDetents([.medium, .large])
+            MinimizedViewersSwitcherSheet(
+                viewerManager: viewerManager,
+                store: store,
+                onRestoreDraft: { draft in
+                    restoreDiscussionDraft(draft)
+                }
+            )
+            .presentationDetents([.medium, .large])
         }
         .activeQuizCloseAlert(
             viewerManager: viewerManager,
@@ -106,6 +120,17 @@ public struct MainTabView: View {
         )
         #endif
     }
+
+    #if os(iOS)
+    private func restoreDiscussionDraft(_ draft: DiscussionDraftItem) {
+        selectedTab = .courses
+        coursesPath = NavigationPath()
+        coursesPath.append(AppRoute.course(courseId: draft.courseId, initialCategory: .more))
+        coursesPath.append(AppRoute.courseDiscussions(courseId: draft.courseId))
+        coursesPath.append(AppRoute.discussionTopic(courseId: draft.courseId, topicId: draft.topicId))
+        coursesPath.append(AppRoute.discussionThread(courseId: draft.courseId, topicId: draft.topicId, threadId: draft.threadId))
+    }
+    #endif
 
     #if os(iOS)
     private var viewerManagerOrNil: ViewerManager? { viewerManager }
@@ -172,6 +197,18 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 #endif
             case .courseMoreTool(let courseId, let tool):
                 CourseMoreToolDetailView(store: store, courseId: courseId, tool: tool)
+            case .courseAnnouncements(let courseId):
+                #if os(iOS)
+                CourseAnnouncementsListView(store: store, courseId: courseId, viewerManager: viewerManager)
+                #else
+                CourseAnnouncementsListView(store: store, courseId: courseId)
+                #endif
+            case .announcementDetail(let courseId, let announcementId):
+                #if os(iOS)
+                AnnouncementDetailView(store: store, courseId: courseId, announcementId: announcementId, viewerManager: viewerManager)
+                #else
+                AnnouncementDetailView(store: store, courseId: courseId, announcementId: announcementId)
+                #endif
             case .courseDiscussions(let courseId):
                 CourseDiscussionsListView(store: store, courseId: courseId)
             case .discussionTopic(let courseId, let topicId):
