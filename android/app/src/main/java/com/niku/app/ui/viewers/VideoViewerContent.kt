@@ -2,6 +2,9 @@ package com.niku.app.ui.viewers
 
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
@@ -27,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -80,6 +85,25 @@ private val DEMO_CHAPTERS = listOf(
     VideoChapter("Recap & Practice Checklist", 15 * 60 * 1000)
 )
 
+/**
+ * Extracts YouTube video ID from various YouTube URL formats:
+ * - youtube.com/watch?v=VIDEO_ID
+ * - youtu.be/VIDEO_ID
+ * - youtube.com/embed/VIDEO_ID
+ * - youtube.com/shorts/VIDEO_ID
+ */
+fun extractYouTubeId(url: String): String? {
+    if (url.isBlank()) return null
+    val trimmed = url.trim()
+    val youtuBeRegex = Regex("""youtu\.be/([a-zA-Z0-9_-]{11})""")
+    youtuBeRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
+
+    val watchRegex = Regex("""(?:v=|/v/|embed/|shorts/)([a-zA-Z0-9_-]{11})""")
+    watchRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
+
+    return null
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoViewerContent(
@@ -92,14 +116,23 @@ fun VideoViewerContent(
     val accent = item.courseColorToken.toColor()
     val accentInk = item.courseColorToken.accessibleInk(isDark)
     val onAccent = item.courseColorToken.onSolidColor()
+
+    val youTubeId = remember(item.sourceReference) {
+        extractYouTubeId(item.sourceReference)
+    }
+
     val isHttpStream = item.sourceReference.startsWith("http://") ||
         item.sourceReference.startsWith("https://")
 
-    var useOfflineDemoPlayer by remember(item.id) { mutableStateOf(!isHttpStream) }
+    var useOfflineDemoPlayer by remember(item.id) {
+        mutableStateOf(!isHttpStream && youTubeId == null)
+    }
     var streamErrorMessage by remember(item.id) { mutableStateOf<String?>(null) }
     var nativeVideoView by remember(item.id) { mutableStateOf<VideoView?>(null) }
+    var youTubeWebView by remember(item.id) { mutableStateOf<WebView?>(null) }
+    var isBuffering by remember(item.id) { mutableStateOf(false) }
 
-    // Demo/fallback interactive timeline tracking preserved across minimize/restore
+    // Position tracking preserved across minimize and restore
     var positionMs by remember(item.id) { mutableIntStateOf(item.videoPositionMs) }
     var isPlaying by remember(item.id) { mutableStateOf(item.videoWasPlaying) }
     var playbackSpeed by remember(item.id) { mutableFloatStateOf(1.0f) }
@@ -119,14 +152,27 @@ fun VideoViewerContent(
         }
     }
 
+    // When minimized or disposed: Pause audio immediately so it doesn't play in background!
     DisposableEffect(item.id) {
         onDispose {
             val view = nativeVideoView
             if (view != null && !useOfflineDemoPlayer) {
                 val pos = runCatching { view.currentPosition }.getOrDefault(positionMs)
-                val playing = runCatching { view.isPlaying }.getOrDefault(false)
-                onUpdateItem { it.copy(videoPositionMs = pos, videoWasPlaying = playing) }
+                // Stop playback and save position
                 runCatching { view.stopPlayback() }
+                onUpdateItem { it.copy(videoPositionMs = pos, videoWasPlaying = false) }
+            } else {
+                // Preserve positionMs, pause playback state
+                onUpdateItem { it.copy(videoPositionMs = positionMs, videoWasPlaying = false) }
+            }
+
+            // Stop WebView audio on dispose/minimize
+            val web = youTubeWebView
+            if (web != null) {
+                runCatching {
+                    web.loadUrl("about:blank")
+                    web.destroy()
+                }
             }
         }
     }
@@ -161,7 +207,69 @@ fun VideoViewerContent(
                     )
                 }
             }
+        } else if (youTubeId != null) {
+            // YouTube IFrame Player in Android WebView
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Black,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            webChromeClient = WebChromeClient()
+
+                            val embedUrl = "https://www.youtube.com/embed/$youTubeId?enablejsapi=1&origin=https://localhost"
+                            val html = """
+                                <!DOCTYPE html>
+                                <html>
+                                <head>
+                                  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+                                  <style>
+                                    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+                                    iframe { width: 100%; height: 100%; border: none; }
+                                  </style>
+                                </head>
+                                <body>
+                                  <iframe src="$embedUrl" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                                </body>
+                                </html>
+                            """.trimIndent()
+                            loadDataWithBaseURL("https://localhost", html, "text/html", "UTF-8", null)
+                            youTubeWebView = this
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // YouTube fallback action button
+            Button(
+                onClick = {
+                    runCatching {
+                        val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$youTubeId"))
+                        ytIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(ytIntent)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Open in YouTube / External App")
+            }
         } else if (!useOfflineDemoPlayer) {
+            // Direct video files / streams: Native PlayerView / VideoView with full controls
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = Color.Black,
@@ -169,34 +277,48 @@ fun VideoViewerContent(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             ) {
-                AndroidView(
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            val controller = MediaController(ctx)
-                            controller.setAnchorView(this)
-                            setMediaController(controller)
-                            setVideoURI(Uri.parse(item.sourceReference))
-                            setOnPreparedListener {
-                                if (item.videoPositionMs > 0) {
-                                    seekTo(item.videoPositionMs)
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setVideoURI(Uri.parse(item.sourceReference))
+                                isBuffering = true
+
+                                setOnPreparedListener { mp ->
+                                    isBuffering = false
+                                    if (item.videoPositionMs > 0) {
+                                        seekTo(item.videoPositionMs)
+                                    }
+                                    if (item.videoWasPlaying) {
+                                        start()
+                                        isPlaying = true
+                                    }
                                 }
-                                if (item.videoWasPlaying) {
-                                    start()
+                                setOnErrorListener { _, what, extra ->
+                                    isBuffering = false
+                                    streamErrorMessage = "Direct video stream unavailable ($what/$extra); switched to local Demo Player."
+                                    useOfflineDemoPlayer = true
+                                    true
                                 }
+                                nativeVideoView = this
                             }
-                            setOnErrorListener { _, what, extra ->
-                                streamErrorMessage = "Video codec/network unavailable offline ($what/$extra); switched to local Demo Player."
-                                useOfflineDemoPlayer = true
-                                true
-                            }
-                            nativeVideoView = this
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
             }
         } else {
-            // Safe interactive Offline / Demo Video Player card
+            // Safe interactive Offline / Demo Video Player card with full controls
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = Color(0xFF0F172A),
@@ -252,6 +374,7 @@ fun VideoViewerContent(
                         }
                     }
 
+                    // Seek slider
                     Slider(
                         value = positionMs.toFloat(),
                         onValueChange = { newValue ->
@@ -262,6 +385,7 @@ fun VideoViewerContent(
                         valueRange = 0f..DEMO_VIDEO_DURATION_MS.toFloat()
                     )
 
+                    // Duration timeline
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -272,13 +396,25 @@ fun VideoViewerContent(
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White
                         )
-                        Text(
-                            text = formatDurationMs(DEMO_VIDEO_DURATION_MS),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFCBD5E1)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = formatDurationMs(DEMO_VIDEO_DURATION_MS),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFCBD5E1)
+                            )
+                            Icon(
+                                imageVector = NikuIcons.Layers,
+                                contentDescription = "Fullscreen",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
+                    // Seek buttons and playback speed chips
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -304,7 +440,7 @@ fun VideoViewerContent(
                         ) {
                             Text("+10s", color = Color.White)
                         }
-                        listOf(1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                        listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
                             val selected = playbackSpeed == speed
                             FilterChip(
                                 selected = selected,
@@ -441,7 +577,7 @@ fun VideoViewerContent(
             }
         }
 
-        if (isHttpStream) {
+        if (isHttpStream && youTubeId == null) {
             Button(
                 onClick = {
                     runCatching {
@@ -456,7 +592,7 @@ fun VideoViewerContent(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Open Externally")
+                Text("Open in External Browser")
             }
         }
     }

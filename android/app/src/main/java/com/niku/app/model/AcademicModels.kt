@@ -81,6 +81,26 @@ data class ResolvedClassSession(
     val isInProgress: Boolean
 )
 
+data class AnnouncementAttachment(
+    val id: String,
+    val name: String,
+    val sizeBytes: Long,
+    val type: String,
+    val url: String
+) {
+    val formattedSize: String
+        get() {
+            if (sizeBytes <= 0) return ""
+            val kb = sizeBytes / 1024.0
+            val mb = kb / 1024.0
+            return if (mb >= 1.0) {
+                String.format(java.util.Locale.US, "%.1f MB", mb)
+            } else {
+                String.format(java.util.Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+            }
+        }
+}
+
 data class Announcement(
     val id: String,
     val courseId: String,
@@ -89,7 +109,11 @@ data class Announcement(
     val author: String,
     val postedAtMillis: Long,
     val isPinned: Boolean = false,
-    val isImportant: Boolean = false
+    val isImportant: Boolean = false,
+    val bodyHtml: String? = null,
+    val attachments: List<AnnouncementAttachment> = emptyList(),
+    val authorRole: String? = null,
+    val isRead: Boolean = true
 )
 
 enum class ContentType(val label: String) {
@@ -353,6 +377,7 @@ data class NotificationGroup(
 // --- Course Adaptive More Tools ---
 
 enum class CourseMoreToolKind {
+    ANNOUNCEMENTS,
     DISCUSSIONS,
     GROUPS,
     CHECKLISTS,
@@ -360,6 +385,35 @@ enum class CourseMoreToolKind {
     AWARDS,
     PEOPLE,
     COURSE_SPECIFIC
+}
+
+typealias MoreToolKind = CourseMoreToolKind
+
+data class DiscussionDraft(
+    val accountId: String = "ucm",
+    val courseId: String,
+    val topicId: String,
+    val threadId: String,
+    val replyTargetId: String? = null,
+    val replyTargetAuthor: String? = null,
+    val text: String,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+) {
+    val key: String
+        get() = buildKey(accountId, courseId, topicId, threadId, replyTargetId)
+
+    companion object {
+        fun buildKey(
+            accountId: String,
+            courseId: String,
+            topicId: String,
+            threadId: String,
+            replyTargetId: String?
+        ): String {
+            val target = if (replyTargetId.isNullOrBlank()) "root" else replyTargetId
+            return "draft:$accountId:$courseId:$topicId:$threadId:$target"
+        }
+    }
 }
 
 data class DiscussionTopic(

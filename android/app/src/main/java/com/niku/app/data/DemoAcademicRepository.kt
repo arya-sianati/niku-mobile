@@ -3,6 +3,7 @@ package com.niku.app.data
 import com.niku.app.model.AcademicNotification
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.Announcement
+import com.niku.app.model.AnnouncementAttachment
 import com.niku.app.model.BrightspaceSubmissionStatus
 import com.niku.app.model.ClassSession
 import com.niku.app.model.ContentItem
@@ -225,80 +226,195 @@ class DemoAcademicRepository(
                 id = "ann-cs4120-1",
                 courseId = "cs-4120",
                 title = "Week 9 Slides Updated + Proof of Concept Rubric",
-                body = "I uploaded v2 of the Week 9 Compose State & Navigation slides with clarified rubric checkpoints for tonight's lab and the upcoming Niku Mobile Proof of Concept.",
+                body = "I uploaded v2 of the Week 9 Compose State & Navigation slides with clarified rubric checkpoints for tonight's lab and the upcoming Niku Mobile Proof of Concept. Review Section 3 for unidirectional state flow patterns and continuous PDF rendering.",
+                bodyHtml = "<p>I uploaded <strong>v2 of the Week 9 Compose State &amp; Navigation slides</strong> with clarified rubric checkpoints for tonight's lab and the upcoming Niku Mobile Proof of Concept.</p><p><strong>Key Verification Checkpoints:</strong></p><ul><li>Review Section 3 for unidirectional state flow patterns.</li><li>Verify continuous PDF rendering in the native document viewer.</li><li>Double-check assignment submissions using multipart upload specs.</li></ul><p><em>Fictional sample announcement for Brightspace news integration testing.</em></p>",
                 author = "Dr. Elena Vance",
+                authorRole = "Instructor",
                 postedAtMillis = hoursAgo(2),
                 isPinned = true,
-                isImportant = true
+                isImportant = true,
+                isRead = false,
+                attachments = listOf(
+                    AnnouncementAttachment(
+                        id = "att-cs4120-1-pdf",
+                        name = "Week9_Compose_Navigation_v2.pdf",
+                        sizeBytes = 2_450_000L,
+                        type = "application/pdf",
+                        url = "https://brightspace.ucmo.edu/content/cs4120/Week9_Compose_Navigation_v2.pdf"
+                    ),
+                    AnnouncementAttachment(
+                        id = "att-cs4120-1-img",
+                        name = "architecture_state_diagram.png",
+                        sizeBytes = 840_000L,
+                        type = "image/png",
+                        url = "https://brightspace.ucmo.edu/content/cs4120/architecture_state_diagram.png"
+                    )
+                )
             ),
             Announcement(
                 id = "ann-cs4120-2",
                 courseId = "cs-4120",
-                title = "Extra Studio Hours Before Project Demo",
-                body = "W.C. Morris 218 will remain open until 9:30 PM on Wednesday for students testing local persistence and dark mode contrast on physical Android devices.",
+                title = "Sprint 4 Video Walkthrough & Lecture Recording",
+                body = "The complete lecture recording covering State Restoration, Compose Navigation, and Minimized Docks is now available for review. Stream the full lecture below.",
+                bodyHtml = "<p>The complete lecture recording covering <strong>State Restoration, Compose Navigation, and Minimized Docks</strong> is now available.</p><p>Check the attached video link for the full YouTube recording or stream directly using our native player.</p><p><em>Fictional sample announcement for Brightspace video stream verification.</em></p>",
                 author = "Dr. Elena Vance",
-                postedAtMillis = hoursAgo(38)
+                authorRole = "Instructor",
+                postedAtMillis = hoursAgo(18),
+                isPinned = true,
+                isImportant = false,
+                isRead = true,
+                attachments = listOf(
+                    AnnouncementAttachment(
+                        id = "att-cs4120-2-yt",
+                        name = "Lecture 9 Recording (YouTube)",
+                        sizeBytes = 0L,
+                        type = "video/youtube",
+                        url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                    ),
+                    AnnouncementAttachment(
+                        id = "att-cs4120-2-vid",
+                        name = "Sprint4_Architecture_Walkthrough.mp4",
+                        sizeBytes = 45_200_000L,
+                        type = "video/mp4",
+                        url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+                    )
+                )
             ),
             Announcement(
                 id = "ann-cs4120-3",
                 courseId = "cs-4120",
+                title = "Extra Studio Hours Before Project Demo",
+                body = "W.C. Morris 218 will remain open until 9:30 PM on Wednesday for students testing local persistence and dark mode contrast on physical Android devices.",
+                bodyHtml = "<p>W.C. Morris 218 will remain open until <strong>9:30 PM on Wednesday</strong> for students testing local persistence and dark mode contrast on physical Android devices.</p><p>TAs will be on duty to assist with ADB wireless and physical device provisioning.</p><p><em>Fictional sample announcement for demo testing.</em></p>",
+                author = "Dr. Elena Vance",
+                authorRole = "Instructor",
+                postedAtMillis = hoursAgo(38),
+                isRead = true,
+                attachments = listOf(
+                    AnnouncementAttachment(
+                        id = "att-cs4120-3-web",
+                        name = "Morris 218 Lab Schedule & Guidelines",
+                        sizeBytes = 0L,
+                        type = "text/html",
+                        url = "https://ucmo.edu/technology/morris218"
+                    )
+                )
+            ),
+            Announcement(
+                id = "ann-cs4120-4",
+                courseId = "cs-4120",
                 title = "API Integration Policy Reminder",
                 body = "Remember that external campus LMS tokens require institutional approval; use the repository abstraction and sample dataset until OAuth credentials are issued.",
+                bodyHtml = "<p>Remember that external campus LMS tokens require institutional approval; use the repository abstraction and sample dataset until OAuth credentials are issued.</p><p><em>Fictional sample announcement.</em></p>",
                 author = "Dr. Elena Vance",
-                postedAtMillis = hoursAgo(110)
+                authorRole = "Instructor",
+                postedAtMillis = hoursAgo(110),
+                isRead = true
             ),
             Announcement(
                 id = "ann-cs4300-1",
                 courseId = "cs-4300",
                 title = "Indexing Benchmark Test Dataset Published",
                 body = "Download the 500k-row sample table scripts from Module 4 before starting SQL Indexing & B-Tree Benchmark. Relational Algebra Quiz 3 closes tonight at 11:59 PM.",
+                bodyHtml = "<p>Download the <strong>500k-row sample table scripts</strong> from Module 4 before starting SQL Indexing &amp; B-Tree Benchmark. Relational Algebra Quiz 3 closes tonight at 11:59 PM.</p><p><em>Fictional sample announcement for database course testing.</em></p>",
                 author = "Prof. Marcus Sterling",
+                authorRole = "Instructor",
                 postedAtMillis = hoursAgo(4),
                 isPinned = true,
-                isImportant = true
+                isImportant = true,
+                isRead = false,
+                attachments = listOf(
+                    AnnouncementAttachment(
+                        id = "att-cs4300-1-pdf",
+                        name = "BTree_Indexing_Lab_Instructions.pdf",
+                        sizeBytes = 1_120_000L,
+                        type = "application/pdf",
+                        url = "https://brightspace.ucmo.edu/content/cs4300/BTree_Indexing_Lab_Instructions.pdf"
+                    ),
+                    AnnouncementAttachment(
+                        id = "att-cs4300-1-web",
+                        name = "PostgreSQL 16 EXPLAIN Documentation",
+                        sizeBytes = 0L,
+                        type = "text/html",
+                        url = "https://www.postgresql.org/docs/current/using-explain.html"
+                    )
+                )
             ),
             Announcement(
                 id = "ann-cs4300-2",
                 courseId = "cs-4300",
                 title = "Lab 4 Solutions Walk-Through",
                 body = "Query plan comparison notes from yesterday's lab have been posted under Content -> Module 4.",
+                bodyHtml = "<p>Query plan comparison notes from yesterday's lab have been posted under Content -&gt; Module 4.</p><p><em>Fictional sample announcement.</em></p>",
                 author = "Prof. Marcus Sterling",
-                postedAtMillis = hoursAgo(52)
+                authorRole = "Instructor",
+                postedAtMillis = hoursAgo(52),
+                isRead = true
             ),
             Announcement(
                 id = "ann-math3010-1",
                 courseId = "math-3010",
                 title = "Midterm Exam 2 Review Sheet & Formula Policy",
                 body = "Midterm Exam 2 covers eigenvalues, eigenvectors, diagonalization, and orthogonal projections. One single-sided handwritten note card is permitted.",
+                bodyHtml = "<p>Midterm Exam 2 covers <strong>eigenvalues, eigenvectors, diagonalization, and orthogonal projections</strong>. One single-sided handwritten note card is permitted.</p><p><em>Fictional sample announcement for Linear Algebra course testing.</em></p>",
                 author = "Dr. Mei Chen",
+                authorRole = "Instructor",
                 postedAtMillis = hoursAgo(7),
                 isPinned = true,
-                isImportant = true
+                isImportant = true,
+                isRead = true,
+                attachments = listOf(
+                    AnnouncementAttachment(
+                        id = "att-math3010-1-pdf",
+                        name = "Midterm_2_Review_Sheet.pdf",
+                        sizeBytes = 980_000L,
+                        type = "application/pdf",
+                        url = "https://brightspace.ucmo.edu/content/math3010/Midterm_2_Review_Sheet.pdf"
+                    )
+                )
             ),
             Announcement(
                 id = "ann-math3010-2",
                 courseId = "math-3010",
                 title = "Evening Problem Session Room Confirmation",
                 body = "Tonight's problem session meets in W.C. Morris 214 as scheduled.",
+                bodyHtml = "<p>Tonight's problem session meets in W.C. Morris 214 as scheduled.</p><p><em>Fictional sample announcement.</em></p>",
                 author = "Dr. Mei Chen",
-                postedAtMillis = hoursAgo(74)
+                authorRole = "Instructor",
+                postedAtMillis = hoursAgo(74),
+                isRead = true
             ),
             Announcement(
                 id = "ann-engl2100-1",
                 courseId = "engl-2100",
                 title = "API Documentation Draft Peer Pairs Assigned",
                 body = "Check Content -> Module 3 for your peer-review partner and checklist ahead of tomorrow's 5:00 PM draft deadline.",
+                bodyHtml = "<p>Check Content -&gt; Module 3 for your peer-review partner and checklist ahead of tomorrow's 5:00 PM draft deadline.</p><p><em>Fictional sample announcement.</em></p>",
                 author = "Prof. Hannah Miller",
+                authorRole = "Instructor",
                 postedAtMillis = hoursAgo(9),
-                isPinned = true
+                isPinned = true,
+                isRead = true,
+                attachments = listOf(
+                    AnnouncementAttachment(
+                        id = "att-engl2100-1-web",
+                        name = "IEEE Documentation Style Guide",
+                        sizeBytes = 0L,
+                        type = "text/html",
+                        url = "https://ieeeauthorcenter.ieee.org"
+                    )
+                )
             ),
             Announcement(
                 id = "ann-cs3500-1",
                 courseId = "cs-3500",
                 title = "Final Course Grades Posted",
                 body = "Thank you for a great Spring 2026 semester! All final grades have been submitted to UCM Records.",
+                bodyHtml = "<p>Thank you for a great Spring 2026 semester! All final grades have been submitted to UCM Records.</p><p><em>Fictional sample announcement.</em></p>",
                 author = "Dr. Priya Nair",
-                postedAtMillis = hoursAgo(24L * 150L)
+                authorRole = "Instructor",
+                postedAtMillis = hoursAgo(24L * 150L),
+                isRead = true
             )
         )
 
@@ -1285,6 +1401,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "cs-4120",
                 enabledTools = setOf(
+                    CourseMoreToolKind.ANNOUNCEMENTS,
                     CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.GROUPS,
                     CourseMoreToolKind.CHECKLISTS,
@@ -1329,6 +1446,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "cs-4300",
                 enabledTools = setOf(
+                    CourseMoreToolKind.ANNOUNCEMENTS,
                     CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.GROUPS,
                     CourseMoreToolKind.SURVEYS,
@@ -1370,6 +1488,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "math-3010",
                 enabledTools = setOf(
+                    CourseMoreToolKind.ANNOUNCEMENTS,
                     CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.CHECKLISTS,
                     CourseMoreToolKind.SURVEYS,
@@ -1406,6 +1525,7 @@ class DemoAcademicRepository(
             CourseMoreToolsBundle(
                 courseId = "engl-2100",
                 enabledTools = setOf(
+                    CourseMoreToolKind.ANNOUNCEMENTS,
                     CourseMoreToolKind.DISCUSSIONS,
                     CourseMoreToolKind.GROUPS,
                     CourseMoreToolKind.CHECKLISTS,
@@ -1451,7 +1571,7 @@ class DemoAcademicRepository(
             ),
             CourseMoreToolsBundle(
                 courseId = "cs-3500",
-                enabledTools = setOf(CourseMoreToolKind.AWARDS, CourseMoreToolKind.PEOPLE),
+                enabledTools = setOf(CourseMoreToolKind.ANNOUNCEMENTS, CourseMoreToolKind.AWARDS, CourseMoreToolKind.PEOPLE),
                 awards = listOf(
                     CourseAward("aw-3500-1", "Agile Architecture Honor", "Completed all sprint deliverables with >= 90%", true, "Earned Spring 2026")
                 ),
@@ -1461,7 +1581,7 @@ class DemoAcademicRepository(
             ),
             CourseMoreToolsBundle(
                 courseId = "math-2410",
-                enabledTools = setOf(CourseMoreToolKind.AWARDS),
+                enabledTools = setOf(CourseMoreToolKind.ANNOUNCEMENTS, CourseMoreToolKind.AWARDS),
                 awards = listOf(
                     CourseAward("aw-2410-1", "Discrete Proof Distinction", "Top 10% on Graph Theory & Induction", true, "Earned Spring 2026")
                 )
