@@ -103,7 +103,8 @@ data class TodaySummary(
     val dueTodayCount: Int,
     val overdueCount: Int,
     val remainingClassesCount: Int,
-    val unreadUpdatesCount: Int
+    val unreadUpdatesCount: Int,
+    val completedTodayCount: Int = 0
 )
 
 enum class CourseGradesSection {
@@ -990,11 +991,19 @@ class NikuStateHolder(
         val unfinished = allTasks().filter { !isTaskFinishedInPlanner(it) }
         val dueToday = unfinished.count { DateMath.dayKeyFor(it.dueAtMillis, timeZone) == today }
         val overdue = unfinished.count { it.dueAtMillis < now }
+        val finishedToday = allTasks().count { task ->
+            isTaskFinishedInPlanner(task) && (
+                (task.submittedAtMillis != null && DateMath.dayKeyFor(task.submittedAtMillis, timeZone) == today) ||
+                (persisted.manualCompletedTaskIds.contains(task.id)) ||
+                (DateMath.dayKeyFor(task.dueAtMillis, timeZone) == today)
+            )
+        }
         return TodaySummary(
             dueTodayCount = dueToday,
             overdueCount = overdue,
             remainingClassesCount = remainingClassesToday().size,
-            unreadUpdatesCount = unreadNotificationCount()
+            unreadUpdatesCount = unreadNotificationCount(),
+            completedTodayCount = finishedToday
         )
     }
 

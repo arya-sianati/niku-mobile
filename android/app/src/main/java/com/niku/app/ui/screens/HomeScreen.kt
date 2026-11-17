@@ -74,79 +74,88 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Compact greeting + current date + discreet Demo / Sample Data chip
-        item(key = "home-header") {
-            Row(
+        // 1. Welcome Hero Card: ONLY greeting, date, and current time. Clean surface, elegant typography.
+        item(key = "welcome-hero") {
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = greeting,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${DateMath.formatFullHeaderDate(today, state.timeZone)} • ${state.institution.shortName}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                DemoBadgeChip(label = state.institution.demoIndicatorLabel)
-            }
-        }
-
-        // 2. Today Summary
-        item(key = "today-summary") {
-            GroupedSectionCard {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Today Summary",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SummaryStatTile(
-                            value = "${summary.overdueCount}",
-                            label = "Overdue",
-                            emphasizeError = summary.overdueCount > 0,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.openPlanner(PlannerSegment.TODO) }
+                        Text(
+                            text = greeting,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        SummaryStatTile(
-                            value = "${summary.dueTodayCount}",
-                            label = "Due Today",
-                            emphasizeError = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.openPlanner(PlannerSegment.TODO) }
+                        DemoBadgeChip(label = state.institution.demoIndicatorLabel)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${DateMath.formatFullHeaderDate(today, state.timeZone)} • ${state.institution.shortName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        SummaryStatTile(
-                            value = "${summary.remainingClassesCount}",
-                            label = "Classes Left",
-                            emphasizeError = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.openPlanner(PlannerSegment.CALENDAR) }
-                        )
-                        SummaryStatTile(
-                            value = "${summary.unreadUpdatesCount}",
-                            label = "Unread",
-                            emphasizeError = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.selectTab(AppTab.UPDATES) }
+                        Text(
+                            text = DateMath.formatTime(tod.hour, tod.minute),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+            }
+        }
+
+        // 2. 4 Metric Cards under hero: Overdue, Due Today, Classes Left, Completed Today
+        item(key = "today-metrics") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricCardTile(
+                    value = "${summary.overdueCount}",
+                    label = "Overdue",
+                    accentColor = if (summary.overdueCount > 0) MaterialTheme.colorScheme.error else null,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.openPlanner(PlannerSegment.TODO) }
+                )
+                MetricCardTile(
+                    value = "${summary.dueTodayCount}",
+                    label = "Due Today",
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.openPlanner(PlannerSegment.TODO) }
+                )
+                MetricCardTile(
+                    value = "${summary.remainingClassesCount}",
+                    label = "Classes Left",
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.openPlanner(PlannerSegment.CALENDAR) }
+                )
+                MetricCardTile(
+                    value = "${summary.completedTodayCount}",
+                    label = "Completed Today",
+                    accentColor = androidx.compose.ui.graphics.Color(0xFF10B981),
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.openPlanner(PlannerSegment.TODO) }
+                )
             }
         }
 
@@ -235,7 +244,7 @@ fun HomeScreen(
                     title = "Courses",
                     trailing = {
                         TextButton(onClick = { state.selectTab(AppTab.COURSES) }) {
-                            Text("All Courses")
+                            Text("See All")
                         }
                     }
                 )
@@ -267,44 +276,34 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SummaryStatTile(
+private fun MetricCardTile(
     value: String,
     label: String,
-    emphasizeError: Boolean,
+    accentColor: androidx.compose.ui.graphics.Color?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (emphasizeError) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        }
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (emphasizeError) {
-                    MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
+                color = accentColor ?: MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (emphasizeError) {
-                    MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis

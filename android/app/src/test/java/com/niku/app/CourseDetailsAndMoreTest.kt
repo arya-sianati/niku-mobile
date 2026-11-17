@@ -282,4 +282,58 @@ class CourseDetailsAndMoreTest {
         assertNull(suppressedState.permittedCourseClassStats("cs-4120"))
         assertNull(suppressedState.gradeAnalysisForCourse("cs-4120").permittedClassAveragePercent)
     }
+
+    @Test
+    fun nativeRedesignPhase1CourseOverviewAndHeaderRequirements() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        // 1. Open Course -> defaults or routes to OVERVIEW
+        state.openCourse("cs-4120", CourseSection.OVERVIEW)
+        assertEquals(CourseSection.OVERVIEW, state.selectedCourseSection)
+        val cs4120 = state.courseById("cs-4120")!!
+        assertEquals("CS 4120", cs4120.code)
+        assertEquals(94.2, cs4120.currentGradePercent, 0.001)
+        assertEquals("A", cs4120.letterGrade)
+
+        // 2. Next up activities query in Course Overview returns <= 3 unfinished activities
+        val nextUp = state.nextUnfinishedActivitiesForCourse("cs-4120", limit = 3)
+        assertTrue(nextUp.isNotEmpty() && nextUp.size <= 3)
+        assertTrue(nextUp.all { it.courseId == "cs-4120" })
+        assertTrue(nextUp.none { state.isTaskFinishedInPlanner(it) })
+
+        // 3. Course announcements query
+        val announcements = state.announcementsForCourse("cs-4120")
+        assertTrue(announcements.isNotEmpty())
+        val latest = announcements.first()
+        assertTrue(latest.title.isNotBlank())
+        assertTrue(latest.author.isNotBlank())
+
+        // 4. Header controls: Info opens CourseInfoScreen, Favorite toggles
+        assertFalse(state.showingCourseInfo)
+        state.openCourseInfo()
+        assertTrue(state.showingCourseInfo)
+        state.closeCourseInfo()
+        assertFalse(state.showingCourseInfo)
+
+        val initialFav = state.isCourseFavorite("cs-4120")
+        state.toggleCourseFavorite("cs-4120")
+        assertEquals(!initialFav, state.isCourseFavorite("cs-4120"))
+        state.toggleCourseFavorite("cs-4120")
+        assertEquals(initialFav, state.isCourseFavorite("cs-4120"))
+
+        // 5. Home 4 metrics: Overdue, Due Today, Classes Left, Completed Today
+        val summary = state.todaySummary()
+        assertTrue(summary.overdueCount >= 0)
+        assertTrue(summary.dueTodayCount >= 0)
+        assertTrue(summary.remainingClassesCount >= 0)
+        assertTrue(summary.completedTodayCount >= 0)
+
+        // Completing a task updates completedTodayCount
+        val taskToFinish = state.homeUpcomingTasks(limit = 1).first()
+        val beforeCompleted = state.todaySummary().completedTodayCount
+        state.toggleManualTaskCompletion(taskToFinish.id)
+        val afterCompleted = state.todaySummary().completedTodayCount
+        assertEquals(beforeCompleted + 1, afterCompleted)
+    }
 }
