@@ -7,7 +7,6 @@ public struct CourseDetailView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedCategory: CourseCategoryTab
-    @State private var isHeaderCollapsed: Bool = false
 
     public init(store: NikuStore, courseId: String, initialCategory: CourseCategoryTab = .overview) {
         self.store = store
@@ -21,24 +20,9 @@ public struct CourseDetailView: View {
         let isFavorite = store.isCourseFavorite(courseId)
 
         VStack(spacing: 0) {
-            // Course Identity Header Option B: soft course-colored identity banner (collapses on scrolling)
-            if let course, !isHeaderCollapsed {
-                CourseIdentityHeaderOptionB(
-                    course: course,
-                    accentToken: accentToken,
-                    isFavorite: isFavorite,
-                    onToggleFavorite: {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            store.toggleCourseFavorite(courseId: course.id)
-                        }
-                    },
-                    onCollapse: {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            isHeaderCollapsed = true
-                        }
-                    }
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
+            // Clean native header with course code, course name, and subtle course-color accent
+            if let course {
+                cleanCourseHeader(course: course, accentToken: accentToken)
             }
 
             // Category Navigation: Apple Mail-inspired adaptive horizontal bar
@@ -77,42 +61,83 @@ public struct CourseDetailView: View {
                     Spacer()
                 }
             }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { gesture in
-                        if gesture.translation.height < -15 && !isHeaderCollapsed {
-                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                isHeaderCollapsed = true
-                            }
-                        } else if gesture.translation.height > 25 && isHeaderCollapsed {
-                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                isHeaderCollapsed = false
-                            }
-                        }
-                    }
-            )
         }
         .background(NikuTheme.groupedBackground)
         .navigationTitle(course?.code ?? "Course")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
-            if isHeaderCollapsed, let course {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            isHeaderCollapsed = false
+            if let course {
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 8) {
+                        NavigationLink(value: AppRoute.courseInfo(courseId: course.id)) {
+                            Image(systemName: "info.circle")
+                                .font(.body)
+                                .foregroundStyle(Color.secondary)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
                         }
-                    } label: {
-                        Image(systemName: "chevron.down.circle")
-                            .font(.subheadline)
-                            .foregroundStyle(accentToken.textColor)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Course Information for \(course.code)")
+
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                store.toggleCourseFavorite(courseId: course.id)
+                            }
+                        } label: {
+                            Image(systemName: isFavorite ? "star.fill" : "star")
+                                .font(.body)
+                                .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isFavorite ? "Remove \(course.code) from favorites" : "Add \(course.code) to favorites")
                     }
-                    .accessibilityLabel("Expand \(course.code) header")
                 }
             }
         }
-        #endif
+    }
+
+    private func cleanCourseHeader(course: Course, accentToken: CourseColorToken) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(accentToken.color)
+                .frame(width: 4, height: 38)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(course.code)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(accentToken.textColor)
+                    Text("•")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    Text("\(course.credits) Credits")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("•")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    Text(course.instructorName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Text(course.title)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(NikuTheme.cardBackground)
     }
 
     /// Category Navigation: Apple Mail-inspired adaptive horizontal bar

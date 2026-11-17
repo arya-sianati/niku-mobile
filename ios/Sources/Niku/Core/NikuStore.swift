@@ -473,10 +473,471 @@ public final class NikuStore {
                 authorName: $0.authorName,
                 authorRole: "You (Demo)",
                 body: $0.body,
-                postedAt: $0.postedAt
+                postedAt: $0.postedAt,
+                parentId: $0.parentId,
+                replyingToAuthor: $0.replyingToAuthor
             )
         }
         return (starter + userReplies).sorted { $0.postedAt < $1.postedAt }
+    }
+
+    // MARK: - Discussion Topics & Dedicated Threads (Phase 1.5)
+
+    public func hasUserPosted(inTopic topicId: String) -> Bool {
+        if let userThreads = persistedState.userDiscussionThreads[topicId], !userThreads.isEmpty {
+            return true
+        }
+        if let replies = persistedState.discussionReplies[topicId], !replies.isEmpty {
+            return true
+        }
+        if let act = snapshot.activities.first(where: { $0.id == topicId || "topic-\($0.id)" == topicId }) {
+            if let replies = persistedState.discussionReplies[act.id], !replies.isEmpty {
+                return true
+            }
+        }
+        return false
+    }
+
+    public func discussionDraft(forKey key: String) -> String? {
+        persistedState.discussionDrafts[key]
+    }
+
+    public func saveDiscussionDraft(forKey key: String, draft: String) {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            persistedState.discussionDrafts.removeValue(forKey: key)
+        } else {
+            persistedState.discussionDrafts[key] = draft
+        }
+        persist()
+    }
+
+    public func clearDiscussionDraft(forKey key: String) {
+        persistedState.discussionDrafts.removeValue(forKey: key)
+        persist()
+    }
+
+    public func addDiscussionThread(topicId: String, title: String, body: String) -> DiscussionThread {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let threadId = "thread-user-\(UUID().uuidString.prefix(8))"
+        let userThread = UserDiscussionThread(
+            id: threadId,
+            topicId: topicId,
+            title: trimmedTitle.isEmpty ? "Untitled Thread" : trimmedTitle,
+            body: trimmedBody,
+            authorName: config.studentProfile.fullName,
+            authorRole: "Student",
+            postedAt: referenceDate
+        )
+        var threads = persistedState.userDiscussionThreads[topicId] ?? []
+        threads.append(userThread)
+        persistedState.userDiscussionThreads[topicId] = threads
+        clearDiscussionDraft(forKey: "new-thread-\(topicId)")
+        persist()
+
+        let starterPost = DiscussionPost(
+            id: "post-\(threadId)",
+            authorName: config.studentProfile.fullName,
+            authorRole: "Student",
+            body: trimmedBody,
+            postedAt: referenceDate
+        )
+        return DiscussionThread(
+            id: threadId,
+            topicId: topicId,
+            title: userThread.title,
+            starterPost: starterPost,
+            replies: [],
+            isPinned: false,
+            isLocked: false
+        )
+    }
+
+    public func addThreadReply(
+        topicId: String,
+        threadId: String,
+        parentPostId: String?,
+        replyingToAuthor: String?,
+        body: String
+    ) -> DiscussionPost {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replyId = "reply-user-\(UUID().uuidString.prefix(8))"
+        let reply = DiscussionReply(
+            id: replyId,
+            activityId: topicId,
+            authorName: config.studentProfile.fullName,
+            body: trimmed,
+            postedAt: referenceDate,
+            parentId: parentPostId,
+            replyingToAuthor: replyingToAuthor,
+            threadId: threadId
+        )
+        var replies = persistedState.discussionReplies[topicId] ?? []
+        replies.append(reply)
+        persistedState.discussionReplies[topicId] = replies
+        clearDiscussionDraft(forKey: "reply-\(threadId)")
+        persist()
+
+        return DiscussionPost(
+            id: replyId,
+            authorName: config.studentProfile.fullName,
+            authorRole: "Student",
+            body: trimmed,
+            postedAt: referenceDate,
+            parentId: parentPostId,
+            replyingToAuthor: replyingToAuthor
+        )
+    }
+
+    public func discussionTopics(forCourseId courseId: String) -> [DiscussionTopic] {
+        var topics: [DiscussionTopic] = []
+
+        let discussionActs = snapshot.activities.filter { $0.courseId == courseId && $0.type == .discussion }
+
+        for act in discussionActs {
+            let topicId = act.id
+            let requiresPostFirst = (act.courseId == "engl2100")
+            var threads: [DiscussionThread] = []
+
+            if act.courseId == "engl2100" {
+                let starterReplies: [DiscussionPost] = [
+                    DiscussionPost(
+                        id: "post-engl-rep1",
+                        authorName: "Maya Lin",
+                        authorRole: "Student",
+                        body: "Uploaded my draft focusing on GraphQL gateway consolidation—curious if my risk matrix feels too dense.",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 2),
+                        parentId: "post-1",
+                        replyingToAuthor: "Prof. Hannah Miller"
+                    ),
+                    DiscussionPost(
+                        id: "post-engl-rep2",
+                        authorName: "Prof. Hannah Miller",
+                        authorRole: "Instructor",
+                        body: "Good question Maya, focus on blast radius and fallback SLA.",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 1.5),
+                        parentId: "post-engl-rep1",
+                        replyingToAuthor: "Maya Lin"
+                    )
+                ]
+
+                let thread1 = DiscussionThread(
+                    id: "thread-engl-1",
+                    topicId: topicId,
+                    title: "Prof. Miller's Guidelines for Executive Summary Reviews",
+                    starterPost: DiscussionPost(
+                        id: "post-1",
+                        authorName: "Prof. Hannah Miller",
+                        authorRole: "Instructor",
+                        body: act.instructions,
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 3)
+                    ),
+                    replies: starterReplies,
+                    isPinned: true,
+                    isLocked: false
+                )
+
+                let thread2 = DiscussionThread(
+                    id: "thread-engl-2",
+                    topicId: topicId,
+                    title: "Question on Measurable Success Metrics",
+                    starterPost: DiscussionPost(
+                        id: "post-engl-alex",
+                        authorName: "Alex Chen",
+                        authorRole: "Student",
+                        body: "How granular should the API response time SLO metrics be in the first draft?",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 1)
+                    ),
+                    replies: [],
+                    isPinned: false,
+                    isLocked: false
+                )
+                threads = [thread1, thread2]
+            } else if act.courseId == "cs4120" {
+                let thread1 = DiscussionThread(
+                    id: "thread-cs4120-1",
+                    topicId: topicId,
+                    title: "Thumb Zone Ergonomics & Glanceability",
+                    starterPost: DiscussionPost(
+                        id: "post-cs4120-1",
+                        authorName: "Dr. Elena Vance",
+                        authorRole: "Instructor",
+                        body: act.instructions,
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 1)
+                    ),
+                    replies: [
+                        DiscussionPost(
+                            id: "post-cs4120-rep1",
+                            authorName: "Samira Khan",
+                            authorRole: "Student",
+                            body: "The 7-day strip keeps today within immediate thumb reach without overwhelming the screen with 35 cells.",
+                            postedAt: referenceDate.addingTimeInterval(-86400 * 0.5),
+                            parentId: "post-cs4120-1",
+                            replyingToAuthor: "Dr. Elena Vance"
+                        )
+                    ],
+                    isPinned: true,
+                    isLocked: false
+                )
+                threads = [thread1]
+            } else {
+                let thread1 = DiscussionThread(
+                    id: "thread-\(act.id)-main",
+                    topicId: topicId,
+                    title: "\(act.title) Discussion",
+                    starterPost: DiscussionPost(
+                        id: "post-\(act.id)-starter",
+                        authorName: "Instructor",
+                        authorRole: "Instructor",
+                        body: act.instructions,
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 2)
+                    ),
+                    replies: [],
+                    isPinned: true,
+                    isLocked: false
+                )
+                threads = [thread1]
+            }
+
+            if let userThreads = persistedState.userDiscussionThreads[topicId] {
+                for u in userThreads {
+                    let uThread = DiscussionThread(
+                        id: u.id,
+                        topicId: topicId,
+                        title: u.title,
+                        starterPost: DiscussionPost(
+                            id: "post-\(u.id)",
+                            authorName: u.authorName,
+                            authorRole: u.authorRole,
+                            body: u.body,
+                            postedAt: u.postedAt
+                        ),
+                        replies: [],
+                        isPinned: false,
+                        isLocked: false
+                    )
+                    threads.append(uThread)
+                }
+            }
+
+            if let userReplies = persistedState.discussionReplies[topicId] {
+                threads = threads.map { thread in
+                    let matchingUserReplies = userReplies.filter { $0.threadId == thread.id }.map { rep in
+                        DiscussionPost(
+                            id: rep.id,
+                            authorName: rep.authorName,
+                            authorRole: "Student (You)",
+                            body: rep.body,
+                            postedAt: rep.postedAt,
+                            parentId: rep.parentId,
+                            replyingToAuthor: rep.replyingToAuthor
+                        )
+                    }
+                    if matchingUserReplies.isEmpty {
+                        return thread
+                    }
+                    var updatedReplies = thread.replies + matchingUserReplies
+                    updatedReplies.sort { $0.postedAt < $1.postedAt }
+                    return DiscussionThread(
+                        id: thread.id,
+                        topicId: thread.topicId,
+                        title: thread.title,
+                        starterPost: thread.starterPost,
+                        replies: updatedReplies,
+                        isPinned: thread.isPinned,
+                        isLocked: thread.isLocked
+                    )
+                }
+            }
+
+            topics.append(DiscussionTopic(
+                id: topicId,
+                courseId: courseId,
+                activityId: act.id,
+                title: act.title,
+                prompt: act.instructions,
+                requiresPostFirst: requiresPostFirst,
+                isLocked: false,
+                isReadOnly: false,
+                isModerated: false,
+                dueDate: act.dueDate,
+                threads: threads
+            ))
+        }
+
+        if courseId == "cs4120" {
+            let addlId = "topic-cs4120-arch"
+            var addlThreads: [DiscussionThread] = [
+                DiscussionThread(
+                    id: "thread-arch-1",
+                    topicId: addlId,
+                    title: "Sample Swift 6 Architecture Patterns",
+                    starterPost: DiscussionPost(
+                        id: "post-arch-1",
+                        authorName: "Marcus Brody",
+                        authorRole: "Teaching Assistant",
+                        body: "Post your high-level architecture diagram and data flow here for feedback prior to Milestone 4.",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 4)
+                    ),
+                    replies: [],
+                    isPinned: false,
+                    isLocked: false
+                )
+            ]
+            if let userThreads = persistedState.userDiscussionThreads[addlId] {
+                for u in userThreads {
+                    addlThreads.append(DiscussionThread(
+                        id: u.id,
+                        topicId: addlId,
+                        title: u.title,
+                        starterPost: DiscussionPost(
+                            id: "post-\(u.id)",
+                            authorName: u.authorName,
+                            authorRole: u.authorRole,
+                            body: u.body,
+                            postedAt: u.postedAt
+                        ),
+                        replies: [],
+                        isPinned: false,
+                        isLocked: false
+                    ))
+                }
+            }
+            topics.append(DiscussionTopic(
+                id: addlId,
+                courseId: courseId,
+                activityId: nil,
+                title: "Final Project Architecture Proposals",
+                prompt: "Share your proposed tech stack and architectural diagram for peer review.",
+                requiresPostFirst: false,
+                isLocked: false,
+                isReadOnly: false,
+                isModerated: true,
+                dueDate: referenceDate.addingTimeInterval(86400 * 5),
+                threads: addlThreads
+            ))
+        } else if courseId == "engl2100" {
+            let addlId = "topic-engl2100-open-source"
+            var addlThreads: [DiscussionThread] = [
+                DiscussionThread(
+                    id: "thread-open-source-1",
+                    topicId: addlId,
+                    title: "Quickstart vs Reference Docs Trade-offs",
+                    starterPost: DiscussionPost(
+                        id: "post-os-1",
+                        authorName: "Maya Lin",
+                        authorRole: "Student",
+                        body: "Should developer docs prioritize high-speed 5-minute setup over deep API reference tables?",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 2)
+                    ),
+                    replies: [],
+                    isPinned: false,
+                    isLocked: false
+                )
+            ]
+            if let userThreads = persistedState.userDiscussionThreads[addlId] {
+                for u in userThreads {
+                    addlThreads.append(DiscussionThread(
+                        id: u.id,
+                        topicId: addlId,
+                        title: u.title,
+                        starterPost: DiscussionPost(
+                            id: "post-\(u.id)",
+                            authorName: u.authorName,
+                            authorRole: u.authorRole,
+                            body: u.body,
+                            postedAt: u.postedAt
+                        ),
+                        replies: [],
+                        isPinned: false,
+                        isLocked: false
+                    ))
+                }
+            }
+            topics.append(DiscussionTopic(
+                id: addlId,
+                courseId: courseId,
+                activityId: nil,
+                title: "Technical Writing in Open Source",
+                prompt: "Discuss the balance between comprehensive documentation and quickstart onboarding guides.",
+                requiresPostFirst: false,
+                isLocked: false,
+                isReadOnly: false,
+                isModerated: false,
+                dueDate: referenceDate.addingTimeInterval(86400 * 7),
+                threads: addlThreads
+            ))
+        }
+
+        if topics.isEmpty {
+            let generalId = "topic-\(courseId)-general"
+            var genThreads: [DiscussionThread] = [
+                DiscussionThread(
+                    id: "thread-\(courseId)-gen-1",
+                    topicId: generalId,
+                    title: "Welcome & Course Questions",
+                    starterPost: DiscussionPost(
+                        id: "post-\(courseId)-gen-1",
+                        authorName: "Instructor",
+                        authorRole: "Instructor",
+                        body: "Feel free to ask homework and syllabus questions in this open thread.",
+                        postedAt: referenceDate.addingTimeInterval(-86400 * 5)
+                    ),
+                    replies: [],
+                    isPinned: true,
+                    isLocked: false
+                )
+            ]
+            if let userThreads = persistedState.userDiscussionThreads[generalId] {
+                for u in userThreads {
+                    genThreads.append(DiscussionThread(
+                        id: u.id,
+                        topicId: generalId,
+                        title: u.title,
+                        starterPost: DiscussionPost(
+                            id: "post-\(u.id)",
+                            authorName: u.authorName,
+                            authorRole: u.authorRole,
+                            body: u.body,
+                            postedAt: u.postedAt
+                        ),
+                        replies: [],
+                        isPinned: false,
+                        isLocked: false
+                    ))
+                }
+            }
+            topics.append(DiscussionTopic(
+                id: generalId,
+                courseId: courseId,
+                activityId: nil,
+                title: "General Course Discussion & Q&A",
+                prompt: "Open discussion space for peer questions, study group coordination, and instructor clarification.",
+                requiresPostFirst: false,
+                isLocked: false,
+                isReadOnly: false,
+                isModerated: false,
+                dueDate: nil,
+                threads: genThreads
+            ))
+        }
+
+        return topics
+    }
+
+    public func discussionTopic(id: String) -> DiscussionTopic? {
+        for course in snapshot.courses {
+            let topics = discussionTopics(forCourseId: course.id)
+            if let found = topics.first(where: { $0.id == id || $0.activityId == id }) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    public func discussionThread(topicId: String, threadId: String) -> DiscussionThread? {
+        guard let topic = discussionTopic(id: topicId) else { return nil }
+        return topic.threads.first { $0.id == threadId }
     }
 
     // MARK: - Updates & Reminder Queries

@@ -15,6 +15,7 @@ struct NativePDFViewer: View {
 
     @State private var fileURL: URL?
     @State private var loadError: String?
+    @State private var isTopToolbarVisible: Bool = true
 
     var body: some View {
         Group {
@@ -33,33 +34,72 @@ struct NativePDFViewer: View {
                     externalURLString: session.resource.urlString
                 )
             } else if let fileURL {
-                VStack(spacing: 0) {
-                    PDFKitRepresentableView(
-                        url: fileURL,
-                        initialPageIndex: session.state.pdfPageIndex,
-                        onPageChange: { pageIndex, totalPages in
-                            viewerManager.updateState(for: session.id) { state in
-                                state.pdfPageIndex = pageIndex
-                                state.pdfTotalPages = max(1, totalPages)
+                ZStack(alignment: .top) {
+                    VStack(spacing: 0) {
+                        PDFKitRepresentableView(
+                            url: fileURL,
+                            initialPageIndex: session.state.pdfPageIndex,
+                            onPageChange: { pageIndex, totalPages in
+                                viewerManager.updateState(for: session.id) { state in
+                                    state.pdfPageIndex = pageIndex
+                                    state.pdfTotalPages = max(1, totalPages)
+                                }
+                            },
+                            onScrollDirectionChange: { isScrollingDown in
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    isTopToolbarVisible = !isScrollingDown
+                                }
+                            },
+                            onTap: {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    isTopToolbarVisible.toggle()
+                                }
                             }
-                        }
-                    )
-
-                    HStack(spacing: 12) {
-                        Label(
-                            "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
-                            systemImage: "doc.richtext"
                         )
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("Cached offline")
-                            .font(.caption2)
+
+                        HStack(spacing: 12) {
+                            Label(
+                                "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
+                                systemImage: "doc.richtext"
+                            )
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("Cached offline")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.bar)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.bar)
+
+                    // Compact top toolbar hiding on scroll down and revealing on scroll up/tap
+                    if isTopToolbarVisible {
+                        HStack(spacing: 10) {
+                            Text(session.resource.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            Spacer()
+
+                            Text("Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages))/\(session.state.pdfTotalPages)")
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.secondary.opacity(0.15))
+                                .clipShape(Capsule())
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial)
+                        .clipShape(Capsule())
+                        .shadow(color: Color.black.opacity(0.1), radius: 6, x: 0, y: 2)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
             } else {
                 ProgressView("Preparing sample PDF…")
@@ -86,9 +126,11 @@ private struct PDFKitRepresentableView: UIViewRepresentable {
     let url: URL
     let initialPageIndex: Int
     let onPageChange: @MainActor (Int, Int) -> Void
+    let onScrollDirectionChange: @MainActor (Bool) -> Void
+    let onTap: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPageChange: onPageChange)
+        Coordinator(onPageChange: onPageChange, onScrollDirectionChange: onScrollDirectionChange, onTap: onTap)
     }
 
     func makeUIView(context: Context) -> PDFView {
@@ -116,16 +158,27 @@ private struct PDFKitRepresentableView: UIViewRepresentable {
 
     func updateUIView(_ uiView: PDFView, context: Context) {
         context.coordinator.onPageChange = onPageChange
+        context.coordinator.onScrollDirectionChange = onScrollDirectionChange
+        context.coordinator.onTap = onTap
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onPageChange: @MainActor (Int, Int) -> Void
+        var onScrollDirectionChange: @MainActor (Bool) -> Void
+        var onTap: @MainActor () -> Void
         private weak var pdfView: PDFView?
+        private var offsetObserver: NSKeyValueObservation?
         nonisolated(unsafe) private var observer: NSObjectProtocol?
 
-        init(onPageChange: @MainActor @escaping (Int, Int) -> Void) {
+        init(
+            onPageChange: @MainActor @escaping (Int, Int) -> Void,
+            onScrollDirectionChange: @MainActor @escaping (Bool) -> Void,
+            onTap: @MainActor @escaping () -> Void
+        ) {
             self.onPageChange = onPageChange
+            self.onScrollDirectionChange = onScrollDirectionChange
+            self.onTap = onTap
         }
 
         func attach(to pdfView: PDFView) {
@@ -148,12 +201,50 @@ private struct PDFKitRepresentableView: UIViewRepresentable {
                     }
                 }
             }
+
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            pdfView.addGestureRecognizer(tap)
+
+            if let scrollView = findScrollView(in: pdfView) {
+                offsetObserver = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
+                    guard let self, let old = change.oldValue?.y, let new = change.newValue?.y else { return }
+                    let diff = new - old
+                    if diff > 10 {
+                        Task { @MainActor in
+                            self.onScrollDirectionChange(true)
+                        }
+                    } else if diff < -10 {
+                        Task { @MainActor in
+                            self.onScrollDirectionChange(false)
+                        }
+                    }
+                }
+            }
+        }
+
+        private func findScrollView(in view: UIView) -> UIScrollView? {
+            if let sv = view as? UIScrollView { return sv }
+            for sub in view.subviews {
+                if let found = findScrollView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
         }
 
         deinit {
             if let observer {
                 NotificationCenter.default.removeObserver(observer)
             }
+            offsetObserver?.invalidate()
         }
     }
 }

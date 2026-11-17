@@ -324,13 +324,109 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
     public let authorRole: String
     public let body: String
     public let postedAt: Date
+    public let parentId: String?
+    public let replyingToAuthor: String?
 
-    public init(id: String, authorName: String, authorRole: String, body: String, postedAt: Date) {
+    public init(
+        id: String,
+        authorName: String,
+        authorRole: String,
+        body: String,
+        postedAt: Date,
+        parentId: String? = nil,
+        replyingToAuthor: String? = nil
+    ) {
         self.id = id
         self.authorName = authorName
         self.authorRole = authorRole
         self.body = body
         self.postedAt = postedAt
+        self.parentId = parentId
+        self.replyingToAuthor = replyingToAuthor
+    }
+}
+
+public struct DiscussionThread: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let topicId: String
+    public let title: String
+    public let starterPost: DiscussionPost
+    public let replies: [DiscussionPost]
+    public let isPinned: Bool
+    public let isLocked: Bool
+
+    public init(
+        id: String,
+        topicId: String,
+        title: String,
+        starterPost: DiscussionPost,
+        replies: [DiscussionPost] = [],
+        isPinned: Bool = false,
+        isLocked: Bool = false
+    ) {
+        self.id = id
+        self.topicId = topicId
+        self.title = title
+        self.starterPost = starterPost
+        self.replies = replies
+        self.isPinned = isPinned
+        self.isLocked = isLocked
+    }
+
+    public var allPosts: [DiscussionPost] {
+        [starterPost] + replies
+    }
+
+    public var replyCount: Int {
+        replies.count
+    }
+}
+
+public struct DiscussionTopic: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let courseId: String
+    public let activityId: String?
+    public let title: String
+    public let prompt: String
+    public let requiresPostFirst: Bool
+    public let isLocked: Bool
+    public let isReadOnly: Bool
+    public let isModerated: Bool
+    public let dueDate: Date?
+    public let threads: [DiscussionThread]
+
+    public init(
+        id: String,
+        courseId: String,
+        activityId: String? = nil,
+        title: String,
+        prompt: String,
+        requiresPostFirst: Bool = false,
+        isLocked: Bool = false,
+        isReadOnly: Bool = false,
+        isModerated: Bool = false,
+        dueDate: Date? = nil,
+        threads: [DiscussionThread] = []
+    ) {
+        self.id = id
+        self.courseId = courseId
+        self.activityId = activityId
+        self.title = title
+        self.prompt = prompt
+        self.requiresPostFirst = requiresPostFirst
+        self.isLocked = isLocked
+        self.isReadOnly = isReadOnly
+        self.isModerated = isModerated
+        self.dueDate = dueDate
+        self.threads = threads
+    }
+
+    public var totalThreadCount: Int {
+        threads.count
+    }
+
+    public var totalPostCount: Int {
+        threads.reduce(0) { $0 + 1 + $1.replyCount }
     }
 }
 

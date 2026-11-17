@@ -585,7 +585,7 @@ struct MinimizedViewersSwitcherSheet: View {
                             }
                         }
                     } footer: {
-                        Text("Minimized viewers preserve PDF page positions, reading offsets, video playback time, and active WebView sessions (up to \(ViewerStackState.maxSessions) open simultaneously). Unsaved quiz responses do not survive app termination.")
+                        Text("Minimized viewers preserve PDF page positions, reading offsets, video playback time, and active WebView sessions. Open sessions are retained without limit until explicitly closed. Unsaved quiz responses do not survive app termination.")
                     }
                 }
             }

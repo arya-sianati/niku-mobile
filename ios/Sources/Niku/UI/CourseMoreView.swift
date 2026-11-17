@@ -15,6 +15,31 @@ public struct CourseMoreView: View {
         let accentToken = store.courseColor(for: course.id)
 
         List {
+            // Discussions Usability (Phase 1.5)
+            Section {
+                NavigationLink(value: AppRoute.courseDiscussions(courseId: course.id)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "bubble.left.and.bubble.right.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(accentToken.textColor)
+                            .frame(width: 28, height: 28)
+                            .background(accentToken.color.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Discussions")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Topic forums, threads, and peer replies")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            } header: {
+                Text("Communication")
+            }
+
             Section {
                 ForEach(tools) { tool in
                     NavigationLink(value: AppRoute.courseMoreTool(courseId: course.id, tool: tool)) {

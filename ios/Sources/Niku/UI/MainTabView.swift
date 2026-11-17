@@ -154,6 +154,12 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 #endif
             case .courseMoreTool(let courseId, let tool):
                 CourseMoreToolDetailView(store: store, courseId: courseId, tool: tool)
+            case .courseDiscussions(let courseId):
+                CourseDiscussionsListView(store: store, courseId: courseId)
+            case .discussionTopic(let courseId, let topicId):
+                DiscussionTopicView(store: store, courseId: courseId, topicId: topicId)
+            case .discussionThread(let courseId, let topicId, let threadId):
+                DiscussionThreadView(store: store, courseId: courseId, topicId: topicId, threadId: threadId)
             case .taskDetail(let taskId):
                 #if os(iOS)
                 TaskDetailView(

@@ -476,6 +476,11 @@ public struct TaskDetailView: View {
     private func discussionSection(activity: Activity) -> some View {
         let posts = store.allDiscussionPosts(for: activity.id)
         Section("Discussion Thread (\(posts.count))") {
+            NavigationLink(value: AppRoute.discussionTopic(courseId: activity.courseId, topicId: activity.id)) {
+                Label("Open Full Discussion Experience", systemImage: "bubble.left.and.bubble.right.fill")
+                    .font(.subheadline.weight(.semibold))
+            }
+
             ForEach(posts) { post in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {

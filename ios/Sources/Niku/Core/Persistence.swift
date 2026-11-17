@@ -155,12 +155,55 @@ public struct DiscussionReply: Identifiable, Codable, Equatable, Hashable, Senda
     public let authorName: String
     public let body: String
     public let postedAt: Date
+    public let parentId: String?
+    public let replyingToAuthor: String?
+    public let threadId: String?
 
-    public init(id: String = UUID().uuidString, activityId: String, authorName: String, body: String, postedAt: Date = Date()) {
+    public init(
+        id: String = UUID().uuidString,
+        activityId: String,
+        authorName: String,
+        body: String,
+        postedAt: Date = Date(),
+        parentId: String? = nil,
+        replyingToAuthor: String? = nil,
+        threadId: String? = nil
+    ) {
         self.id = id
         self.activityId = activityId
         self.authorName = authorName
         self.body = body
+        self.postedAt = postedAt
+        self.parentId = parentId
+        self.replyingToAuthor = replyingToAuthor
+        self.threadId = threadId
+    }
+}
+
+public struct UserDiscussionThread: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let topicId: String
+    public let title: String
+    public let body: String
+    public let authorName: String
+    public let authorRole: String
+    public let postedAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        topicId: String,
+        title: String,
+        body: String,
+        authorName: String,
+        authorRole: String = "Student",
+        postedAt: Date = Date()
+    ) {
+        self.id = id
+        self.topicId = topicId
+        self.title = title
+        self.body = body
+        self.authorName = authorName
+        self.authorRole = authorRole
         self.postedAt = postedAt
     }
 }
@@ -192,6 +235,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var hasSeededInitialNotifications: Bool
     public var notificationSettings: NotificationSettings
     public var simulatedCacheBytes: Int64
+    public var userDiscussionThreads: [String: [UserDiscussionThread]]
+    public var discussionDrafts: [String: String]
 
     public init(
         plannerSelectedSegment: PlannerSegment = .toDo,
@@ -214,7 +259,9 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         readNotificationIds: Set<String> = [],
         hasSeededInitialNotifications: Bool = false,
         notificationSettings: NotificationSettings = .default,
-        simulatedCacheBytes: Int64 = NikuPersistedState.defaultDemoCacheBytes
+        simulatedCacheBytes: Int64 = NikuPersistedState.defaultDemoCacheBytes,
+        userDiscussionThreads: [String: [UserDiscussionThread]] = [:],
+        discussionDrafts: [String: String] = [:]
     ) {
         self.plannerSelectedSegment = plannerSelectedSegment
         self.toDoGrouping = toDoGrouping
@@ -237,6 +284,35 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.hasSeededInitialNotifications = hasSeededInitialNotifications
         self.notificationSettings = notificationSettings
         self.simulatedCacheBytes = simulatedCacheBytes
+        self.userDiscussionThreads = userDiscussionThreads
+        self.discussionDrafts = discussionDrafts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        plannerSelectedSegment = try container.decodeIfPresent(PlannerSegment.self, forKey: .plannerSelectedSegment) ?? .toDo
+        toDoGrouping = try container.decodeIfPresent(ToDoGrouping.self, forKey: .toDoGrouping) ?? .dueDate
+        showCompletedInPlanner = try container.decodeIfPresent(Bool.self, forKey: .showCompletedInPlanner) ?? false
+        autoHideFinishedClassesToday = try container.decodeIfPresent(Bool.self, forKey: .autoHideFinishedClassesToday) ?? true
+        calendarShowWeekends = try container.decodeIfPresent(Bool.self, forKey: .calendarShowWeekends) ?? true
+        appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .system
+        coursePreferences = try container.decodeIfPresent([String: CoursePreference].self, forKey: .coursePreferences) ?? [:]
+        personalTasks = try container.decodeIfPresent([PersonalTask].self, forKey: .personalTasks) ?? []
+        manualCompletionItemIds = try container.decodeIfPresent(Set<String>.self, forKey: .manualCompletionItemIds) ?? []
+        completedContentIds = try container.decodeIfPresent(Set<String>.self, forKey: .completedContentIds) ?? []
+        hasSeededInitialContent = try container.decodeIfPresent(Bool.self, forKey: .hasSeededInitialContent) ?? false
+        completedChecklistItemIds = try container.decodeIfPresent(Set<String>.self, forKey: .completedChecklistItemIds) ?? []
+        hasSeededInitialChecklists = try container.decodeIfPresent(Bool.self, forKey: .hasSeededInitialChecklists) ?? false
+        submittedSurveySelections = try container.decodeIfPresent([String: String].self, forKey: .submittedSurveySelections) ?? [:]
+        taskDrafts = try container.decodeIfPresent([String: TaskDraft].self, forKey: .taskDrafts) ?? [:]
+        taskSubmissions = try container.decodeIfPresent([String: TaskSubmissionRecord].self, forKey: .taskSubmissions) ?? [:]
+        discussionReplies = try container.decodeIfPresent([String: [DiscussionReply]].self, forKey: .discussionReplies) ?? [:]
+        readNotificationIds = try container.decodeIfPresent(Set<String>.self, forKey: .readNotificationIds) ?? []
+        hasSeededInitialNotifications = try container.decodeIfPresent(Bool.self, forKey: .hasSeededInitialNotifications) ?? false
+        notificationSettings = try container.decodeIfPresent(NotificationSettings.self, forKey: .notificationSettings) ?? .default
+        simulatedCacheBytes = try container.decodeIfPresent(Int64.self, forKey: .simulatedCacheBytes) ?? NikuPersistedState.defaultDemoCacheBytes
+        userDiscussionThreads = try container.decodeIfPresent([String: [UserDiscussionThread]].self, forKey: .userDiscussionThreads) ?? [:]
+        discussionDrafts = try container.decodeIfPresent([String: String].self, forKey: .discussionDrafts) ?? [:]
     }
 }
 

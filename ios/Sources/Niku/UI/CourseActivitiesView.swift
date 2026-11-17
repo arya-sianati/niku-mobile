@@ -17,7 +17,7 @@ public struct CourseActivitiesView: View {
         let accent = store.courseColor(for: course.id).color
 
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Menu {
                     Picker("Activity Filter", selection: $selectedFilter) {
                         ForEach(CourseActivityFilter.allCases) { filter in
@@ -27,7 +27,7 @@ public struct CourseActivitiesView: View {
                 } label: {
                     Label("Filter: \(selectedFilter.displayName)", systemImage: "line.3.horizontal.decrease.circle")
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(NikuTheme.subtleFill)
                         .clipShape(Capsule())
@@ -36,9 +36,17 @@ public struct CourseActivitiesView: View {
 
                 Spacer()
 
-                Text("\(activities.count) item\(activities.count == 1 ? "" : "s")")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                NavigationLink(value: AppRoute.courseDiscussions(courseId: course.id)) {
+                    Label("Discussions", systemImage: "bubble.left.and.bubble.right.fill")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(accent.opacity(0.12))
+                        .foregroundStyle(accent)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(course.code) discussions")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
