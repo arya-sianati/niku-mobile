@@ -766,30 +766,27 @@ struct PhaseDTests {
         #expect(stack.activeSession?.state.videoPlaybackSeconds == 2.5)
     }
 
-    @Test("Bounded viewer pool caps retained sessions at 5 and evicts LRU session")
-    func testBoundedPoolEvictionAtMaxSessions() {
+    @Test("Unlimited viewer pool permits more than 5 sessions and never silently evicts")
+    func testUnlimitedViewerPoolWithoutSilentEviction() {
         let t0 = makeReferenceDate(hour: 11, minute: 0)
         var stack = ViewerStackState()
-        #expect(ViewerStackState.maxSessions == 5)
+        #expect(ViewerStackState.isUnlimited == true)
 
-        for i in 1...5 {
+        for i in 1...8 {
             let res = sampleResource(id: "web-\(i)", kind: .web)
             let result = stack.open(res, at: t0.addingTimeInterval(Double(i * 10)))
             #expect(result.evictedSessionIds.isEmpty)
             stack.minimizeActive(at: t0.addingTimeInterval(Double(i * 10 + 5)))
         }
-        #expect(stack.sessions.count == 5)
+        #expect(stack.sessions.count == 8)
 
-        // Touch web-1 so web-2 becomes least-recently accessed
-        stack.restore(sessionId: "web-1", at: t0.addingTimeInterval(100))
-        stack.minimizeActive(at: t0.addingTimeInterval(105))
-
-        // Opening a 6th viewer must evict web-2 (LRU) and return its ID
-        let sixthResult = stack.open(sampleResource(id: "web-6", kind: .web), at: t0.addingTimeInterval(120))
-        #expect(stack.sessions.count == 5)
-        #expect(sixthResult.evictedSessionIds == ["web-2"])
-        #expect(stack.sessions.contains { $0.id == "web-2" } == false)
-        #expect(stack.activeSession?.id == "web-6")
+        // Opening a 9th viewer does NOT evict any session
+        let ninthResult = stack.open(sampleResource(id: "web-9", kind: .web), at: t0.addingTimeInterval(120))
+        #expect(stack.sessions.count == 9)
+        #expect(ninthResult.evictedSessionIds.isEmpty)
+        #expect(stack.sessions.contains { $0.id == "web-1" } == true)
+        #expect(stack.sessions.contains { $0.id == "web-2" } == true)
+        #expect(stack.activeSession?.id == "web-9")
     }
 
     @Test("Closing viewer with active quiz or form warns before discarding and notes termination loss")
@@ -891,7 +888,7 @@ struct PhaseDTests {
         #expect(sundayStore.calendar.isDateInWeekend(sundayStore.calendarSelectedDate) == false)
     }
 
-    @Test("LockDown Browser guard prevents minimizing and LRU eviction protects active quiz/form sessions")
+    @Test("LockDown Browser guard prevents minimizing and unlimited pool preserves quiz and regular sessions")
     func testMinimizeLockDownGuardAndQuizLRUProtection() {
         let t0 = makeReferenceDate(hour: 10, minute: 0)
         var stack = ViewerStackState()
@@ -902,7 +899,7 @@ struct PhaseDTests {
         #expect(stack.activeSession?.id == "exam-lockdown")
         stack.confirmForceClose(sessionId: "exam-lockdown")
 
-        // Open and activate quiz-1 first (oldest timestamp), then 4 regular viewers
+        // Open and activate quiz-1 first, then 4 regular viewers
         let quiz = sampleResource(id: "quiz-1", kind: .web, isQuiz: true)
         _ = stack.open(quiz, at: t0.addingTimeInterval(10))
         stack.updateState(for: "quiz-1") { $0.hasActiveQuizOrForm = true }
@@ -914,11 +911,12 @@ struct PhaseDTests {
             stack.minimizeActive(at: t0.addingTimeInterval(Double(i * 10 + 5)))
         }
 
-        // Opening a 6th viewer must evict doc-2 (oldest non-quiz session), NOT quiz-1
+        // Opening a 6th viewer never silently evicts any session (unlimited tabs)
         let openSixth = stack.open(sampleResource(id: "web-6", kind: .web), at: t0.addingTimeInterval(100))
-        #expect(openSixth.evictedSessionIds == ["doc-2"])
+        #expect(openSixth.evictedSessionIds.isEmpty)
         #expect(stack.sessions.contains { $0.id == "quiz-1" } == true)
-        #expect(stack.sessions.contains { $0.id == "doc-2" } == false)
+        #expect(stack.sessions.contains { $0.id == "doc-2" } == true)
+        #expect(stack.sessions.count == 6)
     }
 
     @Test("Module chain resolves ancestor-to-submodule hierarchy for content item deep-links")
@@ -1073,5 +1071,145 @@ struct RedesignPhase1Tests {
         // Published grade details
         #expect(course.letterGrade == "A")
         #expect(course.currentPercentage == 94.2)
+    }
+}
+
+@Suite("Phase 1.5 User Feedback Refinements")
+@MainActor
+struct Phase15RefinementTests {
+    private func makeTestResource(id: String, kind: ViewerKind) -> ViewerResource {
+        ViewerResource(
+            id: id,
+            title: "Resource \(id)",
+            subtitle: "Test Subtitle",
+            kind: kind,
+            urlString: "https://example.com/\(id)"
+        )
+    }
+
+    @Test("1. Course Term Selector defaults to current active term and distinguishes current vs archived")
+    func testCourseTermSelector() {
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: makeReferenceDate())
+        let defaultTerm = store.currentTerm
+        #expect(defaultTerm?.isCurrent == true)
+        #expect(defaultTerm?.name == "Fall 2026")
+
+        let currentTerms = store.terms.filter { $0.isCurrent }
+        let archivedTerms = store.terms.filter { !$0.isCurrent }
+        #expect(currentTerms.count == 1)
+        #expect(archivedTerms.count == 1)
+        #expect(archivedTerms.first?.name == "Spring 2026")
+    }
+
+    @Test("2. Course Detail clean native header and favorites toolbar integration")
+    func testCleanCourseHeaderAndFavorites() {
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: makeReferenceDate())
+        guard let course = store.course(id: "cs4120") else {
+            Issue.record("Course cs4120 not found")
+            return
+        }
+
+        #expect(course.code == "CS 4120")
+        #expect(course.title == "Mobile Application Development")
+        #expect(course.credits == 3)
+        let initialFav = store.isCourseFavorite(course.id)
+        store.toggleCourseFavorite(courseId: course.id)
+        #expect(store.isCourseFavorite(course.id) == !initialFav)
+    }
+
+    @Test("3. Planner Calendar segregates academic tasks (courseId != nil) and external events + personal tasks (courseId == nil)")
+    func testPlannerCalendarSegregation() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Add a personal task due today
+        store.addPersonalTask(title: "Dentist appointment", description: "Bring insurance", dueDate: ref.addingTimeInterval(3600))
+
+        let allTasks = store.calendarTasksForSelectedDay
+        let academicTasks = allTasks.filter { $0.courseId != nil }
+        let personalTasks = allTasks.filter { $0.courseId == nil }
+
+        #expect(allTasks.contains { $0.courseId == nil })
+        #expect(!personalTasks.isEmpty)
+        #expect(personalTasks.allSatisfy { $0.isPersonal && $0.courseId == nil })
+        #expect(academicTasks.allSatisfy { !$0.isPersonal && $0.courseId != nil })
+
+        let events = store.calendarEventsForSelectedDay
+        let externalEventsSectionCount = events.count + personalTasks.count
+        #expect(externalEventsSectionCount >= personalTasks.count)
+    }
+
+    @Test("4. Task completion managed in TaskDetailView while list rows maintain styling")
+    func testTaskCompletionManagedInDetail() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let task = store.allPlannerTasks(includeArchivedTerms: false).first!
+        let initialCompleted = task.isCompletedForPlanner
+
+        store.toggleManualCompletion(itemId: task.id)
+        #expect(store.isManuallyCompleted(task.id) == !task.isManuallyCompleted)
+        let updatedTask = store.allPlannerTasks(includeArchivedTerms: false).first { $0.id == task.id }
+        #expect(updatedTask?.isCompletedForPlanner != initialCompleted)
+
+        store.toggleManualCompletion(itemId: task.id)
+        #expect(store.isManuallyCompleted(task.id) == task.isManuallyCompleted)
+    }
+
+    @Test("5. Discussions usability: course topics, Brightspace Post-First requirement, and nested replies")
+    func testDiscussionsUsabilityAndPostFirst() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let englTopics = store.discussionTopics(forCourseId: "engl2100")
+        #expect(!englTopics.isEmpty)
+
+        let peerReviewTopic = englTopics.first { $0.requiresPostFirst }
+        #expect(peerReviewTopic != nil)
+        guard let peerTopic = peerReviewTopic else { return }
+
+        #expect(store.hasUserPosted(inTopic: peerTopic.id) == false)
+
+        let newThread = store.addDiscussionThread(
+            topicId: peerTopic.id,
+            title: "My API Proposal Draft - Jordan Patel",
+            body: "Here is my architecture review proposal focusing on latency metrics."
+        )
+        #expect(store.hasUserPosted(inTopic: peerTopic.id) == true)
+
+        let reply = store.addThreadReply(
+            topicId: peerTopic.id,
+            threadId: newThread.id,
+            parentPostId: "post-1",
+            replyingToAuthor: "Prof. Hannah Miller",
+            body: "Understood, added fallback error handling."
+        )
+        #expect(reply.parentId == "post-1")
+        #expect(reply.replyingToAuthor == "Prof. Hannah Miller")
+
+        store.saveDiscussionDraft(forKey: "draft-test", draft: "Draft content saved")
+        #expect(store.discussionDraft(forKey: "draft-test") == "Draft content saved")
+        store.clearDiscussionDraft(forKey: "draft-test")
+        #expect(store.discussionDraft(forKey: "draft-test") == nil)
+    }
+
+    @Test("6. Unlimited minimized viewer tabs without silent eviction")
+    func testUnlimitedMinimizedTabs() {
+        var stack = ViewerStackState()
+        let t0 = makeReferenceDate(hour: 9, minute: 0)
+
+        for i in 1...12 {
+            let res = makeTestResource(id: "doc-unlimited-\(i)", kind: .document)
+            let result = stack.open(res, at: t0.addingTimeInterval(Double(i * 10)))
+            #expect(result.evictedSessionIds.isEmpty)
+            stack.minimizeActive(at: t0.addingTimeInterval(Double(i * 10 + 5)))
+        }
+
+        #expect(stack.sessions.count == 12)
+        #expect(stack.minimizedSessions.count == 12)
+
+        stack.restore(sessionId: "doc-unlimited-1", at: t0.addingTimeInterval(200))
+        #expect(stack.activeSession?.id == "doc-unlimited-1")
+        #expect(stack.minimizedSessions.count == 11)
     }
 }

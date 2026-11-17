@@ -11,9 +11,52 @@ public struct PlannerView: View {
     @State private var selectedClassItem: CalendarClassAgendaItem?
     @State private var selectedEventItem: CalendarEventAgendaItem?
 
-    @State private var classesExpanded = true
-    @State private var tasksExpanded = true
-    @State private var eventsExpanded = true
+    // Phase 1.5: Independent State Per Day - keyed by "(date, section)" so expanding/collapsing one date does not change another.
+    @State private var sectionExpansionOverrides: [String: Bool] = [:]
+
+    private enum CalendarSectionKey: String {
+        case classes
+        case academicTasks
+        case externalEvents
+    }
+
+    private func expansionKey(for section: CalendarSectionKey, date: Date) -> String {
+        let dayStart = Int(store.calendar.startOfDay(for: date).timeIntervalSince1970)
+        return "\(dayStart)_\(section.rawValue)"
+    }
+
+    private func isSectionExpanded(
+        section: CalendarSectionKey,
+        date: Date,
+        classes: [CalendarClassAgendaItem],
+        academicTasks: [PlannerTaskItem],
+        externalEvents: [CalendarEventAgendaItem],
+        personalTasks: [PlannerTaskItem]
+    ) -> Bool {
+        let key = expansionKey(for: section, date: date)
+        if let overrideVal = sectionExpansionOverrides[key] {
+            return overrideVal
+        }
+
+        switch section {
+        case .classes:
+            // Auto-collapse if empty or all classes are finished; otherwise default expanded.
+            if classes.isEmpty { return false }
+            if classes.allSatisfy({ $0.isFinished }) { return false }
+            return true
+
+        case .academicTasks:
+            // Auto-collapse if empty, all items have passed, or all tasks are completed; otherwise default expanded.
+            if academicTasks.isEmpty { return false }
+            if academicTasks.allSatisfy({ $0.isCompletedForPlanner }) { return false }
+            if academicTasks.allSatisfy({ $0.dueDate < store.referenceDate }) { return false }
+            return true
+
+        case .externalEvents:
+            // Phase 1.5: External Events collapsed by default
+            return false
+        }
+    }
 
     public init(store: NikuStore, path: Binding<NavigationPath>) {
         self.store = store
@@ -141,11 +184,6 @@ public struct PlannerView: View {
                                     item: item,
                                     referenceDate: store.referenceDate,
                                     calendar: store.calendar,
-                                    onToggleManualCompletion: {
-                                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                            store.toggleManualCompletion(itemId: item.id)
-                                        }
-                                    },
                                     onOpenDetail: {
                                         path.append(AppRoute.taskDetail(taskId: item.id))
                                     }
@@ -179,8 +217,58 @@ public struct PlannerView: View {
         )
         let isViewingToday = store.calendar.isDate(store.calendarSelectedDate, inSameDayAs: store.referenceDate)
         let classes = store.calendarClassesForSelectedDay
-        let tasks = store.calendarTasksForSelectedDay
+        let allDayTasks = store.calendarTasksForSelectedDay
+        let academicTasks = allDayTasks.filter { $0.courseId != nil }
+        let personalTasks = allDayTasks.filter { $0.courseId == nil }
         let events = store.calendarEventsForSelectedDay
+
+        let classesExpandedBinding = Binding<Bool>(
+            get: {
+                isSectionExpanded(
+                    section: .classes,
+                    date: store.calendarSelectedDate,
+                    classes: classes,
+                    academicTasks: academicTasks,
+                    externalEvents: events,
+                    personalTasks: personalTasks
+                )
+            },
+            set: { newValue in
+                sectionExpansionOverrides[expansionKey(for: .classes, date: store.calendarSelectedDate)] = newValue
+            }
+        )
+
+        let academicTasksExpandedBinding = Binding<Bool>(
+            get: {
+                isSectionExpanded(
+                    section: .academicTasks,
+                    date: store.calendarSelectedDate,
+                    classes: classes,
+                    academicTasks: academicTasks,
+                    externalEvents: events,
+                    personalTasks: personalTasks
+                )
+            },
+            set: { newValue in
+                sectionExpansionOverrides[expansionKey(for: .academicTasks, date: store.calendarSelectedDate)] = newValue
+            }
+        )
+
+        let externalEventsExpandedBinding = Binding<Bool>(
+            get: {
+                isSectionExpanded(
+                    section: .externalEvents,
+                    date: store.calendarSelectedDate,
+                    classes: classes,
+                    academicTasks: academicTasks,
+                    externalEvents: events,
+                    personalTasks: personalTasks
+                )
+            },
+            set: { newValue in
+                sectionExpansionOverrides[expansionKey(for: .externalEvents, date: store.calendarSelectedDate)] = newValue
+            }
+        )
 
         return VStack(spacing: 0) {
             // Selected Month Header + Quick Today + Auto-hide Finished Today Toggle
@@ -252,7 +340,7 @@ public struct PlannerView: View {
                         title: "Classes",
                         count: classes.count,
                         systemImage: "building.columns",
-                        isExpanded: $classesExpanded,
+                        isExpanded: classesExpandedBinding,
                         reduceMotion: reduceMotion
                     ) {
                         if classes.isEmpty {
@@ -302,18 +390,18 @@ public struct PlannerView: View {
                         }
                     }
 
-                    // 2. Academic Tasks Section (incomplete retain course color; completed visible greyed)
+                    // 2. Academic Tasks Section (courseId != nil, clean & tappable, no completion circles)
                     CollapsibleAgendaSection(
                         title: "Academic Tasks",
-                        count: tasks.count,
+                        count: academicTasks.count,
                         systemImage: "checklist",
-                        isExpanded: $tasksExpanded,
+                        isExpanded: academicTasksExpandedBinding,
                         reduceMotion: reduceMotion
                     ) {
-                        if tasks.isEmpty {
-                            emptyAgendaRow("No tasks due on this date.")
+                        if academicTasks.isEmpty {
+                            emptyAgendaRow("No course tasks due on this date.")
                         } else {
-                            ForEach(tasks) { task in
+                            ForEach(academicTasks) { task in
                                 let completed = task.isCompletedForPlanner
                                 let accent = completed
                                     ? Color.secondary.opacity(0.5)
@@ -342,17 +430,21 @@ public struct PlannerView: View {
                                                 Text("• \(task.dueDate.formatted(.dateTime.hour().minute()))")
                                                     .font(.caption)
                                                     .foregroundStyle(.secondary)
+                                                if task.brightspaceStatus.isSubmitted {
+                                                    Text("• \(task.brightspaceStatus.statusLabel)")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(CourseColorToken.emerald.textColor)
+                                                } else if task.isManuallyCompleted {
+                                                    Text("• Done in Planner")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                }
                                             }
                                         }
 
                                         Spacer()
 
-                                        if completed {
-                                            Image(systemName: task.brightspaceStatus.isSubmitted ? "checkmark.seal.fill" : "checkmark.circle.fill")
-                                                .foregroundStyle(.secondary)
-                                        } else {
-                                            ActivityTypeBadge(type: task.type)
-                                        }
+                                        ActivityTypeBadge(type: task.type)
                                     }
                                     .opacity(completed ? 0.65 : 1.0)
                                     .nikuCard(padding: 12)
@@ -362,16 +454,16 @@ public struct PlannerView: View {
                         }
                     }
 
-                    // 3. External Events Section
+                    // 3. External Events Section (external calendar events + personal tasks courseId == nil; default collapsed)
                     CollapsibleAgendaSection(
                         title: "External Events",
-                        count: events.count,
+                        count: events.count + personalTasks.count,
                         systemImage: "calendar.badge.plus",
-                        isExpanded: $eventsExpanded,
+                        isExpanded: externalEventsExpandedBinding,
                         reduceMotion: reduceMotion
                     ) {
-                        if events.isEmpty {
-                            emptyAgendaRow("No external events scheduled.")
+                        if events.isEmpty && personalTasks.isEmpty {
+                            emptyAgendaRow("No external events or personal tasks scheduled.")
                         } else {
                             ForEach(events) { item in
                                 Button {
@@ -403,6 +495,47 @@ public struct PlannerView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+
+                            ForEach(personalTasks) { task in
+                                let completed = task.isCompletedForPlanner
+                                Button {
+                                    path.append(AppRoute.taskDetail(taskId: task.id))
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .fill(completed ? Color.secondary.opacity(0.45) : CourseColorToken.teal.color)
+                                            .frame(width: 5, height: 38)
+                                            .accessibilityHidden(true)
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(task.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .strikethrough(completed)
+                                                .foregroundStyle(completed ? .secondary : .primary)
+                                            HStack(spacing: 6) {
+                                                Text("Personal Task")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                Text("• \(task.dueDate.formatted(.dateTime.hour().minute()))")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                if completed {
+                                                    Text("• Done")
+                                                        .font(.caption)
+                                                        .foregroundStyle(CourseColorToken.emerald.textColor)
+                                                }
+                                            }
+                                        }
+
+                                        Spacer()
+
+                                        ActivityTypeBadge(type: .personal)
+                                    }
+                                    .opacity(completed ? 0.65 : 1.0)
+                                    .nikuCard(padding: 12)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -427,7 +560,6 @@ private struct ToDoTaskRow: View {
     let item: PlannerTaskItem
     let referenceDate: Date
     let calendar: Calendar
-    let onToggleManualCompletion: () -> Void
     let onOpenDetail: () -> Void
 
     var body: some View {
@@ -438,23 +570,13 @@ private struct ToDoTaskRow: View {
         let isSubmitted = item.brightspaceStatus.isSubmitted
         let isDone = item.isCompletedForPlanner
 
-        HStack(spacing: 12) {
-            if isSubmitted {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.title3)
-                    .foregroundStyle(CourseColorToken.emerald.textColor)
-                    .accessibilityLabel(item.brightspaceStatus.statusLabel)
-            } else {
-                Button(action: onToggleManualCompletion) {
-                    Image(systemName: item.isManuallyCompleted ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(item.isManuallyCompleted ? CourseColorToken.emerald.textColor : Color.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(item.isManuallyCompleted ? "Unmark \(item.title) done" : "Mark \(item.title) done in Planner")
-            }
+        Button(action: onOpenDetail) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(isDone ? Color.secondary.opacity(0.4) : accent)
+                    .frame(width: 4, height: 40)
+                    .accessibilityHidden(true)
 
-            Button(action: onOpenDetail) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(item.title)
@@ -468,10 +590,16 @@ private struct ToDoTaskRow: View {
 
                     HStack(spacing: 6) {
                         if !item.isPersonal {
-                            CourseColorDot(color: accent, size: 8)
                             Text(item.courseCode)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(isDone ? .secondary : accentText)
+                            Text("•")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Personal")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
                             Text("•")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -484,23 +612,27 @@ private struct ToDoTaskRow: View {
                         ))
                         .font(.caption)
                         .foregroundStyle(overdue ? Color.red : Color.secondary)
-                    }
 
-                    if !item.isPersonal && item.isManuallyCompleted && !isSubmitted {
-                        Text("Done in Planner • Not submitted on Brightspace")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if isSubmitted {
-                        Text(item.brightspaceStatus.statusLabel)
-                            .font(.caption2)
-                            .foregroundStyle(CourseColorToken.emerald.textColor)
+                        if !item.isPersonal && item.isManuallyCompleted && !isSubmitted {
+                            Text("• Done in Planner")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else if isSubmitted {
+                            Text("• \(item.brightspaceStatus.statusLabel)")
+                                .font(.caption2)
+                                .foregroundStyle(CourseColorToken.emerald.textColor)
+                        } else if item.isPersonal && item.isManuallyCompleted {
+                            Text("• Done")
+                                .font(.caption2)
+                                .foregroundStyle(CourseColorToken.emerald.textColor)
+                        }
                     }
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 2)
+        .buttonStyle(.plain)
     }
 }
 

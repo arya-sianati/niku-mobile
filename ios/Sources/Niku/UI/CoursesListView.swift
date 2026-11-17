@@ -12,22 +12,85 @@ public struct CoursesListView: View {
         _selectedTermId = State(initialValue: store.currentTerm?.id ?? store.terms.first?.id ?? "")
     }
 
+    private var selectedTerm: AcademicTerm? {
+        store.terms.first { $0.id == selectedTermId } ?? store.currentTerm ?? store.terms.first
+    }
+
+    private var termSelectorMenu: some View {
+        Menu {
+            let currentTerms = store.terms.filter { $0.isCurrent }
+            let archivedTerms = store.terms.filter { !$0.isCurrent }
+
+            if !currentTerms.isEmpty {
+                Section("Current") {
+                    ForEach(currentTerms) { term in
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                selectedTermId = term.id
+                            }
+                        } label: {
+                            HStack {
+                                Text(term.name)
+                                if term.id == selectedTermId {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !archivedTerms.isEmpty {
+                Section("Archived") {
+                    ForEach(archivedTerms) { term in
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                selectedTermId = term.id
+                            }
+                        } label: {
+                            HStack {
+                                Text(term.name)
+                                if term.id == selectedTermId {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(selectedTerm?.name ?? "Select Term")
+                    .font(.subheadline.weight(.semibold))
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.secondary.opacity(0.12))
+            .clipShape(Capsule())
+        }
+        .accessibilityLabel("Select academic term, currently \(selectedTerm?.name ?? "")")
+    }
+
     public var body: some View {
         let courses = store.courses(forTermId: selectedTermId)
 
         ScrollView {
-            VStack(spacing: 16) {
-                // Term selector segmented picker
-                Picker("Academic Term", selection: $selectedTermId) {
-                    ForEach(store.terms) { term in
-                        Text(term.isCurrent ? "\(term.name) (Current)" : term.name)
-                            .tag(term.id)
-                    }
+            VStack(spacing: 14) {
+                // Compact header with native SwiftUI Menu dropdown
+                HStack(alignment: .center) {
+                    Text("Courses")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.primary)
+
+                    Spacer()
+
+                    termSelectorMenu
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .accessibilityLabel("Academic term selector")
 
                 // One full-width card per course (90% minimal Apple, 10% soft course-color accent)
                 LazyVStack(spacing: 12) {
@@ -50,6 +113,17 @@ public struct CoursesListView: View {
         }
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Courses")
+        .toolbar {
+            #if os(iOS)
+            ToolbarItem(placement: .topBarTrailing) {
+                termSelectorMenu
+            }
+            #else
+            ToolbarItem(placement: .primaryAction) {
+                termSelectorMenu
+            }
+            #endif
+        }
     }
 }
 

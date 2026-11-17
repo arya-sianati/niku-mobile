@@ -236,9 +236,11 @@ public enum CloseViewerDisposition: Equatable, Sendable {
     case requiresConfirmation(session: ViewerSession, message: String)
 }
 
-/// Pure Foundation state machine managing open, minimized, and bounded retained viewer sessions.
+/// Pure Foundation state machine managing open, minimized, and unlimited retained viewer sessions.
 public struct ViewerStackState: Equatable, Sendable {
-    public static let maxSessions = 5
+    /// Phase 1.5: Unlimited sessions permitted; never silently evict older sessions.
+    public static let isUnlimited: Bool = true
+    public static let maxSessions: Int? = nil
 
     public private(set) var activeSessionId: String?
     public private(set) var sessions: [ViewerSession]
@@ -288,31 +290,8 @@ public struct ViewerStackState: Equatable, Sendable {
         sessions.append(newSession)
         activeSessionId = newSession.id
 
-        var evicted: [String] = []
-        while sessions.count > Self.maxSessions {
-            let nonActive = sessions
-                .enumerated()
-                .filter { $0.element.id != activeSessionId }
-            let nonQuizCandidates = nonActive.filter { !$0.element.state.hasActiveQuizOrForm }
-            let candidatePool = nonQuizCandidates.isEmpty ? nonActive : nonQuizCandidates
-            // Evict least-recently-accessed session that is not the newly opened active session,
-            // preserving minimized active quiz/form sessions ahead of regular viewers.
-            if let victimIndex = candidatePool
-                .min(by: { lhs, rhs in
-                    if lhs.element.lastAccessedAt != rhs.element.lastAccessedAt {
-                        return lhs.element.lastAccessedAt < rhs.element.lastAccessedAt
-                    }
-                    return lhs.offset < rhs.offset
-                })?.offset {
-                let victimId = sessions[victimIndex].id
-                sessions.remove(at: victimIndex)
-                evicted.append(victimId)
-            } else {
-                break
-            }
-        }
-
-        return ViewerOpenResult(activeSession: newSession, evictedSessionIds: evicted)
+        // Phase 1.5: Unlimited sessions permitted; never silently evict older sessions.
+        return ViewerOpenResult(activeSession: newSession, evictedSessionIds: [])
     }
 
     public mutating func minimizeActive(at now: Date = Date()) {
