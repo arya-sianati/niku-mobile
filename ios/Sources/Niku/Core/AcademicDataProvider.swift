@@ -95,18 +95,16 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 section: "01",
                 instructorName: "Dr. Elena Vance",
                 instructorEmail: "evance.demo@ucmo.edu",
-                officeHours: "Tue/Thu 2:00 PM – 3:30 PM (WCM 204)",
                 credits: 3,
-                meetingSummary: "Mon/Wed/Fri 3:30 PM – 4:45 PM",
-                location: "WCM Engineering Lab 118",
-                syllabusSummary: "Native iOS (SwiftUI) and Android (Jetpack Compose) architecture, offline-first persistence, accessibility, concurrency, and responsive UI engineering.",
                 currentPercentage: 94.2,
                 letterGrade: "A",
                 defaultColor: .cobalt,
                 defaultFavorite: true,
                 brightspaceCourseCode: "UCM-FA26-CS4120-01",
                 classStatsPermitted: true,
-                enabledMoreTools: [.groups, .checklists, .awards, .people, .deviceLabQueue]
+                enabledMoreTools: [.groups, .checklists, .awards, .people, .deviceLabQueue],
+                courseDescription: "Native iOS (SwiftUI) and Android (Jetpack Compose) architecture, offline-first persistence, accessibility, concurrency, and responsive UI engineering.",
+                syllabusContentId: "cnt-cs4120-syllabus"
             ),
             Course(
                 id: "cs4300",
@@ -116,18 +114,16 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 section: "02",
                 instructorName: "Prof. Marcus Sterling",
                 instructorEmail: "msterling.demo@ucmo.edu",
-                officeHours: "Mon/Wed 10:30 AM – 12:00 PM (WCM 219)",
                 credits: 3,
-                meetingSummary: "Mon/Wed/Fri 8:30 AM – 9:45 AM",
-                location: "WCM Hall 214",
-                syllabusSummary: "Relational algebra, B+ tree indexing, query optimization, transaction isolation, MVCC concurrency control, and distributed storage engines.",
                 currentPercentage: 91.0,
                 letterGrade: "A-",
                 defaultColor: .emerald,
                 defaultFavorite: true,
                 brightspaceCourseCode: "UCM-FA26-CS4300-02",
                 classStatsPermitted: true,
-                enabledMoreTools: [.groups, .surveys, .people, .sqlSandbox]
+                enabledMoreTools: [.groups, .surveys, .people, .sqlSandbox],
+                courseDescription: "Relational algebra, B+ tree indexing, query optimization, transaction isolation, MVCC concurrency control, and distributed storage engines.",
+                syllabusContentId: "cnt-cs4300-syllabus"
             ),
             Course(
                 id: "math3010",
@@ -137,18 +133,16 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 section: "01",
                 instructorName: "Dr. Mei Chen",
                 instructorEmail: "mchen.demo@ucmo.edu",
-                officeHours: "Tue/Thu 1:00 PM – 2:30 PM (Morris 212)",
                 credits: 3,
-                meetingSummary: "Mon/Wed/Fri 10:30 AM – 11:45 AM",
-                location: "Morris Science 108",
-                syllabusSummary: "Vector spaces, linear transformations, eigenvalues and eigenvectors, orthogonality, singular value decomposition, and numerical applications.",
                 currentPercentage: 88.4,
                 letterGrade: "B+",
                 defaultColor: .violet,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-FA26-MATH3010-01",
                 classStatsPermitted: false,
-                enabledMoreTools: [.checklists, .surveys, .tutoringLab]
+                enabledMoreTools: [.checklists, .surveys, .tutoringLab],
+                courseDescription: "Vector spaces, linear transformations, eigenvalues and eigenvectors, orthogonality, singular value decomposition, and numerical applications.",
+                syllabusContentId: "cnt-math3010-syllabus"
             ),
             Course(
                 id: "engl2100",
@@ -158,18 +152,16 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 section: "03",
                 instructorName: "Prof. Hannah Miller",
                 instructorEmail: "hmiller.demo@ucmo.edu",
-                officeHours: "Wed 1:00 PM – 3:00 PM (Wood 311)",
                 credits: 3,
-                meetingSummary: "Tue/Thu 1:30 PM – 2:45 PM",
-                location: "Wood Hall 302",
-                syllabusSummary: "API documentation, engineering proposals, usability reporting, executive summaries, and structured technical presentations.",
                 currentPercentage: 96.1,
                 letterGrade: "A",
                 defaultColor: .amber,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-FA26-ENGL2100-03",
                 classStatsPermitted: true,
-                enabledMoreTools: [.groups, .checklists, .surveys, .awards, .people, .writingCenter]
+                enabledMoreTools: [.groups, .checklists, .surveys, .awards, .people, .writingCenter],
+                courseDescription: "API documentation, engineering proposals, usability reporting, executive summaries, and structured technical presentations.",
+                syllabusContentId: "cnt-engl2100-syllabus"
             ),
             // Spring 2026 Archived Courses
             Course(
@@ -180,18 +172,15 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 section: "01",
                 instructorName: "Dr. Priya Nair",
                 instructorEmail: "pnair.demo@ucmo.edu",
-                officeHours: "Archived Term",
                 credits: 3,
-                meetingSummary: "Completed Spring 2026",
-                location: "WCM Hall 110",
-                syllabusSummary: "Software architecture, agile delivery, automated testing, continuous integration, and modular service design.",
                 currentPercentage: 93.5,
                 letterGrade: "A",
                 defaultColor: .teal,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-SP26-CS3500-01",
                 classStatsPermitted: true,
-                enabledMoreTools: [.awards, .people]
+                enabledMoreTools: [.awards, .people],
+                courseDescription: "Software architecture, agile delivery, automated testing, continuous integration, and modular service design."
             ),
             Course(
                 id: "math2410",
@@ -201,18 +190,15 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 section: "02",
                 instructorName: "Dr. Robert Hayes",
                 instructorEmail: "rhayes.demo@ucmo.edu",
-                officeHours: "Archived Term",
                 credits: 3,
-                meetingSummary: "Completed Spring 2026",
-                location: "Morris Science 201",
-                syllabusSummary: "Propositional logic, mathematical induction, combinatorics, recurrence relations, and graph theory.",
                 currentPercentage: 90.0,
                 letterGrade: "A-",
                 defaultColor: .rose,
                 defaultFavorite: false,
                 brightspaceCourseCode: "UCM-SP26-MATH2410-02",
                 classStatsPermitted: false,
-                enabledMoreTools: [.awards, .people]
+                enabledMoreTools: [.awards, .people],
+                courseDescription: "Propositional logic, mathematical induction, combinatorics, recurrence relations, and graph theory."
             ),
         ]
     }
@@ -323,6 +309,58 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
         ]
 
         let items: [ContentItem] = [
+            ContentItem(
+                id: "cnt-cs4120-syllabus",
+                courseId: "cs4120",
+                moduleId: "mod-cs4120-syllabus",
+                title: "CS 4120 Course Syllabus & Policy Guide",
+                kind: .pdf,
+                summary: "Official course syllabus covering project milestones, grading policies, and technology requirements.",
+                urlString: "https://example.edu/demo/cs4120/syllabus.pdf",
+                durationOrSizeLabel: "1.4 MB • PDF",
+                updatedAt: date(dayOffset: -30, hour: 9, minute: 0, from: startOfToday),
+                defaultCompleted: true,
+                bodyNotes: "Complete syllabus and academic honesty policy for Mobile Application Development."
+            ),
+            ContentItem(
+                id: "cnt-cs4300-syllabus",
+                courseId: "cs4300",
+                moduleId: "mod-cs4300-syllabus",
+                title: "CS 4300 Syllabus & Grading Policies",
+                kind: .pdf,
+                summary: "Official syllabus for Database Systems including lab schedules and grading breakdown.",
+                urlString: "https://example.edu/demo/cs4300/syllabus.pdf",
+                durationOrSizeLabel: "1.2 MB • PDF",
+                updatedAt: date(dayOffset: -30, hour: 9, minute: 0, from: startOfToday),
+                defaultCompleted: true,
+                bodyNotes: "Course policies, textbook readings, and database project requirements."
+            ),
+            ContentItem(
+                id: "cnt-math3010-syllabus",
+                courseId: "math3010",
+                moduleId: "mod-math3010-syllabus",
+                title: "MATH 3010 Course Syllabus & Schedule",
+                kind: .pdf,
+                summary: "Linear Algebra syllabus, exam schedule, homework rules, and proctoring guidelines.",
+                urlString: "https://example.edu/demo/math3010/syllabus.pdf",
+                durationOrSizeLabel: "1.0 MB • PDF",
+                updatedAt: date(dayOffset: -30, hour: 9, minute: 0, from: startOfToday),
+                defaultCompleted: true,
+                bodyNotes: "Vector spaces, exam weighting, and homework submission procedures."
+            ),
+            ContentItem(
+                id: "cnt-engl2100-syllabus",
+                courseId: "engl2100",
+                moduleId: "mod-engl2100-syllabus",
+                title: "ENGL 2100 Course Syllabus",
+                kind: .pdf,
+                summary: "Technical Communication syllabus covering peer reviews, proposals, and presentation rubrics.",
+                urlString: "https://example.edu/demo/engl2100/syllabus.pdf",
+                durationOrSizeLabel: "850 KB • PDF",
+                updatedAt: date(dayOffset: -30, hour: 9, minute: 0, from: startOfToday),
+                defaultCompleted: true,
+                bodyNotes: "Course guidelines and peer review standards."
+            ),
             ContentItem(
                 id: "cnt-cs4120-slides9",
                 courseId: "cs4120",
@@ -692,6 +730,32 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 pointsPossible: 50,
                 locationOrMode: "Brightspace PDF Submission",
                 brightspaceStatus: .notSubmitted
+            ),
+
+            Activity(
+                id: "act-engl2100-memo",
+                courseId: "engl2100",
+                title: "Weekly Engineering Reflection Memo",
+                type: .assignment,
+                dueDate: date(dayOffset: 4, hour: 17, minute: 0, from: startOfToday),
+                instructions: "Type a short 250-word text reflection summarizing this week's progress on your API proposal.",
+                pointsPossible: 15,
+                locationOrMode: "Brightspace Text Box Only",
+                brightspaceStatus: .notSubmitted,
+                submissionType: .textOnly
+            ),
+
+            Activity(
+                id: "act-math3010-quiz-paper",
+                courseId: "math3010",
+                title: "In-Class Linear Algebra Paper Quiz",
+                type: .assignment,
+                dueDate: date(dayOffset: 6, hour: 11, minute: 30, from: startOfToday),
+                instructions: "Paper quiz distributed and collected in person. No online upload required.",
+                pointsPossible: 20,
+                locationOrMode: "In Person / On Paper",
+                brightspaceStatus: .notSubmitted,
+                submissionType: .onPaper
             ),
 
             // DUE IN +8 DAYS (Next Week for horizontal week swipe testing!)

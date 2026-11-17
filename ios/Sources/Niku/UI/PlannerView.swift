@@ -8,14 +8,12 @@ public struct PlannerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var weeklyStripHeight: CGFloat = 92
     @State private var showingNewPersonalTaskSheet = false
-    @State private var selectedClassItem: CalendarClassAgendaItem?
     @State private var selectedEventItem: CalendarEventAgendaItem?
 
     // Phase 1.5: Independent State Per Day - keyed by "(date, section)" so expanding/collapsing one date does not change another.
     @State private var sectionExpansionOverrides: [String: Bool] = [:]
 
     private enum CalendarSectionKey: String {
-        case classes
         case academicTasks
         case externalEvents
     }
@@ -28,7 +26,6 @@ public struct PlannerView: View {
     private func isSectionExpanded(
         section: CalendarSectionKey,
         date: Date,
-        classes: [CalendarClassAgendaItem],
         academicTasks: [PlannerTaskItem],
         externalEvents: [CalendarEventAgendaItem],
         personalTasks: [PlannerTaskItem]
@@ -39,12 +36,6 @@ public struct PlannerView: View {
         }
 
         switch section {
-        case .classes:
-            // Auto-collapse if empty or all classes are finished; otherwise default expanded.
-            if classes.isEmpty { return false }
-            if classes.allSatisfy({ $0.isFinished }) { return false }
-            return true
-
         case .academicTasks:
             // Auto-collapse if empty, all items have passed, or all tasks are completed; otherwise default expanded.
             if academicTasks.isEmpty { return false }
@@ -110,17 +101,11 @@ public struct PlannerView: View {
         .sheet(isPresented: $showingNewPersonalTaskSheet) {
             NewPersonalTaskSheet(store: store)
         }
-        .sheet(item: $selectedClassItem) { classItem in
-            ClassSessionDetailSheet(
-                item: classItem,
-                course: store.course(id: classItem.session.courseId),
-                onOpenCourse: { courseId in
-                    path.append(AppRoute.course(courseId: courseId, initialCategory: .overview))
-                }
-            )
-        }
         .sheet(item: $selectedEventItem) { eventItem in
             ExternalEventDetailSheet(item: eventItem)
+        }
+        .refreshable {
+            await store.synchronize(force: true)
         }
     }
 
@@ -185,7 +170,7 @@ public struct PlannerView: View {
                                     referenceDate: store.referenceDate,
                                     calendar: store.calendar,
                                     onOpenDetail: {
-                                        path.append(AppRoute.taskDetail(taskId: item.id))
+                                        path.append(store.routeForActivity(taskId: item.id))
                                     }
                                 )
                             }
@@ -216,34 +201,16 @@ public struct PlannerView: View {
             }
         )
         let isViewingToday = store.calendar.isDate(store.calendarSelectedDate, inSameDayAs: store.referenceDate)
-        let classes = store.calendarClassesForSelectedDay
         let allDayTasks = store.calendarTasksForSelectedDay
         let academicTasks = allDayTasks.filter { $0.courseId != nil }
         let personalTasks = allDayTasks.filter { $0.courseId == nil }
         let events = store.calendarEventsForSelectedDay
-
-        let classesExpandedBinding = Binding<Bool>(
-            get: {
-                isSectionExpanded(
-                    section: .classes,
-                    date: store.calendarSelectedDate,
-                    classes: classes,
-                    academicTasks: academicTasks,
-                    externalEvents: events,
-                    personalTasks: personalTasks
-                )
-            },
-            set: { newValue in
-                sectionExpansionOverrides[expansionKey(for: .classes, date: store.calendarSelectedDate)] = newValue
-            }
-        )
 
         let academicTasksExpandedBinding = Binding<Bool>(
             get: {
                 isSectionExpanded(
                     section: .academicTasks,
                     date: store.calendarSelectedDate,
-                    classes: classes,
                     academicTasks: academicTasks,
                     externalEvents: events,
                     personalTasks: personalTasks
@@ -259,7 +226,6 @@ public struct PlannerView: View {
                 isSectionExpanded(
                     section: .externalEvents,
                     date: store.calendarSelectedDate,
-                    classes: classes,
                     academicTasks: academicTasks,
                     externalEvents: events,
                     personalTasks: personalTasks
@@ -271,23 +237,17 @@ public struct PlannerView: View {
         )
 
         return VStack(spacing: 0) {
-            // Selected Month Header + Quick Today + Auto-hide Finished Today Toggle
+            // Selected Month Header + Quick Today
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     calendarMonthAndTodayControls(isViewingToday: isViewingToday)
                     Spacer(minLength: 8)
-                    if isViewingToday {
-                        autoHideFinishedButton
-                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
                         calendarMonthAndTodayControls(isViewingToday: isViewingToday)
                         Spacer()
-                    }
-                    if isViewingToday {
-                        autoHideFinishedButton
                     }
                 }
             }
@@ -324,7 +284,7 @@ public struct PlannerView: View {
 
             Divider()
 
-            // Collapsible Agenda Sections for Selected Day
+            // Collapsible Agenda Sections for Selected Day (Academic Tasks & External Events)
             ScrollView {
                 VStack(spacing: 14) {
                     HStack {
@@ -335,62 +295,7 @@ public struct PlannerView: View {
                     }
                     .padding(.top, 4)
 
-                    // 1. Classes Section
-                    CollapsibleAgendaSection(
-                        title: "Classes",
-                        count: classes.count,
-                        systemImage: "building.columns",
-                        isExpanded: classesExpandedBinding,
-                        reduceMotion: reduceMotion
-                    ) {
-                        if classes.isEmpty {
-                            emptyAgendaRow(
-                                isViewingToday && store.persistedState.autoHideFinishedClassesToday
-                                ? "No remaining classes today."
-                                : "No classes scheduled."
-                            )
-                        } else {
-                            ForEach(classes) { item in
-                                Button {
-                                    selectedClassItem = item
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                            .fill(item.isGreyed ? Color.secondary.opacity(0.45) : item.courseColor.color)
-                                            .frame(width: 5, height: 38)
-                                            .accessibilityHidden(true)
-
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("\(item.session.courseCode) • \(item.session.sessionType)")
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(item.isGreyed ? .secondary : .primary)
-                                            Text(item.session.location)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-
-                                        Spacer()
-
-                                        VStack(alignment: .trailing, spacing: 2) {
-                                            Text(NikuDateFormatter.timeRange(start: item.session.startTime, end: item.session.endTime))
-                                                .font(.caption.weight(.medium))
-                                                .foregroundStyle(.secondary)
-                                            if item.isFinished {
-                                                Text("Finished")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                    .opacity(item.isGreyed ? 0.65 : 1.0)
-                                    .nikuCard(padding: 12)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-
-                    // 2. Academic Tasks Section (courseId != nil, clean & tappable, no completion circles)
+                    // 1. Academic Tasks Section (courseId != nil, clean & tappable, no completion circles)
                     CollapsibleAgendaSection(
                         title: "Academic Tasks",
                         count: academicTasks.count,
@@ -408,7 +313,7 @@ public struct PlannerView: View {
                                     : (task.courseColor?.color ?? CourseColorToken.amber.color)
 
                                 Button {
-                                    path.append(AppRoute.taskDetail(taskId: task.id))
+                                    path.append(store.routeForActivity(taskId: task.id))
                                 } label: {
                                     HStack(spacing: 12) {
                                         RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -728,23 +633,6 @@ private extension PlannerView {
             .foregroundStyle(CourseColorToken.cobalt.textColor)
             .clipShape(Capsule())
         }
-    }
-
-    var autoHideFinishedButton: some View {
-        Button {
-            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                store.setAutoHideFinishedClassesToday(!store.persistedState.autoHideFinishedClassesToday)
-            }
-        } label: {
-            Label(
-                store.persistedState.autoHideFinishedClassesToday ? "Finished Hidden" : "Showing All",
-                systemImage: store.persistedState.autoHideFinishedClassesToday ? "eye.slash" : "eye"
-            )
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Toggle auto-hide finished classes today")
     }
 }
 

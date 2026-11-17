@@ -6,8 +6,6 @@ public struct HomeView: View {
     @Binding public var selectedTab: AppTab
     @Binding public var path: NavigationPath
 
-    @State private var selectedClassItem: CalendarClassAgendaItem?
-
     public init(store: NikuStore, selectedTab: Binding<AppTab>, path: Binding<NavigationPath>) {
         self.store = store
         self._selectedTab = selectedTab
@@ -16,51 +14,39 @@ public struct HomeView: View {
 
     public var body: some View {
         let upcomingTasks = Array(store.prioritizedUpcomingTasks.prefix(5))
-        let remainingClasses = store.remainingClassesToday
         let courseShortcuts = store.currentTermCourses
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 1. Welcome Hero Card (ONLY greeting, date, and current time)
+                // 1. Welcome Hero Card (greeting, date, current time, and freshness indicator)
                 welcomeHeroCard
 
-                // 2. 4 Metric Cards: Overdue, Due Today, Classes Left, Completed Today
-                metricsGridSection(remainingClassesCount: remainingClasses.count)
+                // 2. 3 Metric Cards: Overdue, Due Today, Completed Today (elegant 3-column row)
+                metricsGridSection
 
-                // 3. Compact upcoming deadlines list (NO check circles on Home, full row taps to Task Detail)
+                // 3. Compact upcoming deadlines list
                 upcomingTasksSection(tasks: upcomingTasks)
 
-                // 4. Remaining classes today (auto-hides when 0 remain)
-                if !remainingClasses.isEmpty {
-                    remainingClassesSection(classes: remainingClasses)
-                }
-
-                // 5. Course shortcuts (compact shortcuts with subtle course accents, favorites first, "See All" action)
+                // 4. Course shortcuts (compact shortcuts with subtle course accents, favorites first, "See All" action)
                 courseShortcutsSection(courses: courseShortcuts)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+        }
+        .refreshable {
+            await store.synchronize(force: true)
         }
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Home")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .sheet(item: $selectedClassItem) { classItem in
-            ClassSessionDetailSheet(
-                item: classItem,
-                course: store.course(id: classItem.session.courseId),
-                onOpenCourse: { courseId in
-                    path.append(AppRoute.course(courseId: courseId, initialCategory: .overview))
-                }
-            )
-        }
     }
 
     // MARK: - Sections
 
-    /// Welcome Hero Card: ONLY greeting, date, and current time. Elegant surface, beautiful typography, subtle depth.
-    /// Absolutely no grade charts or progress stats inside this card.
+    /// Welcome Hero Card: greeting, date, current time, and unobtrusive freshness indicator.
+    /// Neutral surface, clean typography, subtle depth.
     private var welcomeHeroCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
@@ -85,6 +71,19 @@ public struct HomeView: View {
                                 .font(.subheadline.weight(.medium))
                         }
                         .foregroundStyle(.secondary)
+
+                        Text("•")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(store.isDataFresh ? CourseColorToken.emerald.textColor : CourseColorToken.amber.textColor)
+                                .frame(width: 6, height: 6)
+                            Text(store.freshnessText)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -98,15 +97,16 @@ public struct HomeView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 4 Metric Cards under hero: Overdue, Due Today, Classes Left, Completed Today.
-    /// Neutral backgrounds, subtle meaningful accents, premium typography.
-    private func metricsGridSection(remainingClassesCount: Int) -> some View {
+    /// 3 Metric Cards under hero: Overdue, Due Today, Completed Today.
+    /// Neutral backgrounds, subtle meaningful accents, 3-column elegant layout.
+    private var metricsGridSection: some View {
         let overdue = store.overdueTasksCount
         let dueToday = store.tasksDueTodayCount
         let completedToday = store.completedTodayTasksCount
 
         return LazyVGrid(
             columns: [
+                GridItem(.flexible(), spacing: 10),
                 GridItem(.flexible(), spacing: 10),
                 GridItem(.flexible(), spacing: 10),
             ],
@@ -130,18 +130,6 @@ public struct HomeView: View {
                 systemImage: dueToday > 0 ? "clock.fill" : nil,
                 action: {
                     store.setPlannerSelectedSegment(.toDo)
-                    selectedTab = .planner
-                }
-            )
-
-            MetricCard(
-                value: "\(remainingClassesCount)",
-                label: "Classes Left",
-                accentColor: remainingClassesCount > 0 ? CourseColorToken.cobalt.textColor : Color.primary,
-                systemImage: remainingClassesCount > 0 ? "calendar" : nil,
-                action: {
-                    store.jumpCalendarToToday()
-                    store.setPlannerSelectedSegment(.calendar)
                     selectedTab = .planner
                 }
             )
@@ -190,58 +178,10 @@ public struct HomeView: View {
                             referenceDate: store.referenceDate,
                             calendar: store.calendar,
                             onOpenDetail: {
-                                path.append(AppRoute.taskDetail(taskId: task.id))
+                                path.append(store.routeForActivity(taskId: task.id))
                             }
                         )
                     }
-                }
-            }
-        }
-    }
-
-    private func remainingClassesSection(classes: [CalendarClassAgendaItem]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Remaining Classes Today")
-                .font(.headline)
-
-            VStack(spacing: 8) {
-                ForEach(classes) { item in
-                    Button {
-                        selectedClassItem = item
-                    } label: {
-                        HStack(spacing: 12) {
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(item.courseColor.color)
-                                .frame(width: 4, height: 38)
-                                .accessibilityHidden(true)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(item.session.courseCode)
-                                        .font(.subheadline.weight(.semibold))
-                                    Text("• \(item.session.sessionType)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Text(item.session.location)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(item.session.startTime.formatted(.dateTime.hour().minute()))
-                                    .font(.subheadline.weight(.semibold))
-                                Text("to \(item.session.endTime.formatted(.dateTime.hour().minute()))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .nikuCard(padding: 12)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.session.courseCode) \(item.session.sessionType) at \(item.session.location)")
                 }
             }
         }

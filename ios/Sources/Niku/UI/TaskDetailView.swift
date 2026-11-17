@@ -1,6 +1,32 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+#if canImport(PhotosUI)
+import PhotosUI
+#endif
+
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
+
+#if canImport(SafariServices) && os(iOS)
+import SafariServices
+#endif
+
+#if canImport(UIKit) && os(iOS)
+import UIKit
+#endif
+
+public struct IdentifiableQuizURL: Identifiable, Sendable {
+    public let id: String
+    public let url: URL
+
+    public init(_ url: URL) {
+        self.id = url.absoluteString
+        self.url = url
+    }
+}
+
 public struct TaskDetailView: View {
     public let store: NikuStore
     public let taskId: String
@@ -10,16 +36,31 @@ public struct TaskDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: FocusField?
     @State private var draftText: String = ""
-    @State private var attachmentLabel: String = ""
+    @State private var submissionComments: String = ""
     @State private var replyText: String = ""
     @State private var showingEditPersonalSheet = false
     @State private var showingSubmitConfirm = false
     @State private var confirmationBanner: String?
     @State private var previewAttachment: ReferenceAttachment?
-    @State private var showingPhaseCQuizNotice = false
+    @State private var previewSubmissionFile: SelectedSubmissionFile?
+
+    // Native Submission File Upload State
+    @State private var showingFileImporter = false
+    @State private var showingCameraPicker = false
+    @State private var showingCameraDeniedAlert = false
+    #if canImport(PhotosUI)
+    @State private var selectedPhotoPickerItems: [PhotosPickerItem] = []
+    #endif
+    @State private var isSubmitting = false
+    @State private var submissionErrorMessage: String?
+
+    // Assessment / Quiz State
+    @State private var showingLockDownGuardAlert = false
+    @State private var activeQuizURL: IdentifiableQuizURL?
 
     private enum FocusField: Hashable {
         case draft
+        case comments
         case reply
     }
 
@@ -92,8 +133,11 @@ public struct TaskDetailView: View {
         .onAppear {
             if let existingDraft = store.draft(for: taskId) {
                 draftText = existingDraft.text
-                attachmentLabel = existingDraft.attachmentLabel ?? ""
+                submissionComments = existingDraft.text
             }
+        }
+        .refreshable {
+            await store.synchronize(force: true)
         }
         .sheet(isPresented: $showingEditPersonalSheet) {
             if let personal {
@@ -129,25 +173,118 @@ public struct TaskDetailView: View {
                 }
             }
         }
-        .alert("Submit (Simulated Demo)?", isPresented: $showingSubmitConfirm) {
+        .sheet(item: $previewSubmissionFile) { file in
+            NavigationStack {
+                List {
+                    Section("File Details") {
+                        LabeledContent("Filename", value: file.name)
+                        LabeledContent("Size", value: file.formattedSize)
+                        LabeledContent("Type", value: file.mimeType)
+                    }
+                    Section("Preview Status") {
+                        Label("Ready to submit to Brightspace", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(CourseColorToken.emerald.textColor)
+                    }
+                }
+                .navigationTitle(file.name)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { previewSubmissionFile = nil }
+                    }
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: $showingFileImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                for url in urls {
+                    let hasAccess = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if hasAccess {
+                            url.stopAccessingSecurityScopedResource()
+                        }
+                    }
+                    let name = url.lastPathComponent
+                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? 0
+                    let data = try? Data(contentsOf: url)
+                    let file = SelectedSubmissionFile(
+                        name: name,
+                        sizeInBytes: size > 0 ? size : Int64(data?.count ?? 1024),
+                        mimeType: "application/octet-stream",
+                        localFileURL: url,
+                        data: data
+                    )
+                    store.addPendingFile(file, for: taskId)
+                }
+            case .failure(let error):
+                submissionErrorMessage = error.localizedDescription
+            }
+        }
+        #if canImport(PhotosUI)
+        .onChange(of: selectedPhotoPickerItems) { _, newItems in
+            Task {
+                for item in newItems {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        let name = "Photo_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).jpg"
+                        let file = SelectedSubmissionFile(
+                            name: name,
+                            sizeInBytes: Int64(data.count),
+                            mimeType: "image/jpeg",
+                            data: data
+                        )
+                        store.addPendingFile(file, for: taskId)
+                    }
+                }
+                selectedPhotoPickerItems.removeAll()
+            }
+        }
+        #endif
+        #if canImport(UIKit) && os(iOS)
+        .sheet(isPresented: $showingCameraPicker) {
+            CameraCaptureView(isPresented: $showingCameraPicker) { image in
+                if let data = image.jpegData(compressionQuality: 0.8) {
+                    let name = "Photo_\(Int(Date().timeIntervalSince1970)).jpg"
+                    let file = SelectedSubmissionFile(
+                        name: name,
+                        sizeInBytes: Int64(data.count),
+                        mimeType: "image/jpeg",
+                        data: data
+                    )
+                    store.addPendingFile(file, for: taskId)
+                }
+            }
+        }
+        #endif
+        #if canImport(SafariServices) && os(iOS)
+        .sheet(item: $activeQuizURL) { target in
+            SafariView(url: target.url)
+        }
+        #endif
+        .alert("Submit Assignment?", isPresented: $showingSubmitConfirm) {
             Button("Cancel", role: .cancel) {}
-            Button("Confirm Demo Submission") {
+            Button("Confirm Submission") {
                 guard let activity else { return }
-                let cleanText = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-                store.submitDemoActivity(
-                    activityId: activity.id,
-                    text: cleanText.isEmpty ? "Simulated demo submission recorded" : cleanText,
-                    attachmentLabel: attachmentLabel.isEmpty ? nil : attachmentLabel
-                )
-                confirmationBanner = "Simulated Demo submission recorded locally (NOT sent to Brightspace)."
+                executeSubmission(activity: activity)
             }
         } message: {
-            Text("This records a simulated demo submission locally in Niku only. It does NOT submit work to Brightspace.")
+            Text("This will submit your work to Brightspace. In Demo Mode, the submission is simulated cleanly and recorded locally.")
         }
-        .alert("Brightspace Web Demo", isPresented: $showingPhaseCQuizNotice) {
+        .alert("Respondus LockDown Browser Required", isPresented: $showingLockDownGuardAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("In-app WKWebView quiz runner requires an active ViewerManager context.")
+            Text("This proctored assessment cannot be opened in a standard mobile browser or inside Niku. It requires Respondus LockDown Browser on an authorized computer or testing workstation.")
+        }
+        .alert("Camera Permission Required", isPresented: $showingCameraDeniedAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Please allow camera access in Settings to take photos for assignment submissions.")
         }
     }
 
@@ -343,89 +480,259 @@ public struct TaskDetailView: View {
     private func submissionDraftSection(activity: Activity) -> some View {
         let status = store.brightspaceSubmissionStatus(for: activity.id)
         if !status.isSubmitted {
-            Section {
-                TextField("Submission notes or response...", text: $draftText, axis: .vertical)
-                    .focused($focusedField, equals: .draft)
-                    .lineLimit(3...6)
+            switch activity.submissionType {
+            case .onPaper:
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc.text")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("In-Person Paper Submission")
+                                .font(.subheadline.weight(.semibold))
+                            Text("This assignment is submitted on paper in class. No digital file upload is required.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Submission Mode")
+                }
 
-                HStack {
-                    Menu {
-                        ForEach(Self.sampleAttachmentChoices, id: \.self) { sample in
-                            Button(sample) {
-                                attachmentLabel = sample
+            case .textOnly:
+                Section {
+                    TextField("Enter your submission text...", text: $draftText, axis: .vertical)
+                        .focused($focusedField, equals: .draft)
+                        .lineLimit(4...8)
+
+                    if let confirmationBanner {
+                        Text(confirmationBanner)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(CourseColorToken.emerald.textColor)
+                    }
+
+                    if let submissionErrorMessage {
+                        HStack {
+                            Text(submissionErrorMessage)
+                                .font(.caption)
+                                .foregroundStyle(Color.red)
+                            Spacer()
+                            Button("Retry") {
+                                executeSubmission(activity: activity)
+                            }
+                            .font(.caption.weight(.bold))
+                        }
+                    }
+
+                    if isSubmitting {
+                        ProgressView("Submitting to Brightspace…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    } else {
+                        HStack {
+                            Button("Save Draft") {
+                                focusedField = nil
+                                store.saveTaskDraft(activityId: activity.id, text: draftText, attachmentLabel: nil)
+                                confirmationBanner = "Draft saved locally."
+                            }
+                            .buttonStyle(.bordered)
+
+                            Spacer()
+
+                            Button("Submit Response") {
+                                focusedField = nil
+                                showingSubmitConfirm = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                } header: {
+                    Text("Text Submission")
+                } footer: {
+                    Text("This is a text-only assignment. Digital file uploads are not required.")
+                }
+
+            case .fileOnly, .fileOrText:
+                let pendingFiles = store.pendingFiles(for: activity.id)
+
+                Section {
+                    // Upload area
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Add files from your device to submit this assignment:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        // 3 Action Buttons
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                uploadActionButtons(for: activity)
+                            }
+
+                            VStack(spacing: 8) {
+                                uploadActionButtons(for: activity)
                             }
                         }
-                        if !attachmentLabel.isEmpty {
-                            Divider()
-                            Button("Clear Attachment", role: .destructive) {
-                                attachmentLabel = ""
+                    }
+                    .padding(.vertical, 4)
+
+                    // Selected files list
+                    if !pendingFiles.isEmpty {
+                        VStack(spacing: 8) {
+                            ForEach(pendingFiles) { file in
+                                HStack(spacing: 10) {
+                                    Image(systemName: fileIcon(for: file.name))
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(CourseColorToken.cobalt.textColor)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(file.name)
+                                            .font(.subheadline.weight(.medium))
+                                            .lineLimit(1)
+                                        Text(file.formattedSize)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Button {
+                                        previewSubmissionFile = file
+                                    } label: {
+                                        Image(systemName: "eye")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .padding(6)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Preview \(file.name)")
+
+                                    Button {
+                                        store.removePendingFile(id: file.id, for: activity.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.caption)
+                                            .foregroundStyle(Color.red.opacity(0.8))
+                                            .padding(6)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Remove \(file.name)")
+                                }
+                                .padding(8)
+                                .background(NikuTheme.subtleFill)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                         }
-                    } label: {
-                        Label(
-                            attachmentLabel.isEmpty ? "Attach Sample File" : attachmentLabel,
-                            systemImage: "paperclip"
-                        )
-                        .font(.subheadline.weight(.medium))
-                    }
-                    Spacer()
-                }
-
-                if let confirmationBanner {
-                    Text(confirmationBanner)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(CourseColorToken.emerald.textColor)
-                }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        saveDraftButton(for: activity)
-                        Spacer()
-                        submitDemoButton
                     }
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        saveDraftButton(for: activity, expand: true)
-                        submitDemoButton(expand: true)
+                    // Optional submission comments
+                    TextField("Comments (optional)...", text: $submissionComments, axis: .vertical)
+                        .focused($focusedField, equals: .comments)
+                        .lineLimit(2...4)
+
+                    if let confirmationBanner {
+                        Text(confirmationBanner)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(CourseColorToken.emerald.textColor)
                     }
+
+                    if let submissionErrorMessage {
+                        HStack {
+                            Text(submissionErrorMessage)
+                                .font(.caption)
+                                .foregroundStyle(Color.red)
+                            Spacer()
+                            Button("Retry") {
+                                executeSubmission(activity: activity)
+                            }
+                            .font(.caption.weight(.bold))
+                        }
+                    }
+
+                    // Submit button
+                    if isSubmitting {
+                        HStack {
+                            Spacer()
+                            ProgressView("Uploading to Brightspace…")
+                            Spacer()
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        HStack {
+                            Button("Save Draft") {
+                                focusedField = nil
+                                let label = pendingFiles.first?.name
+                                store.saveTaskDraft(activityId: activity.id, text: submissionComments, attachmentLabel: label)
+                                confirmationBanner = "Draft saved locally."
+                            }
+                            .buttonStyle(.bordered)
+
+                            Spacer()
+
+                            Button("Submit Assignment") {
+                                focusedField = nil
+                                showingSubmitConfirm = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(
+                                (activity.submissionType == .fileOnly && pendingFiles.isEmpty) ||
+                                (activity.submissionType == .fileOrText && pendingFiles.isEmpty && submissionComments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            )
+                        }
+                    }
+                } header: {
+                    Text("Assignment Submission")
+                } footer: {
+                    Text("Demo submissions are simulated cleanly and recorded locally in Niku without transmission to external servers.")
                 }
-            } header: {
-                Text("Assignment Submission (Simulated Demo)")
-            } footer: {
-                Text("Demo submission updates local Niku state only. Official Brightspace submissions require institution API authorization.")
             }
         }
     }
 
-    private func saveDraftButton(for activity: Activity, expand: Bool = false) -> some View {
+    @ViewBuilder
+    private func uploadActionButtons(for activity: Activity) -> some View {
         Button {
             focusedField = nil
-            store.saveTaskDraft(
-                activityId: activity.id,
-                text: draftText,
-                attachmentLabel: attachmentLabel.isEmpty ? nil : attachmentLabel
-            )
-            confirmationBanner = "Draft saved locally."
+            showingFileImporter = true
         } label: {
-            Text("Save Draft")
-                .frame(maxWidth: expand ? .infinity : nil)
+            Label("Browse Files", systemImage: "folder")
+                .font(.caption.weight(.medium))
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
-    }
 
-    private var submitDemoButton: some View {
-        submitDemoButton(expand: false)
-    }
+        #if canImport(PhotosUI)
+        PhotosPicker(
+            selection: $selectedPhotoPickerItems,
+            matching: .images,
+            photoLibrary: .shared()
+        ) {
+            Label("Photos", systemImage: "photo.on.rectangle")
+                .font(.caption.weight(.medium))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        #else
+        Button {
+            simulateDemoPhotoPicked(activityId: activity.id)
+        } label: {
+            Label("Photos", systemImage: "photo.on.rectangle")
+                .font(.caption.weight(.medium))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        #endif
 
-    private func submitDemoButton(expand: Bool) -> some View {
         Button {
             focusedField = nil
-            showingSubmitConfirm = true
+            requestCameraAndPresent()
         } label: {
-            Text("Submit (Simulated Demo)")
-                .frame(maxWidth: expand ? .infinity : nil)
+            Label("Take Photo", systemImage: "camera")
+                .font(.caption.weight(.medium))
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bordered)
     }
 
     @ViewBuilder
@@ -440,18 +747,23 @@ public struct TaskDetailView: View {
 
             if activity.requiresLockDownBrowser {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Respondus LockDown Browser Required", systemImage: "lock.shield.fill")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color.red)
-                    Text("This proctored assessment cannot be completed in a standard mobile browser or inside Niku. Attempting to open it triggers the institutional proctoring restriction notice.")
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.headline)
+                            .foregroundStyle(Color.red)
+                        Text("Respondus LockDown Browser Required")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Color.red)
+                    }
+                    Text("This proctored assessment cannot be completed in a standard mobile browser or inside Niku. Attempting to open it triggers institutional proctoring guard requirements.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Button("Check Brightspace Assessment Portal") {
-                        if let onOpenQuizWeb {
-                            onOpenQuizWeb(activity, course)
-                        } else {
-                            showingPhaseCQuizNotice = true
-                        }
+
+                    Button {
+                        showingLockDownGuardAlert = true
+                    } label: {
+                        Label("Check Assessment Portal Guard", systemImage: "shield.slash")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .tint(.red)
@@ -459,16 +771,107 @@ public struct TaskDetailView: View {
                 .padding(.vertical, 4)
             } else {
                 Button {
-                    if let onOpenQuizWeb {
-                        onOpenQuizWeb(activity, course)
-                    } else {
-                        showingPhaseCQuizNotice = true
+                    let targetURLString = activity.quizWebURL ?? "https://brightspace.ucm.demo/quiz/\(activity.id)"
+                    if let url = URL(string: targetURLString) {
+                        #if canImport(SafariServices) && os(iOS)
+                        activeQuizURL = IdentifiableQuizURL(url)
+                        #else
+                        if let onOpenQuizWeb {
+                            onOpenQuizWeb(activity, course)
+                        } else {
+                            confirmationBanner = "Opening assessment in authenticated browser: \(url.absoluteString)"
+                        }
+                        #endif
                     }
                 } label: {
-                    Label("Open Quiz in Brightspace Web (Demo)", systemImage: "safari")
+                    Label("Launch Quiz in Authenticated Browser", systemImage: "safari")
                         .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private func executeSubmission(activity: Activity) {
+        let pending = store.pendingFiles(for: activity.id)
+        isSubmitting = true
+        submissionErrorMessage = nil
+        Task {
+            do {
+                let comments = submissionComments.isEmpty ? draftText : submissionComments
+                let result = try await store.submitTaskToBrightspace(
+                    taskId: activity.id,
+                    comments: comments.isEmpty ? nil : comments,
+                    files: pending
+                )
+                await MainActor.run {
+                    isSubmitting = false
+                    confirmationBanner = result.message
+                }
+            } catch {
+                await MainActor.run {
+                    isSubmitting = false
+                    submissionErrorMessage = error.localizedDescription
                 }
             }
+        }
+    }
+
+    private func requestCameraAndPresent() {
+        #if canImport(AVFoundation) && os(iOS)
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
+        case .authorized:
+            showingCameraPicker = true
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        showingCameraPicker = true
+                    } else {
+                        showingCameraDeniedAlert = true
+                    }
+                }
+            }
+        case .denied, .restricted:
+            showingCameraDeniedAlert = true
+        @unknown default:
+            showingCameraPicker = true
+        }
+        #else
+        let dummy = "Camera capture sample data".data(using: .utf8)!
+        let file = SelectedSubmissionFile(
+            name: "Camera_Photo_\(Int(Date().timeIntervalSince1970)).jpg",
+            sizeInBytes: Int64(dummy.count),
+            mimeType: "image/jpeg",
+            data: dummy
+        )
+        store.addPendingFile(file, for: taskId)
+        #endif
+    }
+
+    private func simulateDemoPhotoPicked(activityId: String) {
+        let dummy = "Simulated Photo Data".data(using: .utf8)!
+        let file = SelectedSubmissionFile(
+            name: "Photo_\(Int(Date().timeIntervalSince1970)).jpg",
+            sizeInBytes: Int64(dummy.count),
+            mimeType: "image/jpeg",
+            data: dummy
+        )
+        store.addPendingFile(file, for: activityId)
+    }
+
+    private func fileIcon(for filename: String) -> String {
+        let lower = filename.lowercased()
+        if lower.hasSuffix(".pdf") {
+            return "doc.richtext"
+        } else if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".png") {
+            return "photo"
+        } else if lower.hasSuffix(".zip") {
+            return "doc.zipper"
+        } else {
+            return "doc"
         }
     }
 

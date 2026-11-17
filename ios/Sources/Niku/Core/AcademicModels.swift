@@ -76,6 +76,8 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let brightspaceCourseCode: String
     public let classStatsPermitted: Bool
     public let enabledMoreTools: [CourseMoreToolKind]
+    public let courseDescription: String
+    public let syllabusContentId: String?
 
     public init(
         id: String,
@@ -85,18 +87,20 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
         section: String,
         instructorName: String,
         instructorEmail: String,
-        officeHours: String,
+        officeHours: String = "",
         credits: Int,
-        meetingSummary: String,
-        location: String,
-        syllabusSummary: String,
+        meetingSummary: String = "",
+        location: String = "",
+        syllabusSummary: String = "",
         currentPercentage: Double,
         letterGrade: String,
         defaultColor: CourseColorToken,
         defaultFavorite: Bool,
         brightspaceCourseCode: String,
         classStatsPermitted: Bool = true,
-        enabledMoreTools: [CourseMoreToolKind] = [.groups, .checklists, .surveys, .awards, .people]
+        enabledMoreTools: [CourseMoreToolKind] = [.groups, .checklists, .surveys, .awards, .people],
+        courseDescription: String = "",
+        syllabusContentId: String? = nil
     ) {
         self.id = id
         self.termId = termId
@@ -117,6 +121,8 @@ public struct Course: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.brightspaceCourseCode = brightspaceCourseCode
         self.classStatsPermitted = classStatsPermitted
         self.enabledMoreTools = enabledMoreTools
+        self.courseDescription = courseDescription
+        self.syllabusContentId = syllabusContentId
     }
 }
 
@@ -449,6 +455,46 @@ public struct DiscussionTopic: Identifiable, Codable, Equatable, Hashable, Senda
     }
 }
 
+public enum SubmissionType: String, Codable, CaseIterable, Hashable, Sendable {
+    case fileOnly
+    case fileOrText
+    case textOnly
+    case onPaper
+
+    public var supportsFileUpload: Bool {
+        self == .fileOnly || self == .fileOrText
+    }
+}
+
+public struct SelectedSubmissionFile: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let sizeInBytes: Int64
+    public let mimeType: String
+    public let localFileURL: URL?
+    public let data: Data?
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        sizeInBytes: Int64,
+        mimeType: String = "application/octet-stream",
+        localFileURL: URL? = nil,
+        data: Data? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.sizeInBytes = sizeInBytes
+        self.mimeType = mimeType
+        self.localFileURL = localFileURL
+        self.data = data
+    }
+
+    public var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: sizeInBytes, countStyle: .file)
+    }
+}
+
 public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let id: String
     public let courseId: String
@@ -467,6 +513,7 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let requiresLockDownBrowser: Bool
     public let quizWebURL: String?
     public let gradeItemId: String?
+    public let submissionType: SubmissionType
 
     public init(
         id: String,
@@ -485,7 +532,8 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
         referenceAttachments: [ReferenceAttachment] = [],
         requiresLockDownBrowser: Bool = false,
         quizWebURL: String? = nil,
-        gradeItemId: String? = nil
+        gradeItemId: String? = nil,
+        submissionType: SubmissionType = .fileOrText
     ) {
         self.id = id
         self.courseId = courseId
@@ -504,6 +552,7 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.requiresLockDownBrowser = requiresLockDownBrowser
         self.quizWebURL = quizWebURL
         self.gradeItemId = gradeItemId
+        self.submissionType = submissionType
     }
 }
 
@@ -901,7 +950,7 @@ public struct AcademicSnapshot: Equatable, Sendable {
     public let announcements: [Announcement]
     public let modules: [ContentModule]
     public let contentItems: [ContentItem]
-    public let activities: [Activity]
+    public var activities: [Activity]
     public let gradeCategoryWeights: [GradeCategoryWeight]
     public let gradeItems: [GradeItem]
     public let classSessions: [ClassSession]
@@ -919,7 +968,7 @@ public struct AcademicSnapshot: Equatable, Sendable {
         activities: [Activity],
         gradeCategoryWeights: [GradeCategoryWeight],
         gradeItems: [GradeItem],
-        classSessions: [ClassSession],
+        classSessions: [ClassSession] = [],
         externalEvents: [ExternalEvent],
         notifications: [NotificationItem],
         moreDataByCourseId: [String: CourseMoreData] = [:]

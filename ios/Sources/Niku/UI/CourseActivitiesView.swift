@@ -35,18 +35,6 @@ public struct CourseActivitiesView: View {
                 .accessibilityLabel("Filter activities: \(selectedFilter.displayName)")
 
                 Spacer()
-
-                NavigationLink(value: AppRoute.courseDiscussions(courseId: course.id)) {
-                    Label("Discussions", systemImage: "bubble.left.and.bubble.right.fill")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(accent.opacity(0.12))
-                        .foregroundStyle(accent)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open \(course.code) discussions")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -68,7 +56,7 @@ public struct CourseActivitiesView: View {
                 Spacer()
             } else {
                 List(activities) { item in
-                    NavigationLink(value: AppRoute.taskDetail(taskId: item.id)) {
+                    NavigationLink(value: store.routeForActivity(taskId: item.id)) {
                         CourseActivityRow(
                             item: item,
                             accent: accent,
@@ -80,6 +68,9 @@ public struct CourseActivitiesView: View {
                 #if os(iOS)
                 .listStyle(.insetGrouped)
                 #endif
+                .refreshable {
+                    await store.synchronize(force: true)
+                }
             }
         }
     }
