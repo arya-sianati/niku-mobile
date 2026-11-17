@@ -148,32 +148,21 @@ fun NikuApp(
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            if (activeViewer == null && minimizedSessions.isNotEmpty()) {
-                                MinimizedViewerBar(
-                                    sessions = minimizedSessions,
-                                    onRestoreTop = {
-                                        minimizedSessions.firstOrNull()?.let {
-                                            state.viewerManager.restore(it.id)
-                                        }
-                                    },
-                                    onOpenSwitcher = { showViewerSwitcher = true },
-                                    onRequestCloseTop = {
-                                        minimizedSessions.firstOrNull()?.let {
-                                            state.viewerManager.requestClose(it.id)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .windowInsetsPadding(
-                                            WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
-                                        )
-                                        .windowInsetsPadding(
-                                            WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
-                                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.navigationBars.only(
+                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                                    )
                                 )
-                            }
+                                .windowInsetsPadding(
+                                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                                )
+                        ) {
                             NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                windowInsets = WindowInsets(0, 0, 0, 0)
                             ) {
                                 AppTab.entries.forEach { tab ->
                                     val selected = state.selectedTab == tab
@@ -219,6 +208,22 @@ fun NikuApp(
                                         label = { Text(tab.label, maxLines = 1) }
                                     )
                                 }
+                            }
+                            if (activeViewer == null && minimizedSessions.isNotEmpty()) {
+                                MinimizedViewerBar(
+                                    sessions = minimizedSessions,
+                                    onRestoreTop = {
+                                        minimizedSessions.firstOrNull()?.let {
+                                            state.viewerManager.restore(it.id)
+                                        }
+                                    },
+                                    onOpenSwitcher = { showViewerSwitcher = true },
+                                    onRequestCloseTop = {
+                                        minimizedSessions.firstOrNull()?.let {
+                                            state.viewerManager.requestClose(it.id)
+                                        }
+                                    }
+                                )
                             }
                         }
                     }

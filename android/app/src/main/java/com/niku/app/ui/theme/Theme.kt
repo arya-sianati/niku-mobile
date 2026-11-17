@@ -36,22 +36,22 @@ fun isReducedMotionEnabled(context: Context): Boolean {
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF2563EB),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDBEAFE),
+    primaryContainer = Color(0xFFEFF6FF),
     onPrimaryContainer = Color(0xFF1E3A8A),
     secondary = Color(0xFF475569),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2E8F0),
+    secondaryContainer = Color(0xFFF1F5F9),
     onSecondaryContainer = Color(0xFF1E293B),
     tertiary = Color(0xFF7C3AED),
     onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFF3F4F6),
+    background = Color(0xFFF8F9FA),
     onBackground = Color(0xFF111827),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF111827),
-    surfaceVariant = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFFF1F3F5),
     onSurfaceVariant = Color(0xFF4B5563),
-    outline = Color(0xFFD1D5DB),
-    outlineVariant = Color(0xFFE5E7EB),
+    outline = Color(0xFFDDE1E6),
+    outlineVariant = Color(0xFFECEFF2),
     error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE2E2),
@@ -65,18 +65,18 @@ private val DarkColorScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFFDBEAFE),
     secondary = Color(0xFF94A3B8),
     onSecondary = Color(0xFF0F172A),
-    secondaryContainer = Color(0xFF27303F),
+    secondaryContainer = Color(0xFF22262E),
     onSecondaryContainer = Color(0xFFE2E8F0),
     tertiary = Color(0xFFA78BFA),
     onTertiary = Color(0xFF2E1065),
-    background = Color(0xFF0E1117),
+    background = Color(0xFF0F1115),
     onBackground = Color(0xFFF3F4F6),
-    surface = Color(0xFF181C24),
+    surface = Color(0xFF181B20),
     onSurface = Color(0xFFF3F4F6),
-    surfaceVariant = Color(0xFF202632),
+    surfaceVariant = Color(0xFF22262E),
     onSurfaceVariant = Color(0xFF9CA3AF),
-    outline = Color(0xFF374151),
-    outlineVariant = Color(0xFF2B3240),
+    outline = Color(0xFF333A46),
+    outlineVariant = Color(0xFF262C36),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
@@ -85,20 +85,35 @@ private val DarkColorScheme = darkColorScheme(
 
 /** Typography explicitly sized in sp so system font-size accessibility scales all text cleanly. */
 private val NikuTypography = Typography(
+    headlineLarge = TextStyle(
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.5).sp
+    ),
     headlineMedium = TextStyle(
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        fontWeight = FontWeight.Bold
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp
     ),
-    titleLarge = TextStyle(
+    headlineSmall = TextStyle(
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        fontWeight = FontWeight.SemiBold
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp
+    ),
+    titleLarge = TextStyle(
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.SemiBold
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp
     ),
     titleSmall = TextStyle(
         fontSize = 14.sp,
@@ -108,7 +123,8 @@ private val NikuTypography = Typography(
     bodyLarge = TextStyle(
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.Normal
+        fontWeight = FontWeight.Normal,
+        letterSpacing = (-0.1).sp
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
@@ -117,13 +133,13 @@ private val NikuTypography = Typography(
     ),
     bodySmall = TextStyle(
         fontSize = 12.sp,
-        lineHeight = 17.sp,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.Normal
     ),
     labelLarge = TextStyle(
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         lineHeight = 18.sp,
-        fontWeight = FontWeight.Medium
+        fontWeight = FontWeight.SemiBold
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
@@ -162,7 +178,7 @@ fun NikuTheme(
 fun CourseColorToken.toColor(): Color = Color(argb)
 
 fun CourseColorToken.softTint(isDark: Boolean): Color {
-    return toColor().copy(alpha = if (isDark) 0.22f else 0.12f)
+    return toColor().copy(alpha = if (isDark) 0.20f else 0.10f)
 }
 
 fun CourseColorToken.accessibleInk(isDark: Boolean): Color {

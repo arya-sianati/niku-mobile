@@ -280,21 +280,22 @@ fun MinimizedViewerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onRestoreTop)
+                    .clickable(onClick = onOpenSwitcher)
                     .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                     .semantics {
-                        contentDescription = "Minimized viewer ${top.title}. Tap to restore."
+                        contentDescription = "Minimized viewer ${top.title}. Tap to manage viewers."
                     },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = top.courseColorToken.softTint(isDark)
+                    color = top.courseColorToken.softTint(isDark),
+                    modifier = Modifier.clickable(onClick = onRestoreTop)
                 ) {
                     Icon(
                         imageVector = viewerKindIcon(top.kind),
-                        contentDescription = null,
+                        contentDescription = "Restore ${top.title}",
                         tint = accentInk,
                         modifier = Modifier
                             .padding(6.dp)
@@ -319,32 +320,30 @@ fun MinimizedViewerBar(
                     )
                 }
 
-                if (sessions.size > 1) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onOpenSwitcher),
-                        shape = RoundedCornerShape(999.dp),
-                        color = accent
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenSwitcher),
+                    shape = RoundedCornerShape(999.dp),
+                    color = accent
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = NikuIcons.Layers,
-                                contentDescription = null,
-                                tint = onAccent,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "${sessions.size} open",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = onAccent,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        Icon(
+                            imageVector = NikuIcons.Layers,
+                            contentDescription = null,
+                            tint = onAccent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (sessions.size > 1) "${sessions.size} open" else "Manage",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = onAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 

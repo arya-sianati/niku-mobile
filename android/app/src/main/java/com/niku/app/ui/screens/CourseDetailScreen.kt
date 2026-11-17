@@ -15,17 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,30 +35,39 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Announcement
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
 import com.niku.app.state.CourseSection
 import com.niku.app.state.NikuStateHolder
-import com.niku.app.ui.components.CompactTaskRow
 import com.niku.app.ui.components.GroupedSectionCard
-import com.niku.app.ui.components.SectionHeader
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.accessibleInk
@@ -65,6 +75,7 @@ import com.niku.app.ui.theme.onSolidColor
 import com.niku.app.ui.theme.softTint
 import com.niku.app.ui.theme.toColor
 import com.niku.app.util.DateMath
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,12 +93,50 @@ fun CourseDetailScreen(
     }
 
     val colorToken = state.courseColor(course.id)
-    val accent = colorToken.toColor()
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val ink = colorToken.accessibleInk(isDark)
     val isFavorite = state.isCourseFavorite(course.id)
     val announcements = state.announcementsForCourse(course.id)
-    val term = state.terms().firstOrNull { it.id == course.termId }
+
+    // Option B collapsing banner setup
+    val bannerMaxHeight = 88.dp
+    val density = LocalDensity.current
+    val bannerMaxHeightPx = with(density) { bannerMaxHeight.toPx() }
+    var bannerOffsetPx by remember(course.id) { mutableFloatStateOf(0f) }
+
+    val nestedScrollConnection = remember(course.id, bannerMaxHeightPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val delta = available.y
+                // When scrolling up (content moving up), collapse the banner first
+                if (delta < 0f && bannerOffsetPx > -bannerMaxHeightPx) {
+                    val newOffset = (bannerOffsetPx + delta).coerceIn(-bannerMaxHeightPx, 0f)
+                    val consumedY = newOffset - bannerOffsetPx
+                    bannerOffsetPx = newOffset
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val delta = available.y
+                // When scrolling down and reached top, expand the banner back
+                if (delta > 0f && bannerOffsetPx < 0f) {
+                    val newOffset = (bannerOffsetPx + delta).coerceIn(-bannerMaxHeightPx, 0f)
+                    val consumedY = newOffset - bannerOffsetPx
+                    bannerOffsetPx = newOffset
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val isCollapsed = bannerOffsetPx <= -bannerMaxHeightPx * 0.5f
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -115,28 +164,32 @@ fun CourseDetailScreen(
                             fontWeight = FontWeight.Bold,
                             color = ink
                         )
-                        Text(
-                            text = course.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (isCollapsed) {
+                            Text(
+                                text = course.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
-                            contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                            tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { state.openCourseInfo() }) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = "Course Information"
-                        )
+                    if (isCollapsed) {
+                        IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
+                                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                                tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { state.openCourseInfo() }) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = "Course Information"
+                            )
+                        }
                     }
                 }
             )
@@ -146,86 +199,68 @@ fun CourseDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .nestedScroll(nestedScrollConnection)
         ) {
-            // SINGLE Apple Mail-inspired horizontal category pill bar (NO second bar below!)
-            val pillListState = rememberLazyListState()
-            LaunchedEffect(state.selectedCourseSection) {
-                val idx = CourseSection.entries.indexOf(state.selectedCourseSection)
-                if (idx >= 0) {
-                    pillListState.animateScrollToItem(idx)
-                }
+            // Course Identity Header Option B: soft course-colored identity banner (collapses on scrolling!)
+            val currentVisibleHeightDp = with(density) {
+                (bannerMaxHeightPx + bannerOffsetPx).coerceAtLeast(0f).toDp()
             }
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 0.dp
-            ) {
-                Column {
-                    LazyRow(
-                        state = pillListState,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(CourseSection.entries) { section ->
-                            val selected = state.selectedCourseSection == section
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable { state.selectCourseSection(section) },
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (selected) accent else MaterialTheme.colorScheme.surfaceVariant,
-                                border = if (selected) null else BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Text(
-                                    text = section.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) {
-                                        colorToken.onSolidColor()
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
+            if (currentVisibleHeightDp > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(currentVisibleHeightDp)
+                        .clipToBounds()
+                        .offset { IntOffset(0, bannerOffsetPx.roundToInt()) }
+                ) {
+                    CourseIdentityBanner(
+                        course = course,
+                        colorToken = colorToken,
+                        isFavorite = isFavorite,
+                        isDark = isDark,
+                        onToggleFavorite = { state.toggleCourseFavorite(course.id) },
+                        onOpenInfo = { state.openCourseInfo() }
                     )
                 }
             }
 
-            when (state.selectedCourseSection) {
-                CourseSection.OVERVIEW -> CourseOverviewBody(
-                    course = course,
-                    termName = term?.name ?: "Fall 2026",
-                    colorToken = colorToken,
-                    isDark = isDark,
-                    announcements = announcements,
-                    state = state
-                )
-                CourseSection.CONTENT -> CourseContentTab(
-                    course = course,
-                    state = state
-                )
-                CourseSection.ACTIVITIES -> CourseActivitiesTab(
-                    course = course,
-                    state = state
-                )
-                CourseSection.GRADES -> CourseGradesTab(
-                    course = course,
-                    state = state
-                )
-                CourseSection.MORE -> CourseMoreTab(
-                    course = course,
-                    state = state
-                )
+            // Category Navigation: Apple Mail-inspired adaptive horizontal bar
+            // Selected category: icon + text label. Unselected categories: compact icons. ONE horizontal bar only.
+            CategoryNavigationBar(
+                selectedSection = state.selectedCourseSection,
+                colorToken = colorToken,
+                isDark = isDark,
+                onSelectSection = { state.selectCourseSection(it) }
+            )
+
+            // Category Tab Content
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (state.selectedCourseSection) {
+                    CourseSection.OVERVIEW -> CourseOverviewTab(
+                        course = course,
+                        state = state
+                    )
+                    CourseSection.CONTENT -> CourseContentTab(
+                        course = course,
+                        state = state
+                    )
+                    CourseSection.ACTIVITIES -> CourseActivitiesTab(
+                        course = course,
+                        state = state
+                    )
+                    CourseSection.GRADES -> CourseGradesTab(
+                        course = course,
+                        state = state
+                    )
+                    CourseSection.MORE -> CourseMoreTab(
+                        course = course,
+                        state = state
+                    )
+                }
             }
         }
     }
@@ -241,196 +276,208 @@ fun CourseDetailScreen(
     }
 }
 
+/**
+ * Option B: Soft course-colored identity banner (name, code, instructor, accent, info button, favorite star).
+ */
 @Composable
-private fun CourseOverviewBody(
+private fun CourseIdentityBanner(
     course: Course,
-    termName: String,
+    colorToken: CourseColorToken,
+    isFavorite: Boolean,
+    isDark: Boolean,
+    onToggleFavorite: () -> Unit,
+    onOpenInfo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ink = colorToken.accessibleInk(isDark)
+    val accent = colorToken.toColor()
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = colorToken.softTint(isDark),
+        border = BorderStroke(1.dp, ink.copy(alpha = if (isDark) 0.30f else 0.18f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = course.code,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ink
+                    )
+                    Text(
+                        text = "${course.credits} cr",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink.copy(alpha = 0.8f)
+                    )
+                }
+                Text(
+                    text = course.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${course.instructor} • ${course.meetingSummary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(
+                    onClick = onOpenInfo,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = "Course Information",
+                        tint = ink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
+                        contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                        tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Apple Mail-inspired adaptive horizontal bar (Overview, Content, Activities, Grades, More).
+ * Selected category: icon + text label. Unselected categories: compact icons. ONE horizontal bar only.
+ */
+@Composable
+private fun CategoryNavigationBar(
+    selectedSection: CourseSection,
     colorToken: CourseColorToken,
     isDark: Boolean,
-    announcements: List<Announcement>,
-    state: NikuStateHolder
+    onSelectSection: (CourseSection) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val accent = colorToken.toColor()
-    val ink = colorToken.accessibleInk(isDark)
-    val now = state.nowMillis()
-    val nextActivities = state.nextUnfinishedActivitiesForCourse(course.id, limit = 3)
+    val onAccent = colorToken.onSolidColor()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
     ) {
-        // 1. Course Header Card
-        item(key = "course-header") {
-            GroupedSectionCard {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .background(accent)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$termName • ${course.credits} Credits",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = colorToken.softTint(isDark)
-                        ) {
-                            Text(
-                                text = "${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% • ${course.letterGrade}",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = ink,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CourseSection.entries.forEach { section ->
+                    val isSelected = section == selectedSection
+                    val icon = when (section) {
+                        CourseSection.OVERVIEW -> Icons.Filled.Home
+                        CourseSection.CONTENT -> NikuIcons.Document
+                        CourseSection.ACTIVITIES -> NikuIcons.Checklist
+                        CourseSection.GRADES -> NikuIcons.Layers
+                        CourseSection.MORE -> NikuIcons.FilterSliders
                     }
-                    Text(
-                        text = "${course.code}: ${course.title}",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Text(
-                        text = "${course.instructor} • ${course.meetingSummary}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = { state.openCourseInfo() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Course Information & Syllabus")
-                    }
-                }
-            }
-        }
 
-        // 2. Latest Announcement + See All sheet
-        item(key = "latest-announcement") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(
-                    title = "Latest Announcement",
-                    trailing = {
-                        if (announcements.isNotEmpty()) {
-                            TextButton(onClick = { state.openAnnouncementsSheet() }) {
-                                Text("See All (${announcements.size})")
-                            }
-                        }
-                    }
-                )
-                val latest = announcements.firstOrNull()
-                if (latest == null) {
-                    GroupedSectionCard {
-                        Text(
-                            text = "No announcements posted for this course.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    GroupedSectionCard {
-                        Column(
+                    if (isSelected) {
+                        Surface(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { state.openAnnouncementsSheet() }
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onSelectSection(section) }
+                                .semantics {
+                                    contentDescription = "${section.label} tab, selected"
+                                },
+                            shape = RoundedCornerShape(999.dp),
+                            color = accent
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = onAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Text(
-                                    text = latest.author,
+                                    text = section.label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = ink,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = DateMath.formatRelativeTimestamp(
-                                        latest.postedAtMillis,
-                                        now,
-                                        state.timeZone
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = onAccent,
+                                    maxLines = 1
                                 )
                             }
-                            Text(
-                                text = latest.title,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = latest.body,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-                    }
-                }
-            }
-        }
-
-        // 3. Next 3 unfinished activities
-        item(key = "next-activities") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "Next Unfinished Activities")
-                if (nextActivities.isEmpty()) {
-                    GroupedSectionCard {
-                        Text(
-                            text = "No unfinished activities remaining in ${course.code}.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    GroupedSectionCard {
-                        nextActivities.forEachIndexed { idx, task ->
-                            CompactTaskRow(
-                                task = task,
-                                courseColorToken = colorToken,
-                                courseLabel = course.code,
-                                isDark = isDark,
-                                isManuallyCompleted = state.isManuallyCompleted(task.id),
-                                brightspaceStatus = state.effectiveBrightspaceStatus(task),
-                                nowMillis = now,
-                                greyOutIfFinished = false,
-                                onToggleManualComplete = { state.toggleManualTaskCompletion(task.id) },
-                                onClick = { state.openTaskDetail(task.id) }
-                            )
-                            if (idx < nextActivities.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
+                    } else {
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onSelectSection(section) }
+                                .semantics {
+                                    contentDescription = "${section.label} tab"
+                                },
+                            shape = CircleShape,
+                            color = Color.Transparent
+                        ) {
+                            Box(
+                                modifier = Modifier.size(38.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
                 }
             }
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
         }
     }
 }
