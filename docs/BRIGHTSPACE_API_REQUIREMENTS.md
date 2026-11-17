@@ -2,6 +2,12 @@
 
 Technical brief for **University of Central Missouri (UCM)** IT, Identity Management, and D2L Brightspace administrators detailing Niku's offline demo isolation, target Brightspace integration boundary, non-native web/proctoring guardrails, and exact authorization items required before live campus deployment.
 
+> [!NOTE]
+> **Brightspace Integration Technical Specification Suite:**
+> * **API Coverage & Endpoint Matrix:** [BRIGHTSPACE_API_COVERAGE.md](BRIGHTSPACE_API_COVERAGE.md) — Comprehensive audit of all 23 feature domains, Valence endpoints, scopes, permissions, and fallbacks.
+> * **Sync, SWR & Cache Strategy:** [BRIGHTSPACE_SYNC_STRATEGY.md](BRIGHTSPACE_SYNC_STRATEGY.md) — Multi-tier cache lifecycle, stale-while-revalidate, deadline propagation, and rate limit backoff.
+> * **Quiz Authentication & Proctoring:** [BRIGHTSPACE_QUIZ_AUTH_RESEARCH.md](BRIGHTSPACE_QUIZ_AUTH_RESEARCH.md) — OAuth vs web session separation, SSO cookie persistence, Respondus LockDown Browser guardrails, and UCM administrator onboarding checklist.
+
 ---
 
 ## 1. Architecture Separation: Demo Mode vs. Future Live Brightspace
