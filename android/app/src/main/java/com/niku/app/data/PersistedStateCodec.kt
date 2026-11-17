@@ -3,6 +3,7 @@ package com.niku.app.data
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.AppearanceMode
 import com.niku.app.model.BrightspaceSubmissionStatus
+import com.niku.app.model.DiscussionDraft
 import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
 import com.niku.app.model.DiscussionThread
@@ -47,6 +48,8 @@ object PersistedStateCodec {
                 "userCreatedThreads" to encodeThreads(state.userCreatedThreads),
                 "userPostReplies" to encodeReplies(state.userPostReplies),
                 "discussionDrafts" to encodeStringMap(state.discussionDrafts),
+                "discussionDraftRecords" to encodeDraftRecords(state.discussionDraftRecords),
+                "readAnnouncementIds" to encodeStringSet(state.readAnnouncementIds),
                 "readNotificationIds" to encodeStringSet(state.readNotificationIds),
                 "notificationSettings" to encodeNotificationSettings(state.notificationSettings),
                 "cacheClearedAtMillis" to (state.cacheClearedAtMillis?.let { JsonNumber(it) } ?: JsonNull)
@@ -80,6 +83,8 @@ object PersistedStateCodec {
             userCreatedThreads = decodeThreads(obj.arrayOrNull("userCreatedThreads")),
             userPostReplies = decodeReplies(obj.arrayOrNull("userPostReplies")),
             discussionDrafts = decodeStringMap(obj.objectOrNull("discussionDrafts")),
+            discussionDraftRecords = decodeDraftRecords(obj.objectOrNull("discussionDraftRecords")),
+            readAnnouncementIds = decodeStringSet(obj.arrayOrNull("readAnnouncementIds")),
             readNotificationIds = decodeStringSet(obj.arrayOrNull("readNotificationIds")),
             notificationSettings = decodeNotificationSettings(obj.objectOrNull("notificationSettings")),
             cacheClearedAtMillis = obj.longOrNull("cacheClearedAtMillis")
@@ -345,6 +350,45 @@ object PersistedStateCodec {
                 postedAtMillis = obj.longOrNull("postedAtMillis") ?: 0L,
                 isOwnReply = obj.boolOrNull("isOwnReply") ?: true
             )
+        }
+    }
+
+    private fun encodeDraftRecords(drafts: Map<String, DiscussionDraft>): JsonObject {
+        val map = linkedMapOf<String, com.niku.app.util.JsonValue>()
+        for ((k, d) in drafts) {
+            map[k] = JsonObject(
+                linkedMapOf(
+                    "accountId" to JsonString(d.accountId),
+                    "courseId" to JsonString(d.courseId),
+                    "topicId" to JsonString(d.topicId),
+                    "threadId" to JsonString(d.threadId),
+                    "replyTargetId" to (d.replyTargetId?.let { JsonString(it) } ?: JsonNull),
+                    "replyTargetAuthor" to (d.replyTargetAuthor?.let { JsonString(it) } ?: JsonNull),
+                    "text" to JsonString(d.text),
+                    "updatedAtMillis" to JsonNumber(d.updatedAtMillis)
+                )
+            )
+        }
+        return JsonObject(map)
+    }
+
+    private fun decodeDraftRecords(obj: JsonObject?): Map<String, DiscussionDraft> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((k, v) in obj.fields) {
+                val dObj = v as? JsonObject ?: continue
+                val draft = DiscussionDraft(
+                    accountId = dObj.stringOrNull("accountId") ?: "ucm",
+                    courseId = dObj.stringOrNull("courseId") ?: "",
+                    topicId = dObj.stringOrNull("topicId") ?: "",
+                    threadId = dObj.stringOrNull("threadId") ?: "",
+                    replyTargetId = dObj.stringOrNull("replyTargetId"),
+                    replyTargetAuthor = dObj.stringOrNull("replyTargetAuthor"),
+                    text = dObj.stringOrNull("text") ?: "",
+                    updatedAtMillis = dObj.longOrNull("updatedAtMillis") ?: 0L
+                )
+                put(k, draft)
+            }
         }
     }
 }

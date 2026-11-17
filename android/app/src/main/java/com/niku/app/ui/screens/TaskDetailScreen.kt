@@ -1,12 +1,19 @@
 package com.niku.app.ui.screens
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +43,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -61,17 +70,25 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.BrightspaceSubmissionStatus
 import com.niku.app.model.ContentType
@@ -79,6 +96,8 @@ import com.niku.app.model.CourseColorToken
 import com.niku.app.model.SelectedSubmissionFile
 import com.niku.app.model.SubmissionType
 import com.niku.app.model.TaskKind
+import com.niku.app.model.ViewerItem
+import com.niku.app.model.ViewerKind
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.BrightspaceStatusPill
 import com.niku.app.ui.components.CourseBadgePill
@@ -141,6 +160,12 @@ fun TaskDetailScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             val (name, size) = resolveFileInfo(context, uri)
             state.addDraftFile(
                 task.id,
@@ -158,6 +183,12 @@ fun TaskDetailScreen(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris: List<Uri> ->
         uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             val (name, size) = resolveFileInfo(context, uri)
             state.addDraftFile(
                 task.id,
@@ -270,29 +301,26 @@ fun TaskDetailScreen(
 
     if (previewFile != null) {
         val file = previewFile!!
-        AlertDialog(
-            onDismissRequest = { previewFile = null },
-            title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Size: ${file.formattedSize}", style = MaterialTheme.typography.bodyMedium)
-                    Text("MIME Type: ${file.mimeType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (file.localCachePath != null) {
-                        Text("Local path: ${file.localCachePath}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        "File verified and staged for multipart upload.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { previewFile = null }) {
-                    Text("Close")
-                }
-            }
-        )
+        val isImage = file.mimeType.startsWith("image/") ||
+            file.name.endsWith(".jpg", ignoreCase = true) ||
+            file.name.endsWith(".jpeg", ignoreCase = true) ||
+            file.name.endsWith(".png", ignoreCase = true) ||
+            file.name.endsWith(".webp", ignoreCase = true) ||
+            file.name.endsWith(".bmp", ignoreCase = true) ||
+            file.name.endsWith(".heic", ignoreCase = true)
+
+        if (isImage) {
+            ImageAttachmentPreviewDialog(
+                file = file,
+                onDismiss = { previewFile = null }
+            )
+        } else {
+            OtherAttachmentPreviewDialog(
+                file = file,
+                context = context,
+                onDismiss = { previewFile = null }
+            )
+        }
     }
 
     if (showSubmitConfirmDialog) {
@@ -1157,10 +1185,30 @@ fun TaskDetailScreen(
                                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                                     )
                                                                 }
-                                                                IconButton(onClick = { previewFile = file }) {
+                                                                val isPdf = file.mimeType == "application/pdf" || file.name.endsWith(".pdf", ignoreCase = true)
+                                                                IconButton(onClick = {
+                                                                    if (isPdf) {
+                                                                        state.viewerManager.open(
+                                                                            ViewerItem(
+                                                                                id = "task-preview-${file.id}",
+                                                                                title = file.name,
+                                                                                subtitle = "Staged Attachment (${file.formattedSize})",
+                                                                                kind = ViewerKind.PDF,
+                                                                                courseColorToken = course?.defaultColorToken ?: CourseColorToken.COBALT,
+                                                                                sourceReference = file.uriString ?: file.localCachePath ?: file.name,
+                                                                                summary = "Staged assignment attachment for ${task.title}",
+                                                                                pdfPages = listOf(
+                                                                                    "Staged Submission Document: ${file.name}\nSize: ${file.formattedSize}\nAssignment: ${task.title}\nCourse: ${task.courseCode ?: "Niku"}\n\nContinuous PDF Viewer active."
+                                                                                )
+                                                                            )
+                                                                        )
+                                                                    } else {
+                                                                        previewFile = file
+                                                                    }
+                                                                }) {
                                                                     Icon(
                                                                         imageVector = Icons.Filled.PlayArrow,
-                                                                        contentDescription = "Preview",
+                                                                        contentDescription = "Preview ${file.name}",
                                                                         tint = MaterialTheme.colorScheme.primary
                                                                     )
                                                                 }
@@ -1309,4 +1357,248 @@ private fun resolveFileInfo(context: Context, uri: Uri): Pair<String, Long> {
         name = uri.lastPathSegment ?: "attachment"
     }
     return Pair(name, size)
+}
+
+@Composable
+private fun ImageAttachmentPreviewDialog(
+    file: SelectedSubmissionFile,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffsetX by remember { mutableFloatStateOf(0f) }
+    var panOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val decodedBitmap = remember(file) {
+        runCatching {
+            val uri = file.uriString?.let { Uri.parse(it) }
+            val inputStream = when {
+                uri != null -> context.contentResolver.openInputStream(uri)
+                file.localCachePath != null -> java.io.FileInputStream(java.io.File(file.localCachePath))
+                else -> null
+            }
+            inputStream?.use { stream ->
+                val bytes = stream.readBytes()
+                val orientation = runCatching {
+                    java.io.ByteArrayInputStream(bytes).use { bais ->
+                        val exif = ExifInterface(bais)
+                        exif.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                    }
+                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null) {
+                    val matrix = Matrix()
+                    when (orientation) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                    }
+                    if (!matrix.isIdentity) {
+                        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+                    } else {
+                        bmp
+                    }
+                } else null
+            }
+        }.getOrNull()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top control bar
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${file.formattedSize} • ${if (decodedBitmap != null) "${decodedBitmap.width} × ${decodedBitmap.height}" else file.mimeType}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { zoomScale = (zoomScale - 0.25f).coerceAtLeast(0.5f) }) {
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Zoom out")
+                            }
+                            Text(
+                                text = "${(zoomScale * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            IconButton(onClick = { zoomScale = (zoomScale + 0.25f).coerceAtMost(3.0f) }) {
+                                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Zoom in")
+                            }
+                            TextButton(onClick = {
+                                zoomScale = 1f
+                                panOffsetX = 0f
+                                panOffsetY = 0f
+                            }) {
+                                Text("Reset")
+                            }
+                            IconButton(onClick = onDismiss) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close preview")
+                            }
+                        }
+                    }
+                }
+
+                // Image display container
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.9f))
+                        .clipToBounds(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (decodedBitmap != null) {
+                        Image(
+                            bitmap = decodedBitmap.asImageBitmap(),
+                            contentDescription = file.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = zoomScale,
+                                    scaleY = zoomScale,
+                                    translationX = panOffsetX,
+                                    translationY = panOffsetY
+                                )
+                        )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = "Unable to decode image preview directly.",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Button(onClick = {
+                                val uri = file.uriString?.let { Uri.parse(it) }
+                                if (uri != null) {
+                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, file.mimeType)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                            }) {
+                                Text("Open in External Viewer")
+                            }
+                        }
+                    }
+                }
+
+                // Bottom bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Staged for assignment submission",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onDismiss) {
+                        Text("Dismiss")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OtherAttachmentPreviewDialog(
+    file: SelectedSubmissionFile,
+    context: Context,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Size: ${file.formattedSize}", style = MaterialTheme.typography.bodyMedium)
+                Text("MIME Type: ${file.mimeType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (file.localCachePath != null) {
+                    Text("Local path: ${file.localCachePath}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    "Staged assignment submission file. Tap \"Open in External App\" to view with your device's default application.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val uri = file.uriString?.let { Uri.parse(it) }
+                    if (uri != null) {
+                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, file.mimeType)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(viewIntent, "Open ${file.name}"))
+                        }
+                    }
+                    onDismiss()
+                }
+            ) {
+                Text("Open in External App")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }

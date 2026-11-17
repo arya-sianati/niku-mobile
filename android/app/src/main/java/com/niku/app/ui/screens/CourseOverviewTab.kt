@@ -78,7 +78,7 @@ fun CourseOverviewTab(
                     title = "Latest Announcement",
                     trailing = {
                         if (announcements.isNotEmpty()) {
-                            TextButton(onClick = { state.openAnnouncementsSheet() }) {
+                            TextButton(onClick = { state.openCourseAnnouncements(course.id) }) {
                                 Text("See All (${announcements.size})")
                             }
                         }
@@ -99,7 +99,7 @@ fun CourseOverviewTab(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { state.openAnnouncementsSheet() }
+                                .clickable { state.openCourseAnnouncementDetail(course.id, latest.id) }
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {

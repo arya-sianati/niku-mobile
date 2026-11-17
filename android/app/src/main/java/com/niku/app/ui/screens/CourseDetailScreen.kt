@@ -38,6 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import com.niku.app.model.CourseMoreToolKind
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -93,22 +95,24 @@ fun CourseDetailScreen(
     val isFavorite = state.isCourseFavorite(course.id)
     val announcements = state.announcementsForCourse(course.id)
     val isDiscussionActive = state.activeDiscussionThreadId != null || state.activeDiscussionTopicId != null
+    val isAnnouncementActive = state.activeMoreToolKind == CourseMoreToolKind.ANNOUNCEMENTS
+    val hasCustomSubscreenTopBar = isDiscussionActive || isAnnouncementActive
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (!isDiscussionActive) {
+            if (!hasCustomSubscreenTopBar) {
                 TopAppBar(
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface
                     ),
                     navigationIcon = {
-                        IconButton(onClick = { state.navigateCourseBack() }) {
+                        IconButton(onClick = { state.closeCourse() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Back",
+                                contentDescription = "Back to Courses",
                                 modifier = Modifier.size(28.dp)
                             )
                         }
@@ -211,13 +215,10 @@ fun CourseDetailScreen(
     }
 
     if (state.showingAnnouncementsSheet) {
-        AnnouncementsBottomSheet(
-            courseCode = course.code,
-            announcements = announcements,
-            nowMillis = state.nowMillis(),
-            state = state,
-            onDismiss = { state.closeAnnouncementsSheet() }
-        )
+        LaunchedEffect(Unit) {
+            state.closeAnnouncementsSheet()
+            state.openCourseAnnouncements(course.id)
+        }
     }
 }
 
@@ -320,98 +321,6 @@ private fun CategoryNavigationBar(
                 thickness = 0.75.dp,
                 color = MaterialTheme.colorScheme.outlineVariant
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AnnouncementsBottomSheet(
-    courseCode: String,
-    announcements: List<Announcement>,
-    nowMillis: Long,
-    state: NikuStateHolder,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$courseCode Announcements",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close announcements")
-                }
-            }
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .heightIn(max = 440.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(announcements, key = { it.id }) { ann ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (ann.isPinned) "Pinned • ${ann.author}" else ann.author,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = DateMath.formatRelativeTimestamp(
-                                        ann.postedAtMillis,
-                                        nowMillis,
-                                        state.timeZone
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = ann.title,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = ann.body,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

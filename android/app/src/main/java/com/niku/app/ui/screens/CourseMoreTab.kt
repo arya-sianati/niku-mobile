@@ -78,6 +78,7 @@ fun CourseMoreTab(
     }
 
     val orderedKinds = listOf(
+        CourseMoreToolKind.ANNOUNCEMENTS,
         CourseMoreToolKind.DISCUSSIONS,
         CourseMoreToolKind.GROUPS,
         CourseMoreToolKind.CHECKLISTS,
@@ -222,6 +223,11 @@ private fun describeMoreTool(
     bundle: CourseMoreToolsBundle?
 ): Triple<String, String, androidx.compose.ui.graphics.vector.ImageVector> {
     return when (kind) {
+        CourseMoreToolKind.ANNOUNCEMENTS -> Triple(
+            "Announcements",
+            "Official course updates & instructor notices",
+            NikuIcons.Bell
+        )
         CourseMoreToolKind.DISCUSSIONS -> Triple(
             "Discussions",
             "Course forums, threads & nested replies",
@@ -269,6 +275,17 @@ private fun CourseMoreToolSubscreen(
     isDark: Boolean,
     state: NikuStateHolder
 ) {
+    if (kind == CourseMoreToolKind.ANNOUNCEMENTS) {
+        CourseAnnouncementsScreen(
+            course = course,
+            state = state,
+            colorToken = colorToken,
+            isDark = isDark,
+            onBackToMore = { state.closeMoreTool() }
+        )
+        return
+    }
+
     if (kind == CourseMoreToolKind.DISCUSSIONS) {
         CourseDiscussionsTool(
             course = course,
@@ -319,6 +336,9 @@ private fun CourseMoreToolSubscreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (kind) {
+                CourseMoreToolKind.ANNOUNCEMENTS -> {
+                    // Handled above by CourseAnnouncementsScreen
+                }
                 CourseMoreToolKind.DISCUSSIONS -> {
                     // Handled above by CourseDiscussionsTool
                 }

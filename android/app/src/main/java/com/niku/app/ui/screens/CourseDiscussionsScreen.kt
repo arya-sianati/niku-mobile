@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
+import com.niku.app.model.DiscussionDraft
 import kotlinx.coroutines.launch
 import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionThread
@@ -635,12 +636,34 @@ private fun DiscussionThreadDetailView(
 
     // Replying to specific post target
     var replyingToTarget by remember { mutableStateOf<ReplyTarget?>(null) }
-    val draftKey = if (replyingToTarget != null) {
-        "reply:${thread.id}:${replyingToTarget!!.parentReplyId}"
-    } else {
-        "thread:${thread.id}"
+
+    LaunchedEffect(state.activeDiscussionReplyTargetId, replies) {
+        val targetId = state.activeDiscussionReplyTargetId
+        if (targetId != null) {
+            val reply = replies.firstOrNull { it.id == targetId }
+            if (reply != null) {
+                replyingToTarget = ReplyTarget(reply.id, reply.authorName)
+            }
+        }
     }
-    var replyInput by remember(draftKey) { mutableStateOf(state.discussionDraft(draftKey)) }
+
+    val parentId = replyingToTarget?.parentReplyId
+    val stableKey = remember(course.id, topic.id, thread.id, parentId) {
+        DiscussionDraft.buildKey(
+            accountId = state.institution.id,
+            courseId = course.id,
+            topicId = topic.id,
+            threadId = thread.id,
+            replyTargetId = parentId
+        )
+    }
+    val legacyKey = if (parentId != null) "reply:${thread.id}:$parentId" else "thread:${thread.id}"
+
+    var replyInput by remember(stableKey) {
+        val draftVal = state.discussionDraft(stableKey).ifBlank { state.discussionDraft(legacyKey) }
+        mutableStateOf(draftVal)
+    }
+    var showDiscardDraftDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // ONE compact thread navigation toolbar with subtle course/topic breadcrumb context
@@ -898,10 +921,8 @@ private fun DiscussionThreadDetailView(
                 border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                            .union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
-                    )
+                    .imePadding()
+                    .navigationBarsPadding()
             ) {
                 Column(
                     modifier = Modifier
@@ -943,7 +964,10 @@ private fun DiscussionThreadDetailView(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { replyingToTarget = null },
+                                    onClick = {
+                                        replyingToTarget = null
+                                        state.activeDiscussionReplyTargetId = null
+                                    },
                                     modifier = Modifier.size(24.dp)
                                 ) {
                                     Icon(
@@ -966,7 +990,18 @@ private fun DiscussionThreadDetailView(
                             value = replyInput,
                             onValueChange = {
                                 replyInput = it
-                                state.saveDiscussionDraft(draftKey, it)
+                                state.saveDiscussionDraftRecord(
+                                    DiscussionDraft(
+                                        accountId = state.institution.id,
+                                        courseId = course.id,
+                                        topicId = topic.id,
+                                        threadId = thread.id,
+                                        replyTargetId = parentId,
+                                        replyTargetAuthor = replyingToTarget?.authorName,
+                                        text = it,
+                                        updatedAtMillis = state.nowMillis()
+                                    )
+                                )
                             },
                             placeholder = {
                                 Text(
@@ -997,16 +1032,29 @@ private fun DiscussionThreadDetailView(
                             maxLines = 5,
                             shape = RoundedCornerShape(20.dp)
                         )
+                        if (replyInput.isNotBlank()) {
+                            IconButton(
+                                onClick = { showDiscardDraftDialog = true },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Discard Draft",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 if (replyInput.isNotBlank()) {
                                     val trimmed = replyInput.trim()
-                                    val parentId = replyingToTarget?.parentReplyId
+                                    val pId = replyingToTarget?.parentReplyId
                                     replyInput = ""
                                     replyingToTarget = null
+                                    state.activeDiscussionReplyTargetId = null
                                     state.addDiscussionPostReply(
                                         threadId = thread.id,
-                                        parentReplyId = parentId,
+                                        parentReplyId = pId,
                                         body = trimmed
                                     )
                                     coroutineScope.launch {
@@ -1032,9 +1080,8 @@ private fun DiscussionThreadDetailView(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                    )
+                    .imePadding()
+                    .navigationBarsPadding()
                     .padding(14.dp)
             ) {
                 Text(
@@ -1044,6 +1091,32 @@ private fun DiscussionThreadDetailView(
                 )
             }
         }
+    }
+
+    if (showDiscardDraftDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDiscardDraftDialog = false },
+            title = { Text("Discard Draft?") },
+            text = { Text("Are you sure you want to discard your unsent reply? Your draft text will be lost.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.discardDiscussionDraft(stableKey)
+                        replyInput = ""
+                        replyingToTarget = null
+                        state.activeDiscussionReplyTargetId = null
+                        showDiscardDraftDialog = false
+                    }
+                ) {
+                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDraftDialog = false }) {
+                    Text("Keep Editing")
+                }
+            }
+        )
     }
 }
 

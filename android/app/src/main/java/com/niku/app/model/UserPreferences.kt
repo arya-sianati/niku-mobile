@@ -60,6 +60,8 @@ data class PersistedAppState(
     val userCreatedThreads: List<DiscussionThread> = emptyList(),
     val userPostReplies: List<DiscussionPostReply> = emptyList(),
     val discussionDrafts: Map<String, String> = emptyMap(),
+    val discussionDraftRecords: Map<String, DiscussionDraft> = emptyMap(),
+    val readAnnouncementIds: Set<String> = emptySet(),
     val readNotificationIds: Set<String> = emptySet(),
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val cacheClearedAtMillis: Long? = null

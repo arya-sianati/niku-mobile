@@ -28,6 +28,7 @@ import com.niku.app.model.CourseModule
 import com.niku.app.model.CourseMoreToolKind
 import com.niku.app.model.CourseMoreToolsBundle
 import com.niku.app.model.DeepLinkTarget
+import com.niku.app.model.DiscussionDraft
 import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
 import com.niku.app.model.DiscussionThread
@@ -206,6 +207,8 @@ class NikuStateHolder(
     var activeMoreToolKind by mutableStateOf<CourseMoreToolKind?>(null)
     var activeDiscussionTopicId by mutableStateOf<String?>(null)
     var activeDiscussionThreadId by mutableStateOf<String?>(null)
+    var activeDiscussionReplyTargetId by mutableStateOf<String?>(null)
+    var activeAnnouncementId by mutableStateOf<String?>(null)
         private set
 
     var activeTaskId by mutableStateOf<String?>(null)
@@ -283,6 +286,10 @@ class NikuStateHolder(
         showingCourseInfo = false
         showingAnnouncementsSheet = false
         activeMoreToolKind = null
+        activeDiscussionTopicId = null
+        activeDiscussionThreadId = null
+        activeDiscussionReplyTargetId = null
+        activeAnnouncementId = null
         highlightedContentItemId = null
         activeContentModuleId = null
         activeContentSubmoduleId = null
@@ -291,6 +298,7 @@ class NikuStateHolder(
     fun selectCourseSection(section: CourseSection) {
         selectedCourseSection = section
         activeMoreToolKind = null
+        activeAnnouncementId = null
         if (section != CourseSection.CONTENT) {
             highlightedContentItemId = null
             activeContentModuleId = null
@@ -313,9 +321,18 @@ class NikuStateHolder(
             closeCourseInfo()
             return true
         }
+        if (activeMoreToolKind == CourseMoreToolKind.ANNOUNCEMENTS) {
+            if (activeAnnouncementId != null) {
+                activeAnnouncementId = null
+                return true
+            }
+            closeMoreTool()
+            return true
+        }
         if (activeMoreToolKind == CourseMoreToolKind.DISCUSSIONS) {
             if (activeDiscussionThreadId != null) {
                 activeDiscussionThreadId = null
+                activeDiscussionReplyTargetId = null
                 return true
             }
             if (activeDiscussionTopicId != null) {
@@ -354,6 +371,8 @@ class NikuStateHolder(
         activeMoreToolKind = null
         activeDiscussionTopicId = null
         activeDiscussionThreadId = null
+        activeDiscussionReplyTargetId = null
+        activeAnnouncementId = null
     }
 
     fun openCourseDiscussions(courseId: String, topicId: String? = null, threadId: String? = null) {
@@ -387,6 +406,33 @@ class NikuStateHolder(
 
     fun closeCourseInfo() {
         showingCourseInfo = false
+    }
+
+    fun isAnnouncementRead(announcement: Announcement): Boolean {
+        return (announcement.id in persisted.readAnnouncementIds) || announcement.isRead
+    }
+
+    fun markAnnouncementAsRead(announcementId: String) {
+        if (announcementId !in persisted.readAnnouncementIds) {
+            updatePersisted { copy(readAnnouncementIds = readAnnouncementIds + announcementId) }
+        }
+    }
+
+    fun openCourseAnnouncements(courseId: String, announcementId: String? = null) {
+        openCourse(courseId, CourseSection.MORE)
+        openMoreTool(CourseMoreToolKind.ANNOUNCEMENTS)
+        activeAnnouncementId = announcementId
+        if (announcementId != null) {
+            markAnnouncementAsRead(announcementId)
+        }
+    }
+
+    fun openCourseAnnouncementDetail(courseId: String, announcementId: String) {
+        openCourseAnnouncements(courseId, announcementId)
+    }
+
+    fun closeAnnouncementDetail() {
+        activeAnnouncementId = null
     }
 
     fun openAnnouncementsSheet() {
@@ -446,8 +492,7 @@ class NikuStateHolder(
                 triggerSyncIfStale("OPEN_GRADES")
             }
             is DeepLinkTarget.CourseAnnouncements -> {
-                openCourse(target.courseId, CourseSection.OVERVIEW)
-                showingAnnouncementsSheet = true
+                openCourseAnnouncements(target.courseId)
             }
             is DeepLinkTarget.TaskDetail -> {
                 openTaskDetail(target.taskId)
@@ -1256,8 +1301,70 @@ class NikuStateHolder(
         val updated = persisted.userPostReplies + newReply
         val draftKey = if (parentReplyId != null) "reply:$threadId:$parentReplyId" else "thread:$threadId"
         val updatedDrafts = persisted.discussionDrafts - draftKey
-        updatePersisted { copy(userPostReplies = updated, discussionDrafts = updatedDrafts) }
+        val thread = discussionThreadById(threadId)
+        val courseId = thread?.courseId ?: ""
+        val topicId = thread?.topicId ?: ""
+        val stableKey = DiscussionDraft.buildKey(institution.id, courseId, topicId, threadId, parentReplyId)
+        val updatedRecords = persisted.discussionDraftRecords - stableKey - draftKey
+        updatePersisted { copy(userPostReplies = updated, discussionDrafts = updatedDrafts, discussionDraftRecords = updatedRecords) }
         return newReply
+    }
+
+    fun saveDiscussionDraftRecord(draft: DiscussionDraft) {
+        val key = draft.key
+        val updatedRecords = if (draft.text.isBlank()) {
+            persisted.discussionDraftRecords - key
+        } else {
+            persisted.discussionDraftRecords + (key to draft)
+        }
+        val legacyKey = if (draft.replyTargetId != null) "reply:${draft.threadId}:${draft.replyTargetId}" else "thread:${draft.threadId}"
+        val updatedLegacy = if (draft.text.isBlank()) {
+            persisted.discussionDrafts - key - legacyKey
+        } else {
+            persisted.discussionDrafts + (key to draft.text) + (legacyKey to draft.text)
+        }
+        updatePersisted { copy(discussionDraftRecords = updatedRecords, discussionDrafts = updatedLegacy) }
+    }
+
+    fun discardDiscussionDraft(key: String) {
+        val draft = persisted.discussionDraftRecords[key]
+        val legacyKey = draft?.let {
+            if (it.replyTargetId != null) "reply:${it.threadId}:${it.replyTargetId}" else "thread:${it.threadId}"
+        }
+        val updatedRecords = persisted.discussionDraftRecords - key
+        val updatedLegacy = if (legacyKey != null) {
+            persisted.discussionDrafts - key - legacyKey
+        } else {
+            persisted.discussionDrafts - key
+        }
+        updatePersisted { copy(discussionDraftRecords = updatedRecords, discussionDrafts = updatedLegacy) }
+    }
+
+    fun allDiscussionDrafts(): List<DiscussionDraft> {
+        return persisted.discussionDraftRecords.values.filter { it.text.isNotBlank() }
+    }
+
+    fun activeDiscussionDraftsForDock(): List<DiscussionDraft> {
+        val isViewingThread = selectedTab == AppTab.COURSES &&
+            activeMoreToolKind == CourseMoreToolKind.DISCUSSIONS &&
+            activeDiscussionTopicId != null &&
+            activeDiscussionThreadId != null
+
+        return persisted.discussionDraftRecords.values
+            .filter { it.text.isNotBlank() }
+            .filter { draft ->
+                // Don't show in dock if user is currently looking at this exact thread composer
+                !(isViewingThread && selectedCourseId == draft.courseId &&
+                    activeDiscussionTopicId == draft.topicId &&
+                    activeDiscussionThreadId == draft.threadId)
+            }
+            .sortedByDescending { it.updatedAtMillis }
+    }
+
+    fun restoreDiscussionDraft(draft: DiscussionDraft) {
+        selectedTab = AppTab.COURSES
+        openCourseDiscussions(draft.courseId, topicId = draft.topicId, threadId = draft.threadId)
+        activeDiscussionReplyTargetId = draft.replyTargetId
     }
 
     fun saveDiscussionDraft(key: String, draft: String) {
@@ -1270,7 +1377,9 @@ class NikuStateHolder(
     }
 
     fun discussionDraft(key: String): String {
-        return persisted.discussionDrafts[key] ?: ""
+        return persisted.discussionDraftRecords[key]?.text
+            ?: persisted.discussionDrafts[key]
+            ?: ""
     }
 
     fun defaultNewPersonalTaskDueMillis(): Long {
