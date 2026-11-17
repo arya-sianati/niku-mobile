@@ -392,7 +392,7 @@ fun MinimizedViewerSwitcherSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Open Viewers (${sessions.size}/5)",
+                    text = "Open Viewers (${sessions.size})",
                     style = MaterialTheme.typography.titleLarge
                 )
                 IconButton(onClick = onDismiss) {
@@ -403,7 +403,7 @@ fun MinimizedViewerSwitcherSheet(
             LazyColumn(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .heightIn(max = 420.dp),
+                    .heightIn(max = 480.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(sessions, key = { it.id }) { session ->

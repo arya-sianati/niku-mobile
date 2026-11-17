@@ -316,6 +316,7 @@ data class NotificationGroup(
 // --- Course Adaptive More Tools ---
 
 enum class CourseMoreToolKind {
+    DISCUSSIONS,
     GROUPS,
     CHECKLISTS,
     SURVEYS,
@@ -323,6 +324,40 @@ enum class CourseMoreToolKind {
     PEOPLE,
     COURSE_SPECIFIC
 }
+
+data class DiscussionTopic(
+    val id: String,
+    val courseId: String,
+    val title: String,
+    val description: String,
+    val mustPostFirst: Boolean = false,
+    val isLocked: Boolean = false,
+    val isModerated: Boolean = false,
+    val linkedTaskId: String? = null
+)
+
+data class DiscussionThread(
+    val id: String,
+    val topicId: String,
+    val courseId: String,
+    val title: String,
+    val authorName: String,
+    val authorRole: String = "Student",
+    val body: String,
+    val postedAtMillis: Long,
+    val isOwnThread: Boolean = false
+)
+
+data class DiscussionPostReply(
+    val id: String,
+    val threadId: String,
+    val parentReplyId: String? = null,
+    val authorName: String,
+    val authorRole: String = "Student",
+    val body: String,
+    val postedAtMillis: Long,
+    val isOwnReply: Boolean = false
+)
 
 data class CourseGroupInfo(
     val id: String,

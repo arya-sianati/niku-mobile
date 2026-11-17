@@ -78,6 +78,7 @@ fun CourseMoreTab(
     }
 
     val orderedKinds = listOf(
+        CourseMoreToolKind.DISCUSSIONS,
         CourseMoreToolKind.GROUPS,
         CourseMoreToolKind.CHECKLISTS,
         CourseMoreToolKind.SURVEYS,
@@ -219,6 +220,11 @@ private fun describeMoreTool(
     bundle: CourseMoreToolsBundle?
 ): Triple<String, String, androidx.compose.ui.graphics.vector.ImageVector> {
     return when (kind) {
+        CourseMoreToolKind.DISCUSSIONS -> Triple(
+            "Discussions",
+            "Course forums, threads & nested replies",
+            NikuIcons.Chat
+        )
         CourseMoreToolKind.GROUPS -> Triple(
             "Groups",
             "${bundle?.groups?.size ?: 0} project team(s) assigned",
@@ -261,6 +267,17 @@ private fun CourseMoreToolSubscreen(
     isDark: Boolean,
     state: NikuStateHolder
 ) {
+    if (kind == CourseMoreToolKind.DISCUSSIONS) {
+        CourseDiscussionsTool(
+            course = course,
+            state = state,
+            colorToken = colorToken,
+            isDark = isDark,
+            onBackToMore = { state.closeMoreTool() }
+        )
+        return
+    }
+
     val accent = colorToken.accessibleInk(isDark)
     val (title, _, _) = describeMoreTool(kind, bundle)
 
@@ -300,6 +317,9 @@ private fun CourseMoreToolSubscreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (kind) {
+                CourseMoreToolKind.DISCUSSIONS -> {
+                    // Handled above by CourseDiscussionsTool
+                }
                 CourseMoreToolKind.GROUPS -> {
                     items(bundle.groups, key = { it.id }) { group ->
                         GroupedSectionCard {

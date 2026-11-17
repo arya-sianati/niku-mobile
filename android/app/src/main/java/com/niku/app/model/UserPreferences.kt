@@ -57,6 +57,9 @@ data class PersistedAppState(
     val submittedSurveyResponses: Map<String, String> = emptyMap(),
     val taskSubmissions: Map<String, TaskSubmissionRecord> = emptyMap(),
     val discussionReplies: Map<String, List<DiscussionReply>> = emptyMap(),
+    val userCreatedThreads: List<DiscussionThread> = emptyList(),
+    val userPostReplies: List<DiscussionPostReply> = emptyList(),
+    val discussionDrafts: Map<String, String> = emptyMap(),
     val readNotificationIds: Set<String> = emptySet(),
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val cacheClearedAtMillis: Long? = null

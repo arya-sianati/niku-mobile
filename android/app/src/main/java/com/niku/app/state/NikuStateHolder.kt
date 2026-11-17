@@ -1,6 +1,7 @@
 package com.niku.app.state
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.niku.app.data.AcademicDataProvider
@@ -23,7 +24,10 @@ import com.niku.app.model.CourseModule
 import com.niku.app.model.CourseMoreToolKind
 import com.niku.app.model.CourseMoreToolsBundle
 import com.niku.app.model.DeepLinkTarget
+import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
+import com.niku.app.model.DiscussionThread
+import com.niku.app.model.DiscussionTopic
 import com.niku.app.model.ExternalEvent
 import com.niku.app.model.GradableActivityStatus
 import com.niku.app.model.GradeCategoryWeight
@@ -144,7 +148,6 @@ class NikuStateHolder(
     val institution: InstitutionConfig get() = snapshot.institution
 
     val viewerManager = ViewerSessionManager(
-        maxSessions = 5,
         onSessionRemoved = onViewerSessionRemoved
     )
 
@@ -182,6 +185,8 @@ class NikuStateHolder(
         private set
 
     var activeMoreToolKind by mutableStateOf<CourseMoreToolKind?>(null)
+    var activeDiscussionTopicId by mutableStateOf<String?>(null)
+    var activeDiscussionThreadId by mutableStateOf<String?>(null)
         private set
 
     var activeTaskId by mutableStateOf<String?>(null)
@@ -285,6 +290,18 @@ class NikuStateHolder(
             closeCourseInfo()
             return true
         }
+        if (activeMoreToolKind == CourseMoreToolKind.DISCUSSIONS) {
+            if (activeDiscussionThreadId != null) {
+                activeDiscussionThreadId = null
+                return true
+            }
+            if (activeDiscussionTopicId != null) {
+                activeDiscussionTopicId = null
+                return true
+            }
+            closeMoreTool()
+            return true
+        }
         if (activeMoreToolKind != null) {
             closeMoreTool()
             return true
@@ -312,6 +329,33 @@ class NikuStateHolder(
 
     fun closeMoreTool() {
         activeMoreToolKind = null
+        activeDiscussionTopicId = null
+        activeDiscussionThreadId = null
+    }
+
+    fun openCourseDiscussions(courseId: String, topicId: String? = null, threadId: String? = null) {
+        openCourse(courseId, CourseSection.MORE)
+        openMoreTool(CourseMoreToolKind.DISCUSSIONS)
+        activeDiscussionTopicId = topicId
+        activeDiscussionThreadId = threadId
+    }
+
+    fun selectDiscussionTopic(topicId: String?) {
+        activeDiscussionTopicId = topicId
+        activeDiscussionThreadId = null
+    }
+
+    fun selectDiscussionThread(threadId: String?) {
+        activeDiscussionThreadId = threadId
+    }
+
+    fun closeDiscussionThread() {
+        activeDiscussionThreadId = null
+    }
+
+    fun closeDiscussionTopic() {
+        activeDiscussionTopicId = null
+        activeDiscussionThreadId = null
     }
 
     fun openCourseInfo() {
@@ -914,6 +958,114 @@ class NikuStateHolder(
         updatePersisted { copy(discussionReplies = updatedMap) }
     }
 
+    fun discussionTopicsForCourse(courseId: String): List<DiscussionTopic> {
+        val direct = snapshot.discussionTopics.filter { it.courseId == courseId }
+        if (direct.isNotEmpty()) return direct
+        return listOf(
+            DiscussionTopic(
+                id = "top-$courseId-general",
+                courseId = courseId,
+                title = "General Course Discussion",
+                description = "Open discussion board for questions and topics related to this course."
+            )
+        )
+    }
+
+    fun discussionTopicById(topicId: String?): DiscussionTopic? {
+        if (topicId == null) return null
+        return snapshot.discussionTopics.firstOrNull { it.id == topicId }
+            ?: (snapshot.courses.firstOrNull { "top-${it.id}-general" == topicId }?.let {
+                DiscussionTopic(
+                    id = topicId,
+                    courseId = it.id,
+                    title = "General Course Discussion",
+                    description = "Open discussion board for questions and topics related to this course."
+                )
+            })
+    }
+
+    fun hasUserPostedInTopic(topicId: String): Boolean {
+        val createdThread = persisted.userCreatedThreads.any { it.topicId == topicId }
+        if (createdThread) return true
+        val topicThreadIds = allThreadsForTopic(topicId).map { it.id }.toSet()
+        return persisted.userPostReplies.any { it.threadId in topicThreadIds }
+    }
+
+    fun allThreadsForTopic(topicId: String): List<DiscussionThread> {
+        val base = snapshot.discussionThreads.filter { it.topicId == topicId }
+        val userThreads = persisted.userCreatedThreads.filter { it.topicId == topicId }
+        return (userThreads + base).sortedByDescending { it.postedAtMillis }
+    }
+
+    fun visibleThreadsForTopic(topic: DiscussionTopic): List<DiscussionThread> {
+        val all = allThreadsForTopic(topic.id)
+        if (topic.mustPostFirst && !hasUserPostedInTopic(topic.id)) {
+            return all.filter { it.isOwnThread }
+        }
+        return all
+    }
+
+    fun discussionThreadById(threadId: String?): DiscussionThread? {
+        if (threadId == null) return null
+        return persisted.userCreatedThreads.firstOrNull { it.id == threadId }
+            ?: snapshot.discussionThreads.firstOrNull { it.id == threadId }
+    }
+
+    fun repliesForThread(threadId: String): List<DiscussionPostReply> {
+        val base = snapshot.discussionPostReplies.filter { it.threadId == threadId }
+        val userReplies = persisted.userPostReplies.filter { it.threadId == threadId }
+        return (base + userReplies).sortedBy { it.postedAtMillis }
+    }
+
+    fun createDiscussionThread(topicId: String, courseId: String, title: String, body: String): DiscussionThread {
+        val newThread = DiscussionThread(
+            id = "user-thr-${UUID.randomUUID()}",
+            topicId = topicId,
+            courseId = courseId,
+            title = title.trim(),
+            authorName = institution.demoProfile.name,
+            authorRole = "Student",
+            body = body.trim(),
+            postedAtMillis = nowMillis(),
+            isOwnThread = true
+        )
+        val updated = listOf(newThread) + persisted.userCreatedThreads
+        val updatedDrafts = persisted.discussionDrafts - "topic:$topicId"
+        updatePersisted { copy(userCreatedThreads = updated, discussionDrafts = updatedDrafts) }
+        return newThread
+    }
+
+    fun addDiscussionPostReply(threadId: String, parentReplyId: String?, body: String): DiscussionPostReply {
+        val newReply = DiscussionPostReply(
+            id = "user-rep-${UUID.randomUUID()}",
+            threadId = threadId,
+            parentReplyId = parentReplyId,
+            authorName = institution.demoProfile.name,
+            authorRole = "Student",
+            body = body.trim(),
+            postedAtMillis = nowMillis(),
+            isOwnReply = true
+        )
+        val updated = persisted.userPostReplies + newReply
+        val draftKey = if (parentReplyId != null) "reply:$threadId:$parentReplyId" else "thread:$threadId"
+        val updatedDrafts = persisted.discussionDrafts - draftKey
+        updatePersisted { copy(userPostReplies = updated, discussionDrafts = updatedDrafts) }
+        return newReply
+    }
+
+    fun saveDiscussionDraft(key: String, draft: String) {
+        val updated = if (draft.isBlank()) {
+            persisted.discussionDrafts - key
+        } else {
+            persisted.discussionDrafts + (key to draft)
+        }
+        updatePersisted { copy(discussionDrafts = updated) }
+    }
+
+    fun discussionDraft(key: String): String {
+        return persisted.discussionDrafts[key] ?: ""
+    }
+
     fun defaultNewPersonalTaskDueMillis(): Long {
         val tomorrow = DateMath.addDays(currentToday(), 1, timeZone)
         return DateMath.atTimeMillis(tomorrow, 17, 0, timeZone = timeZone)
@@ -1209,6 +1361,32 @@ class NikuStateHolder(
                 compareBy<AcademicTask> { isTaskFinishedInPlanner(it) }
                     .thenBy { it.dueAtMillis }
             )
+    }
+
+    fun academicTasksForCalendarDay(dayKey: DayKey): List<AcademicTask> {
+        return tasksForCalendarDay(dayKey).filter { it.courseId != null }
+    }
+
+    fun personalTasksForCalendarDay(dayKey: DayKey): List<AcademicTask> {
+        return tasksForCalendarDay(dayKey).filter { it.courseId == null }
+    }
+
+    val calendarExpansionOverrides = mutableStateMapOf<String, Boolean>()
+
+    fun isCalendarSectionExpanded(dayKey: DayKey, section: String, defaultExpanded: Boolean): Boolean {
+        val key = "${dayKey.toStorageString()}:$section"
+        return calendarExpansionOverrides[key] ?: defaultExpanded
+    }
+
+    fun toggleCalendarSection(dayKey: DayKey, section: String, defaultExpanded: Boolean) {
+        val key = "${dayKey.toStorageString()}:$section"
+        val current = calendarExpansionOverrides[key] ?: defaultExpanded
+        calendarExpansionOverrides[key] = !current
+    }
+
+    fun setCalendarSectionExpanded(dayKey: DayKey, section: String, expanded: Boolean) {
+        val key = "${dayKey.toStorageString()}:$section"
+        calendarExpansionOverrides[key] = expanded
     }
 
     fun eventsForCalendarDay(dayKey: DayKey): List<ExternalEvent> {

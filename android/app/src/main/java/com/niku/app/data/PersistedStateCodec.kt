@@ -3,7 +3,9 @@ package com.niku.app.data
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.AppearanceMode
 import com.niku.app.model.BrightspaceSubmissionStatus
+import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
+import com.niku.app.model.DiscussionThread
 import com.niku.app.model.NotificationFilterMode
 import com.niku.app.model.NotificationSettings
 import com.niku.app.model.PersistedAppState
@@ -42,6 +44,9 @@ object PersistedStateCodec {
                 "submittedSurveyResponses" to encodeStringMap(state.submittedSurveyResponses),
                 "taskSubmissions" to encodeSubmissions(state.taskSubmissions),
                 "discussionReplies" to encodeDiscussionReplies(state.discussionReplies),
+                "userCreatedThreads" to encodeThreads(state.userCreatedThreads),
+                "userPostReplies" to encodeReplies(state.userPostReplies),
+                "discussionDrafts" to encodeStringMap(state.discussionDrafts),
                 "readNotificationIds" to encodeStringSet(state.readNotificationIds),
                 "notificationSettings" to encodeNotificationSettings(state.notificationSettings),
                 "cacheClearedAtMillis" to (state.cacheClearedAtMillis?.let { JsonNumber(it) } ?: JsonNull)
@@ -72,6 +77,9 @@ object PersistedStateCodec {
             submittedSurveyResponses = decodeStringMap(obj.objectOrNull("submittedSurveyResponses")),
             taskSubmissions = decodeSubmissions(obj.objectOrNull("taskSubmissions")),
             discussionReplies = decodeDiscussionReplies(obj.objectOrNull("discussionReplies")),
+            userCreatedThreads = decodeThreads(obj.arrayOrNull("userCreatedThreads")),
+            userPostReplies = decodeReplies(obj.arrayOrNull("userPostReplies")),
+            discussionDrafts = decodeStringMap(obj.objectOrNull("discussionDrafts")),
             readNotificationIds = decodeStringSet(obj.arrayOrNull("readNotificationIds")),
             notificationSettings = decodeNotificationSettings(obj.objectOrNull("notificationSettings")),
             cacheClearedAtMillis = obj.longOrNull("cacheClearedAtMillis")
@@ -264,5 +272,79 @@ object PersistedStateCodec {
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
         if (raw.isNullOrBlank()) return default
         return enumValues<T>().firstOrNull { it.name == raw } ?: default
+    }
+
+    private fun encodeThreads(threads: List<DiscussionThread>): JsonArray {
+        return JsonArray(
+            threads.map { t ->
+                JsonObject(
+                    linkedMapOf(
+                        "id" to JsonString(t.id),
+                        "topicId" to JsonString(t.topicId),
+                        "courseId" to JsonString(t.courseId),
+                        "title" to JsonString(t.title),
+                        "authorName" to JsonString(t.authorName),
+                        "authorRole" to JsonString(t.authorRole),
+                        "body" to JsonString(t.body),
+                        "postedAtMillis" to JsonNumber(t.postedAtMillis),
+                        "isOwnThread" to JsonBool(t.isOwnThread)
+                    )
+                )
+            }
+        )
+    }
+
+    private fun decodeThreads(arr: JsonArray?): List<DiscussionThread> {
+        if (arr == null) return emptyList()
+        return arr.items.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            DiscussionThread(
+                id = obj.stringOrNull("id") ?: return@mapNotNull null,
+                topicId = obj.stringOrNull("topicId") ?: return@mapNotNull null,
+                courseId = obj.stringOrNull("courseId") ?: return@mapNotNull null,
+                title = obj.stringOrNull("title") ?: "",
+                authorName = obj.stringOrNull("authorName") ?: "Student",
+                authorRole = obj.stringOrNull("authorRole") ?: "Student",
+                body = obj.stringOrNull("body") ?: "",
+                postedAtMillis = obj.longOrNull("postedAtMillis") ?: 0L,
+                isOwnThread = obj.boolOrNull("isOwnThread") ?: true
+            )
+        }
+    }
+
+    private fun encodeReplies(replies: List<DiscussionPostReply>): JsonArray {
+        return JsonArray(
+            replies.map { r ->
+                JsonObject(
+                    linkedMapOf(
+                        "id" to JsonString(r.id),
+                        "threadId" to JsonString(r.threadId),
+                        "parentReplyId" to (r.parentReplyId?.let { JsonString(it) } ?: JsonNull),
+                        "authorName" to JsonString(r.authorName),
+                        "authorRole" to JsonString(r.authorRole),
+                        "body" to JsonString(r.body),
+                        "postedAtMillis" to JsonNumber(r.postedAtMillis),
+                        "isOwnReply" to JsonBool(r.isOwnReply)
+                    )
+                )
+            }
+        )
+    }
+
+    private fun decodeReplies(arr: JsonArray?): List<DiscussionPostReply> {
+        if (arr == null) return emptyList()
+        return arr.items.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            DiscussionPostReply(
+                id = obj.stringOrNull("id") ?: return@mapNotNull null,
+                threadId = obj.stringOrNull("threadId") ?: return@mapNotNull null,
+                parentReplyId = obj.stringOrNull("parentReplyId"),
+                authorName = obj.stringOrNull("authorName") ?: "Student",
+                authorRole = obj.stringOrNull("authorRole") ?: "Student",
+                body = obj.stringOrNull("body") ?: "",
+                postedAtMillis = obj.longOrNull("postedAtMillis") ?: 0L,
+                isOwnReply = obj.boolOrNull("isOwnReply") ?: true
+            )
+        }
     }
 }

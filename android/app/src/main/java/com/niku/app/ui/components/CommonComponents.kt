@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -295,7 +296,7 @@ fun CompactTaskRow(
     brightspaceStatus: BrightspaceSubmissionStatus,
     nowMillis: Long,
     greyOutIfFinished: Boolean = true,
-    showCompletionToggle: Boolean = true,
+    showCompletionToggle: Boolean = false,
     onToggleManualComplete: () -> Unit = {},
     onClick: () -> Unit
 ) {
@@ -310,7 +311,7 @@ fun CompactTaskRow(
             .height(IntrinsicSize.Min)
             .clickable(onClick = onClick)
             .alpha(if (muted) 0.62f else 1f)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -321,26 +322,11 @@ fun CompactTaskRow(
                 .clip(RoundedCornerShape(4.dp))
                 .background(accentColor)
         )
-        if (showCompletionToggle) {
-            Spacer(modifier = Modifier.width(6.dp))
-            ManualCheckButton(
-                checked = isManuallyCompleted,
-                accentColor = courseColorToken.accessibleInk(isDark),
-                contentDescriptionText = if (isManuallyCompleted) {
-                    "Mark ${task.title} incomplete on personal checklist"
-                } else {
-                    "Mark ${task.title} complete on personal checklist"
-                },
-                onToggle = onToggleManualComplete
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-        } else {
-            Spacer(modifier = Modifier.width(12.dp))
-        }
+        Spacer(modifier = Modifier.width(12.dp))
         Column(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp),
+                .heightIn(min = 44.dp),
             verticalArrangement = Arrangement.Center
         ) {
             Text(
@@ -385,5 +371,11 @@ fun CompactTaskRow(
                 fontWeight = if (isOverdue) FontWeight.Medium else FontWeight.Normal
             )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(18.dp)
+        )
     }
 }

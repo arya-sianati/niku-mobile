@@ -7,11 +7,11 @@ import com.niku.app.model.ViewerItem
 
 /**
  * Pure-Kotlin viewer pool & Telegram-style minimized bar session manager.
- * Enforces bounded pool size (max 5 active sessions), LRU eviction, state
+ * Unlimited sessions permitted without silent eviction, state
  * preservation across minimize/restore, and active quiz/form close warnings.
  */
 class ViewerSessionManager(
-    val maxSessions: Int = 5,
+    val maxSessions: Int = Int.MAX_VALUE,
     private val onSessionRemoved: (String) -> Unit = {}
 ) {
     var sessions by mutableStateOf<List<ViewerItem>>(emptyList())
@@ -46,7 +46,7 @@ class ViewerSessionManager(
         }
 
         var current = sessions
-        if (current.size >= maxSessions) {
+        if (maxSessions < Int.MAX_VALUE && current.size >= maxSessions) {
             val evictCandidate = current.lastOrNull { it.id != activeViewerId && !it.hasActiveQuizOrForm }
                 ?: current.lastOrNull { it.id != activeViewerId }
                 ?: current.lastOrNull()

@@ -78,6 +78,34 @@ class ViewerSessionAndCacheTest {
     }
 
     @Test
+    fun unlimitedViewerTabsPermittedWithoutSilentEviction() {
+        val removedIds = mutableListOf<String>()
+        val manager = ViewerSessionManager(
+            onSessionRemoved = { removedIds.add(it) }
+        )
+
+        // Open 10 sessions (well beyond old 5 limit)
+        for (i in 1..10) {
+            manager.open(sampleItem("session-$i", if (i % 2 == 0) ViewerKind.PDF else ViewerKind.DOCUMENT))
+            manager.minimizeActive()
+        }
+
+        // All 10 sessions remain open; zero were silently evicted
+        assertEquals(10, manager.sessions.size)
+        assertTrue(removedIds.isEmpty())
+
+        // Individual close works cleanly
+        manager.forceClose("session-4")
+        assertEquals(9, manager.sessions.size)
+        assertEquals(listOf("session-4"), removedIds)
+        assertFalse(manager.sessions.any { it.id == "session-4" })
+
+        // Can restore oldest session-1
+        manager.restore("session-1")
+        assertEquals("session-1", manager.activeViewer?.id)
+    }
+
+    @Test
     fun poolBoundsAtFiveSessionsAndPrioritizesNonQuizForEviction() {
         val removedIds = mutableListOf<String>()
         val manager = ViewerSessionManager(

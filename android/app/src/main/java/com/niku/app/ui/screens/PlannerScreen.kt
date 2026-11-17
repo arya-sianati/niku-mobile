@@ -278,9 +278,6 @@ private fun PlannerTodoBody(state: NikuStateHolder) {
                                         brightspaceStatus = state.effectiveBrightspaceStatus(task),
                                         nowMillis = now,
                                         greyOutIfFinished = true,
-                                        onToggleManualComplete = {
-                                            state.toggleManualTaskCompletion(task.id)
-                                        },
                                         onClick = { state.openTaskDetail(task.id) }
                                     )
                                     if (idx < group.tasks.lastIndex) {
@@ -342,16 +339,29 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
         }
     }
 
-    var classesExpanded by remember { mutableStateOf(true) }
-    var tasksExpanded by remember { mutableStateOf(true) }
-    var eventsExpanded by remember { mutableStateOf(true) }
-
     var sheetClass by remember { mutableStateOf<ResolvedClassSession?>(null) }
     var sheetEvent by remember { mutableStateOf<ExternalEvent?>(null) }
 
     val classes = state.classesForCalendarDay(selectedDate)
-    val tasks = state.tasksForCalendarDay(selectedDate)
+    val academicTasks = state.academicTasksForCalendarDay(selectedDate)
+    val personalTasks = state.personalTasksForCalendarDay(selectedDate)
     val events = state.eventsForCalendarDay(selectedDate)
+
+    // Auto-collapse logic per selected date and section:
+    // 1. Classes: start collapsed if empty, or if all items have passed; otherwise default expanded.
+    val classesDefaultExpanded = classes.isNotEmpty() && !classes.all { it.isFinished }
+    val classesExpanded = state.isCalendarSectionExpanded(selectedDate, "classes", classesDefaultExpanded)
+
+    // 2. Academic Tasks: start collapsed if empty, if all items have passed, or if all tasks are completed; otherwise default expanded.
+    val academicTasksAllPassed = academicTasks.isNotEmpty() && academicTasks.all { it.dueAtMillis < now }
+    val academicTasksAllCompleted = academicTasks.isNotEmpty() && academicTasks.all { state.isTaskFinishedInPlanner(it) }
+    val tasksDefaultExpanded = academicTasks.isNotEmpty() && !academicTasksAllPassed && !academicTasksAllCompleted
+    val tasksExpanded = state.isCalendarSectionExpanded(selectedDate, "academic-tasks", tasksDefaultExpanded)
+
+    // 3. External Events: contains external calendar events AND personal planner tasks. Collapsed by default.
+    val eventsDefaultExpanded = false
+    val eventsExpanded = state.isCalendarSectionExpanded(selectedDate, "external-events", eventsDefaultExpanded)
+    val totalEventsCount = events.size + personalTasks.size
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Week navigation bar (NO month grid view!)
@@ -471,7 +481,7 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
                     title = "Classes",
                     count = classes.size,
                     expanded = classesExpanded,
-                    onToggleExpand = { classesExpanded = !classesExpanded }
+                    onToggleExpand = { state.toggleCalendarSection(selectedDate, "classes", classesDefaultExpanded) }
                 ) {
                     if (classes.isEmpty()) {
                         Text(
@@ -506,41 +516,36 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
                 }
             }
 
-            // 2. Collapsible Academic Tasks Section (incomplete keep course color; completed visible greyed)
+            // 2. Collapsible Academic Tasks Section (course-related tasks: courseId != null)
             item(key = "agenda-tasks") {
                 CollapsibleAgendaSection(
                     title = "Academic Tasks",
-                    count = tasks.size,
+                    count = academicTasks.size,
                     expanded = tasksExpanded,
-                    onToggleExpand = { tasksExpanded = !tasksExpanded }
+                    onToggleExpand = { state.toggleCalendarSection(selectedDate, "academic-tasks", tasksDefaultExpanded) }
                 ) {
-                    if (tasks.isEmpty()) {
+                    if (academicTasks.isEmpty()) {
                         Text(
-                            text = "No tasks due on this day.",
+                            text = "No course tasks due on this day.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(14.dp)
                         )
                     } else {
-                        tasks.forEachIndexed { idx, task ->
-                            val token = if (task.isPersonal) {
-                                CourseColorToken.INDIGO
-                            } else {
-                                state.courseColor(task.courseId)
-                            }
+                        academicTasks.forEachIndexed { idx, task ->
+                            val token = state.courseColor(task.courseId)
                             CompactTaskRow(
                                 task = task,
                                 courseColorToken = token,
-                                courseLabel = task.courseCode ?: "Personal",
+                                courseLabel = task.courseCode ?: "Course",
                                 isDark = isDark,
                                 isManuallyCompleted = state.isManuallyCompleted(task.id),
                                 brightspaceStatus = state.effectiveBrightspaceStatus(task),
                                 nowMillis = now,
                                 greyOutIfFinished = true,
-                                onToggleManualComplete = { state.toggleManualTaskCompletion(task.id) },
                                 onClick = { state.openTaskDetail(task.id) }
                             )
-                            if (idx < tasks.lastIndex) {
+                            if (idx < academicTasks.lastIndex) {
                                 HorizontalDivider(
                                     thickness = 0.75.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant
@@ -551,22 +556,43 @@ private fun PlannerCalendarBody(state: NikuStateHolder) {
                 }
             }
 
-            // 3. Collapsible External Events Section
+            // 3. Collapsible External Events Section (contains external calendar events AND personal tasks)
             item(key = "agenda-events") {
                 CollapsibleAgendaSection(
                     title = "External Events",
-                    count = events.size,
+                    count = totalEventsCount,
                     expanded = eventsExpanded,
-                    onToggleExpand = { eventsExpanded = !eventsExpanded }
+                    onToggleExpand = { state.toggleCalendarSection(selectedDate, "external-events", eventsDefaultExpanded) }
                 ) {
-                    if (events.isEmpty()) {
+                    if (totalEventsCount == 0) {
                         Text(
-                            text = "No external events on this day.",
+                            text = "No external events or personal tasks on this day.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(14.dp)
                         )
                     } else {
+                        // Render personal tasks first
+                        personalTasks.forEachIndexed { idx, task ->
+                            CompactTaskRow(
+                                task = task,
+                                courseColorToken = CourseColorToken.INDIGO,
+                                courseLabel = "Personal",
+                                isDark = isDark,
+                                isManuallyCompleted = state.isManuallyCompleted(task.id),
+                                brightspaceStatus = state.effectiveBrightspaceStatus(task),
+                                nowMillis = now,
+                                greyOutIfFinished = true,
+                                onClick = { state.openTaskDetail(task.id) }
+                            )
+                            if (idx < personalTasks.lastIndex || events.isNotEmpty()) {
+                                HorizontalDivider(
+                                    thickness = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+                            }
+                        }
+                        // Render external events
                         events.forEachIndexed { idx, event ->
                             CalendarEventRow(
                                 event = event,

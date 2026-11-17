@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Course
 import com.niku.app.state.ActivityFilter
@@ -40,6 +42,8 @@ import com.niku.app.ui.components.CompactTaskRow
 import com.niku.app.ui.components.GroupedSectionCard
 import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.NikuIcons
+import com.niku.app.ui.theme.accessibleInk
+import com.niku.app.ui.theme.softTint
 
 @Composable
 fun CourseActivitiesTab(
@@ -142,6 +146,56 @@ fun CourseActivitiesTab(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Discussions shortcut
+                item(key = "discussions-shortcut") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorToken.softTint(isDark),
+                        border = BorderStroke(1.dp, colorToken.accessibleInk(isDark).copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { state.openCourseDiscussions(course.id) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = NikuIcons.Chat,
+                                    contentDescription = null,
+                                    tint = colorToken.accessibleInk(isDark),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Course Discussions",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorToken.accessibleInk(isDark)
+                                    )
+                                    Text(
+                                        text = "Browse topics, post-first threads & nested replies",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open discussions",
+                                tint = colorToken.accessibleInk(isDark)
+                            )
+                        }
+                    }
+                }
+
                 item(key = "activities-list") {
                     GroupedSectionCard {
                         activities.forEachIndexed { idx, task ->
@@ -154,7 +208,6 @@ fun CourseActivitiesTab(
                                 brightspaceStatus = state.effectiveBrightspaceStatus(task),
                                 nowMillis = now,
                                 greyOutIfFinished = true,
-                                onToggleManualComplete = { state.toggleManualTaskCompletion(task.id) },
                                 onClick = { state.openTaskDetail(task.id) }
                             )
                             if (idx < activities.lastIndex) {
