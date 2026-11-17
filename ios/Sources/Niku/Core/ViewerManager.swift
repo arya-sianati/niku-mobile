@@ -5,6 +5,7 @@ public enum ViewerKind: String, Codable, CaseIterable, Hashable, Sendable {
     case document
     case video
     case web
+    case discussionDraft
 
     public var displayName: String {
         switch self {
@@ -12,6 +13,7 @@ public enum ViewerKind: String, Codable, CaseIterable, Hashable, Sendable {
         case .document: return "Document"
         case .video: return "Video"
         case .web: return "Web"
+        case .discussionDraft: return "Reply Draft"
         }
     }
 
@@ -21,6 +23,7 @@ public enum ViewerKind: String, Codable, CaseIterable, Hashable, Sendable {
         case .document: return "doc.text.fill"
         case .video: return "play.rectangle.fill"
         case .web: return "globe"
+        case .discussionDraft: return "bubble.left.and.text.bubble.right.fill"
         }
     }
 }
@@ -38,6 +41,11 @@ public struct ViewerResource: Identifiable, Codable, Equatable, Hashable, Sendab
     public let requiresLockDownBrowser: Bool
     public let simulateUnsupportedFormat: Bool
     public let isQuizOrFormCandidate: Bool
+    public let topicId: String?
+    public let threadId: String?
+    public let replyTargetId: String?
+    public let replyTargetAuthor: String?
+    public let draftText: String?
 
     public init(
         id: String,
@@ -46,12 +54,17 @@ public struct ViewerResource: Identifiable, Codable, Equatable, Hashable, Sendab
         kind: ViewerKind,
         courseId: String? = nil,
         courseColor: CourseColorToken? = nil,
-        urlString: String,
+        urlString: String = "",
         summary: String = "",
         bodyNotes: String = "",
         requiresLockDownBrowser: Bool = false,
         simulateUnsupportedFormat: Bool = false,
-        isQuizOrFormCandidate: Bool = false
+        isQuizOrFormCandidate: Bool = false,
+        topicId: String? = nil,
+        threadId: String? = nil,
+        replyTargetId: String? = nil,
+        replyTargetAuthor: String? = nil,
+        draftText: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -65,6 +78,11 @@ public struct ViewerResource: Identifiable, Codable, Equatable, Hashable, Sendab
         self.requiresLockDownBrowser = requiresLockDownBrowser
         self.simulateUnsupportedFormat = simulateUnsupportedFormat
         self.isQuizOrFormCandidate = isQuizOrFormCandidate
+        self.topicId = topicId
+        self.threadId = threadId
+        self.replyTargetId = replyTargetId
+        self.replyTargetAuthor = replyTargetAuthor
+        self.draftText = draftText
     }
 
     public static func viewerKind(for contentKind: ContentItemKind) -> ViewerKind {
@@ -166,6 +184,34 @@ public struct ViewerResource: Identifiable, Codable, Equatable, Hashable, Sendab
             requiresLockDownBrowser: activity.requiresLockDownBrowser,
             simulateUnsupportedFormat: false,
             isQuizOrFormCandidate: !activity.requiresLockDownBrowser
+        )
+    }
+
+    public static func discussionDraft(
+        draft: DiscussionDraftItem,
+        course: Course?,
+        color: CourseColorToken?
+    ) -> ViewerResource {
+        let courseCode = course?.code ?? draft.courseId.uppercased()
+        let idKey = draft.key.hasPrefix("draft:") ? draft.key : "draft:\(draft.key)"
+        return ViewerResource(
+            id: idKey,
+            title: "Reply draft · \(courseCode)",
+            subtitle: draft.draftText,
+            kind: .discussionDraft,
+            courseId: draft.courseId,
+            courseColor: color,
+            urlString: "draft://\(draft.courseId)/\(draft.topicId)/\(draft.threadId)",
+            summary: draft.draftText,
+            bodyNotes: draft.replyTargetAuthor.map { "Replying to \($0)" } ?? "Reply to thread",
+            requiresLockDownBrowser: false,
+            simulateUnsupportedFormat: false,
+            isQuizOrFormCandidate: false,
+            topicId: draft.topicId,
+            threadId: draft.threadId,
+            replyTargetId: draft.replyTargetId,
+            replyTargetAuthor: draft.replyTargetAuthor,
+            draftText: draft.draftText
         )
     }
 }
@@ -271,6 +317,8 @@ public struct ViewerStatePayload: Codable, Equatable, Sendable {
                 return webPageTitle
             }
             return "Web Session"
+        case .discussionDraft:
+            return "Reply draft"
         }
     }
 }
@@ -340,6 +388,18 @@ public struct ViewerStackState: Equatable, Sendable {
         minimizedSessions.first
     }
 
+    public mutating func registerOrUpdateSession(_ session: ViewerSession) {
+        if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
+            sessions[idx] = session
+        } else {
+            sessions.append(session)
+        }
+    }
+
+    public mutating func removeSessions(where predicate: (ViewerSession) -> Bool) {
+        sessions.removeAll(where: predicate)
+    }
+
     public mutating func open(_ resource: ViewerResource, at now: Date = Date()) -> ViewerOpenResult {
         if let existingIndex = sessions.firstIndex(where: { $0.id == resource.id }) {
             sessions[existingIndex].lastAccessedAt = now
@@ -397,6 +457,18 @@ public struct ViewerStackState: Equatable, Sendable {
         }
 
         let session = sessions[index]
+        if session.resource.kind == .discussionDraft {
+            let courseLabel: String
+            if session.resource.title.contains("·") {
+                courseLabel = session.resource.title.components(separatedBy: "·").last?.trimmingCharacters(in: .whitespaces) ?? (session.resource.courseId?.uppercased() ?? "this course")
+            } else {
+                courseLabel = session.resource.courseId?.uppercased() ?? "this course"
+            }
+            return .requiresConfirmation(
+                session: session,
+                message: "Are you sure you want to discard your unsent reply draft for \(courseLabel)?"
+            )
+        }
         if session.state.hasActiveQuizOrForm {
             return .requiresConfirmation(
                 session: session,

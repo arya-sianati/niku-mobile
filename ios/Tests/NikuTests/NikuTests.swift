@@ -1881,4 +1881,85 @@ struct Phase18Tests {
             Issue.record("Expected discussionTopic route for act-engl2100-peer, got \(activityRoute)")
         }
     }
+
+    @Test("6. Phase 1.8.1: Shared Course Header, End-to-End Video Playback & Unified Discussion Draft Sessions")
+    func testPhase181Enhancements() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // 1. Playable MP4 and verified YouTube video in demo data
+        guard let videoItem = store.contentItem(id: "cnt-cs4120-video") else {
+            Issue.record("Content item cnt-cs4120-video not found")
+            return
+        }
+        #expect(videoItem.urlString.hasPrefix("https://commondatastorage.googleapis.com"))
+        #expect(videoItem.urlString.hasSuffix(".mp4"))
+        #expect(videoItem.durationOrSizeLabel.contains("MP4 Video"))
+
+        let videoAnn = store.announcements(forCourseId: "engl2100").first { $0.id == "ann-engl2100-1" }
+        #expect(videoAnn?.attachments.first?.url == "https://www.youtube.com/watch?v=kJQP7kiw5Fk")
+        #expect(YouTubeVideoHelper.extractId(from: videoAnn?.attachments.first?.url ?? "") == "kJQP7kiw5Fk")
+
+        // 2. ViewerKind.discussionDraft & ViewerResource
+        let draft = DiscussionDraftItem(
+            key: "draft:cs4120:top-cs4120-welcome:thr-welcome-1:root",
+            courseId: "cs4120",
+            topicId: "top-cs4120-welcome",
+            threadId: "thr-welcome-1",
+            replyTargetId: nil,
+            text: "My insightful reply text",
+            replyTargetAuthor: nil
+        )
+        let resource = ViewerResource.discussionDraft(draft: draft, course: store.course(id: "cs4120"), color: store.courseColor(for: "cs4120"))
+        #expect(resource.kind == .discussionDraft)
+        #expect(resource.id == "draft:cs4120:top-cs4120-welcome:thr-welcome-1:root")
+        #expect(resource.title == "Reply draft · CS 4120")
+        #expect(resource.subtitle == "My insightful reply text")
+        #expect(resource.topicId == "top-cs4120-welcome")
+        #expect(resource.threadId == "thr-welcome-1")
+        #expect(resource.draftText == "My insightful reply text")
+
+        // 3. Discussion draft in ViewerStackState
+        var stack = ViewerStackState()
+        let openResult = stack.open(resource, at: ref)
+        #expect(openResult.activeSession.resource.kind == .discussionDraft)
+        #expect(stack.activeSessionId == resource.id)
+
+        // Minimize active draft session
+        stack.minimizeActive(at: ref.addingTimeInterval(10))
+        #expect(stack.activeSessionId == nil)
+        #expect(stack.minimizedSessions.count == 1)
+        #expect(stack.minimizedSessions.first?.resource.kind == .discussionDraft)
+
+        // Open another regular PDF session
+        let pdfResource = ViewerResource(
+            id: "content:cnt-pdf",
+            title: "Lecture Notes",
+            subtitle: "CS 4120 • 2 MB",
+            kind: .pdf,
+            urlString: "https://brightspace.ucm.demo/notes.pdf"
+        )
+        _ = stack.open(pdfResource, at: ref.addingTimeInterval(20))
+        stack.minimizeActive(at: ref.addingTimeInterval(30))
+
+        // Both coexist in minimizedSessions with most-recent ordering
+        #expect(stack.minimizedSessions.count == 2)
+        #expect(stack.minimizedSessions.first?.id == "content:cnt-pdf")
+        #expect(stack.minimizedSessions.last?.id == resource.id)
+
+        // Close draft triggers confirmation disposition
+        let closeDisp = stack.requestClose(sessionId: resource.id)
+        switch closeDisp {
+        case .requiresConfirmation(let session, let message):
+            #expect(session.id == resource.id)
+            #expect(message.contains("Are you sure you want to discard your unsent reply draft for CS 4120?"))
+        default:
+            Issue.record("Expected requiresConfirmation disposition for discussion draft close")
+        }
+
+        // Force close confirms eviction
+        stack.confirmForceClose(sessionId: resource.id)
+        #expect(stack.minimizedSessions.count == 1)
+        #expect(stack.minimizedSessions.first?.id == "content:cnt-pdf")
+    }
 }

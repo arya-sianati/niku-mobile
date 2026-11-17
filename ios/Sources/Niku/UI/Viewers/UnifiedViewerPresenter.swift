@@ -71,9 +71,59 @@ public final class ViewerManager {
         stack.minimizeActive(at: Date())
     }
 
+    public var onRestoreDiscussionDraft: ((DiscussionDraftItem) -> Void)?
+
     public func restore(sessionId: String) {
         showSwitcherSheet = false
+        if let session = stack.sessions.first(where: { $0.id == sessionId }),
+           session.resource.kind == .discussionDraft,
+           let topicId = session.resource.topicId,
+           let threadId = session.resource.threadId,
+           let courseId = session.resource.courseId {
+            let key = session.resource.id.components(separatedBy: "draft:").last ?? session.resource.id
+            let draft = DiscussionDraftItem(
+                key: key,
+                courseId: courseId,
+                topicId: topicId,
+                threadId: threadId,
+                replyTargetId: session.resource.replyTargetId,
+                text: session.resource.draftText ?? session.resource.summary,
+                replyTargetAuthor: session.resource.replyTargetAuthor
+            )
+            onRestoreDiscussionDraft?(draft)
+            return
+        }
         stack.restore(sessionId: sessionId, at: Date())
+    }
+
+    public func registerDiscussionDraft(_ draft: DiscussionDraftItem, course: Course?, color: CourseColorToken?) {
+        let resource = ViewerResource.discussionDraft(draft: draft, course: course, color: color)
+        let session = ViewerSession(resource: resource, openedAt: Date(), lastAccessedAt: Date())
+        stack.registerOrUpdateSession(session)
+    }
+
+    public func removeDiscussionDraft(forKey key: String) {
+        let targetId = "draft:\(key)"
+        stack.removeSessions { $0.id == targetId || $0.id.hasSuffix(key) }
+        if stack.activeSessionId == targetId {
+            stack.minimizeActive()
+        }
+    }
+
+    public func syncDiscussionDrafts(from store: NikuStore) {
+        let drafts = store.activeDiscussionDrafts
+        let activeKeys = Set(drafts.map { $0.key.hasPrefix("draft:") ? $0.key : "draft:\($0.key)" })
+        stack.removeSessions { session in
+            if session.resource.kind == .discussionDraft {
+                return !activeKeys.contains(session.id)
+            }
+            return false
+        }
+        for draft in drafts {
+            let course = store.course(id: draft.courseId)
+            let color = store.courseColor(for: draft.courseId)
+            registerDiscussionDraft(draft, course: course, color: color)
+        }
     }
 
     public func updateState(for sessionId: String, _ mutate: (inout ViewerStatePayload) -> Void) {
@@ -92,8 +142,20 @@ public final class ViewerManager {
     public func confirmForceClose() {
         guard let target = closeConfirmationTarget else { return }
         closeConfirmationTarget = nil
-        stack.confirmForceClose(sessionId: target.session.id)
-        destroyRetainedResources(for: target.session.id)
+        let sessionId = target.session.id
+        stack.confirmForceClose(sessionId: sessionId)
+        destroyRetainedResources(for: sessionId)
+
+        if target.session.resource.kind == .discussionDraft {
+            let key = target.session.resource.id.components(separatedBy: "draft:").last ?? target.session.resource.id
+            store?.clearDiscussionDraft(forKey: key)
+            if let threadId = target.session.resource.threadId {
+                store?.clearDiscussionDraft(forKey: "reply-\(threadId)")
+                if let targetId = target.session.resource.replyTargetId {
+                    store?.clearDiscussionDraft(forKey: "reply-\(threadId)-\(targetId)")
+                }
+            }
+        }
     }
 
     public func cancelForceClose() {
@@ -361,6 +423,8 @@ struct UnifiedViewerOverlay: View {
                     NativeVideoViewer(session: session, viewerManager: viewerManager, store: store)
                 case .web:
                     NativeWebViewer(session: session, viewerManager: viewerManager)
+                case .discussionDraft:
+                    EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -455,9 +519,6 @@ public struct TelegramMinimizedViewerDock: View {
     public var store: NikuStore? = nil
     public var onRestoreDraft: ((DiscussionDraftItem) -> Void)? = nil
 
-    @State private var draftToDiscard: DiscussionDraftItem? = nil
-    @State private var showingDiscardDraftAlert: Bool = false
-
     public init(
         viewerManager: ViewerManager,
         store: NikuStore? = nil,
@@ -469,56 +530,13 @@ public struct TelegramMinimizedViewerDock: View {
     }
 
     public var body: some View {
-        let drafts = store?.activeDiscussionDrafts ?? []
         let minimized = viewerManager.stack.minimizedSessions
-        let totalCount = drafts.count + minimized.count
+        let totalCount = minimized.count
 
-        if let firstDraft = drafts.first, let store {
-            let course = store.course(id: firstDraft.courseId)
-            let courseCode = course?.code ?? firstDraft.courseId.uppercased()
-            let colorToken = store.courseColor(for: firstDraft.courseId)
-
-            MinimizedDraftDockRow(
-                draft: firstDraft,
-                courseCode: courseCode,
-                color: colorToken,
-                totalCount: totalCount,
-                onRestore: { onRestoreDraft?(firstDraft) },
-                onOpenSwitcher: { viewerManager.showSwitcherSheet = true },
-                onDiscard: {
-                    draftToDiscard = firstDraft
-                    showingDiscardDraftAlert = true
-                }
-            )
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .background(NikuTheme.cardBackground)
-            .overlay(
-                Rectangle()
-                    .frame(height: 0.5)
-                    .foregroundStyle(Color.primary.opacity(0.08)),
-                alignment: .top
-            )
-            .alert("Discard Draft?", isPresented: $showingDiscardDraftAlert, presenting: draftToDiscard) { draft in
-                Button("Discard Draft", role: .destructive) {
-                    store.clearDiscussionDraft(forKey: draft.key)
-                    store.clearDiscussionDraft(forKey: "reply-\(draft.threadId)")
-                    if let target = draft.replyTargetId {
-                        store.clearDiscussionDraft(forKey: "reply-\(draft.threadId)-\(target)")
-                    }
-                    draftToDiscard = nil
-                }
-                Button("Keep Draft", role: .cancel) {
-                    draftToDiscard = nil
-                }
-            } message: { draft in
-                let c = store.course(id: draft.courseId)?.code ?? draft.courseId.uppercased()
-                Text("Are you sure you want to discard your unsent reply draft for \(c)?")
-            }
-        } else if let recent = minimized.first {
+        if let recent = minimized.first {
             HStack(spacing: 12) {
                 Button {
-                    viewerManager.showSwitcherSheet = true
+                    viewerManager.restore(sessionId: recent.id)
                 } label: {
                     HStack(spacing: 10) {
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -534,7 +552,7 @@ public struct TelegramMinimizedViewerDock: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text(recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle)
+                            Text(recent.resource.kind == .discussionDraft ? recent.resource.subtitle : (recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle))
                                 .font(.caption2)
                                 .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
                                 .lineLimit(1)
@@ -543,23 +561,29 @@ public struct TelegramMinimizedViewerDock: View {
                         Spacer(minLength: 4)
 
                         if totalCount > 1 {
-                            HStack(spacing: 4) {
-                                Image(systemName: "square.stack.fill")
-                                    .font(.caption2)
-                                Text("\(totalCount)")
-                                    .font(.caption2.weight(.bold))
+                            Button {
+                                viewerManager.showSwitcherSheet = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "square.stack.fill")
+                                        .font(.caption2)
+                                    Text("\(totalCount)")
+                                        .font(.caption2.weight(.bold))
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.accentColor.opacity(0.12))
+                                .foregroundStyle(Color.accentColor)
+                                .clipShape(Capsule())
                             }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.12))
-                            .foregroundStyle(Color.accentColor)
-                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Open multi-session switcher (\(totalCount) sessions)")
                         }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Minimized viewers: \(recent.resource.title). Tap to open switcher sheet.")
+                .accessibilityLabel("Dock item: \(recent.resource.title). Tap to restore.")
 
                 Button {
                     viewerManager.requestClose(sessionId: recent.id)
@@ -574,7 +598,7 @@ public struct TelegramMinimizedViewerDock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close \(recent.resource.title)")
+                .accessibilityLabel("Close or discard \(recent.resource.title)")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -597,59 +621,31 @@ struct MinimizedViewersSwitcherSheet: View {
     var onRestoreDraft: ((DiscussionDraftItem) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @State private var draftToDiscard: DiscussionDraftItem? = nil
-    @State private var showingDiscardDraftAlert: Bool = false
 
     var body: some View {
         NavigationStack {
             List {
-                let drafts = store?.activeDiscussionDrafts ?? []
-                if drafts.isEmpty && viewerManager.stack.minimizedSessions.isEmpty {
+                if viewerManager.stack.minimizedSessions.isEmpty {
                     Text("No minimized viewers or drafts.")
                         .foregroundStyle(.secondary)
                 } else {
-                    if let store, !drafts.isEmpty {
-                        Section("Reply Drafts (\(drafts.count))") {
-                            ForEach(drafts) { draft in
-                                let course = store.course(id: draft.courseId)
-                                let courseCode = course?.code ?? draft.courseId.uppercased()
-                                let color = store.courseColor(for: draft.courseId)
-                                MinimizedDraftSwitcherRow(
-                                    draft: draft,
-                                    courseCode: courseCode,
-                                    color: color,
-                                    onRestore: {
-                                        onRestoreDraft?(draft)
-                                        dismiss()
-                                    },
-                                    onDiscard: {
-                                        draftToDiscard = draft
-                                        showingDiscardDraftAlert = true
-                                    }
-                                )
-                            }
+                    Section {
+                        ForEach(viewerManager.stack.minimizedSessions) { session in
+                            MinimizedSessionSwitcherRow(
+                                session: session,
+                                onRestore: {
+                                    viewerManager.restore(sessionId: session.id)
+                                    dismiss()
+                                },
+                                onClose: {
+                                    viewerManager.requestClose(sessionId: session.id)
+                                }
+                            )
                         }
-                    }
-
-                    if !viewerManager.stack.minimizedSessions.isEmpty {
-                        Section {
-                            ForEach(viewerManager.stack.minimizedSessions) { session in
-                                MinimizedSessionSwitcherRow(
-                                    session: session,
-                                    onRestore: {
-                                        viewerManager.restore(sessionId: session.id)
-                                        dismiss()
-                                    },
-                                    onClose: {
-                                        viewerManager.requestClose(sessionId: session.id)
-                                    }
-                                )
-                            }
-                        } header: {
-                            Text("Minimized Viewers (\(viewerManager.stack.minimizedSessions.count))")
-                        } footer: {
-                            Text("Minimized viewers and discussion reply drafts are retained without limit until explicitly closed or discarded. Unsaved quiz responses do not survive app termination.")
-                        }
+                    } header: {
+                        Text("Dock Sessions (\(viewerManager.stack.minimizedSessions.count))")
+                    } footer: {
+                        Text("Minimized viewers and discussion reply drafts are retained without limit until explicitly closed or discarded. Unsaved quiz responses do not survive app termination.")
                     }
                 }
             }
@@ -661,22 +657,6 @@ struct MinimizedViewersSwitcherSheet: View {
                 }
             }
             .activeQuizCloseAlert(viewerManager: viewerManager, isActiveContext: viewerManager.showSwitcherSheet)
-            .alert("Discard Draft?", isPresented: $showingDiscardDraftAlert, presenting: draftToDiscard) { draft in
-                Button("Discard Draft", role: .destructive) {
-                    store?.clearDiscussionDraft(forKey: draft.key)
-                    store?.clearDiscussionDraft(forKey: "reply-\(draft.threadId)")
-                    if let target = draft.replyTargetId {
-                        store?.clearDiscussionDraft(forKey: "reply-\(draft.threadId)-\(target)")
-                    }
-                    draftToDiscard = nil
-                }
-                Button("Keep Draft", role: .cancel) {
-                    draftToDiscard = nil
-                }
-            } message: { draft in
-                let c = store?.course(id: draft.courseId)?.code ?? draft.courseId.uppercased()
-                Text("Are you sure you want to discard your unsent reply draft for \(c)?")
-            }
         }
     }
 }
@@ -854,8 +834,13 @@ struct ActiveQuizCloseAlertModifier: ViewModifier {
     let isActiveContext: Bool
 
     func body(content: Content) -> some View {
+        let isDraft = viewerManager.closeConfirmationTarget?.session.resource.kind == .discussionDraft
+        let alertTitle = isDraft ? "Discard Draft?" : "Active Quiz or Form"
+        let discardButton = isDraft ? "Discard Draft" : "Discard Responses"
+        let keepButton = isDraft ? "Keep Draft" : "Keep Open"
+
         content.alert(
-            "Active Quiz or Form",
+            alertTitle,
             isPresented: Binding(
                 get: { isActiveContext && viewerManager.closeConfirmationTarget != nil },
                 set: { presented in
@@ -866,10 +851,10 @@ struct ActiveQuizCloseAlertModifier: ViewModifier {
             ),
             presenting: isActiveContext ? viewerManager.closeConfirmationTarget : nil
         ) { _ in
-            Button("Discard & Close", role: .destructive) {
+            Button(discardButton, role: .destructive) {
                 viewerManager.confirmForceClose()
             }
-            Button("Keep Open", role: .cancel) {
+            Button(keepButton, role: .cancel) {
                 viewerManager.cancelForceClose()
             }
         } message: { target in

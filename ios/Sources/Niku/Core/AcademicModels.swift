@@ -622,7 +622,9 @@ public struct DiscussionDraftItem: Identifiable, Codable, Equatable, Hashable, S
     public let threadId: String
     public let replyTargetId: String?
     public let text: String
+    public let replyTargetAuthor: String?
     public var id: String { key }
+    public var draftText: String { text }
 
     public init(
         key: String,
@@ -630,7 +632,8 @@ public struct DiscussionDraftItem: Identifiable, Codable, Equatable, Hashable, S
         topicId: String,
         threadId: String,
         replyTargetId: String?,
-        text: String
+        text: String,
+        replyTargetAuthor: String? = nil
     ) {
         self.key = key
         self.courseId = courseId
@@ -638,6 +641,7 @@ public struct DiscussionDraftItem: Identifiable, Codable, Equatable, Hashable, S
         self.threadId = threadId
         self.replyTargetId = replyTargetId
         self.text = text
+        self.replyTargetAuthor = replyTargetAuthor
     }
 }
 

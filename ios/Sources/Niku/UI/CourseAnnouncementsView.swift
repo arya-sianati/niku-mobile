@@ -14,6 +14,7 @@ public struct CourseAnnouncementsListView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isRefreshing: Bool = false
+    @State private var selectedCategory: CourseCategoryTab = .more
 
     #if os(iOS)
     public init(store: NikuStore, courseId: String, viewerManager: ViewerManager? = nil) {
@@ -32,74 +33,121 @@ public struct CourseAnnouncementsListView: View {
         let course = store.course(id: courseId)
         let announcements = store.announcements(forCourseId: courseId)
         let colorToken = store.courseColor(for: courseId)
+        let isFavorite = store.isCourseFavorite(courseId)
 
-        List {
-            if announcements.isEmpty {
-                Section {
-                    VStack(spacing: 12) {
-                        Image(systemName: "megaphone")
-                            .font(.system(size: 40))
-                            .foregroundStyle(.secondary)
-                        Text("No Announcements")
-                            .font(.headline)
-                        Text("No news or announcements have been posted for \(course?.code ?? "this course") yet.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 32)
-                }
-            } else {
-                Section {
-                    ForEach(announcements) { announcement in
-                        NavigationLink(value: AppRoute.announcementDetail(courseId: courseId, announcementId: announcement.id)) {
-                            AnnouncementRowView(announcement: announcement, colorToken: colorToken)
+        VStack(spacing: 0) {
+            // Shared course header remains visible above category tabs
+            if let course {
+                CourseSharedHeader(
+                    course: course,
+                    accentToken: colorToken,
+                    onBackToCourses: {
+                        dismiss()
+                    },
+                    isFavorite: isFavorite,
+                    onToggleFavorite: {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            store.toggleCourseFavorite(courseId: course.id)
                         }
                     }
-                } header: {
-                    Text("Announcements (\(announcements.count))")
-                } footer: {
-                    Text("Announcements are synchronized from Brightspace News feed (GET /d2l/api/le/{version}/\(courseId)/news/).")
-                }
-            }
-        }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #endif
-        .refreshable {
-            isRefreshing = true
-            await store.synchronize(force: true)
-            isRefreshing = false
-        }
-        .navigationTitle("Announcements")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
+                )
+
+                CourseCategoryBar(
+                    selectedCategory: $selectedCategory,
+                    accentToken: colorToken,
+                    onSelect: { cat in
+                        if cat != .more {
+                            dismiss()
+                        }
+                    }
+                )
+
+                Divider()
+
+                // Announcements Local Subscreen Header (Back to More)
+                HStack(alignment: .center, spacing: 8) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                            Text("More")
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(colorToken.textColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to Course More")
+
+                    Spacer()
+
+                    Text("Announcements")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+
+                    Spacer()
+
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                         Text("More")
                     }
+                    .font(.subheadline)
+                    .opacity(0)
+                    .accessibilityHidden(true)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(NikuTheme.cardBackground)
+
+                Divider()
             }
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text("Announcements")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    if let course {
-                        Text(course.code)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+
+            List {
+                if announcements.isEmpty {
+                    Section {
+                        VStack(spacing: 12) {
+                            Image(systemName: "megaphone")
+                                .font(.system(size: 40))
+                                .foregroundStyle(.secondary)
+                            Text("No Announcements")
+                                .font(.headline)
+                            Text("No news or announcements have been posted for \(course?.code ?? "this course") yet.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                    }
+                } else {
+                    Section {
+                        ForEach(announcements) { announcement in
+                            NavigationLink(value: AppRoute.announcementDetail(courseId: courseId, announcementId: announcement.id)) {
+                                AnnouncementRowView(announcement: announcement, colorToken: colorToken)
+                            }
+                        }
+                    } header: {
+                        Text("Announcements (\(announcements.count))")
+                    } footer: {
+                        Text("Announcements are synchronized from Brightspace News feed (GET /d2l/api/le/{version}/\(courseId)/news/).")
                     }
                 }
             }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
+            .refreshable {
+                isRefreshing = true
+                await store.synchronize(force: true)
+                isRefreshing = false
+            }
         }
+        .background(NikuTheme.groupedBackground)
+        .navigationTitle(course?.code ?? "Announcements")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        #endif
     }
 }
 
@@ -208,6 +256,8 @@ public struct AnnouncementDetailView: View {
     #endif
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedCategory: CourseCategoryTab = .more
 
     #if os(iOS)
     public init(store: NikuStore, courseId: String, announcementId: String, viewerManager: ViewerManager? = nil) {
@@ -228,8 +278,74 @@ public struct AnnouncementDetailView: View {
         let announcement = store.announcement(id: announcementId)
         let course = store.course(id: courseId)
         let colorToken = store.courseColor(for: courseId)
+        let isFavorite = store.isCourseFavorite(courseId)
 
-        ScrollView {
+        VStack(spacing: 0) {
+            // Shared course header remains visible above category tabs
+            if let course {
+                CourseSharedHeader(
+                    course: course,
+                    accentToken: colorToken,
+                    onBackToCourses: {
+                        dismiss()
+                    },
+                    isFavorite: isFavorite,
+                    onToggleFavorite: {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            store.toggleCourseFavorite(courseId: course.id)
+                        }
+                    }
+                )
+
+                CourseCategoryBar(
+                    selectedCategory: $selectedCategory,
+                    accentToken: colorToken,
+                    onSelect: { cat in
+                        dismiss()
+                    }
+                )
+
+                Divider()
+
+                // Announcement Local Subscreen Header (Back to Announcements list)
+                HStack(alignment: .center, spacing: 8) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                            Text("Announcements")
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(colorToken.textColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to Announcements list")
+
+                    Spacer()
+
+                    Text("Announcement")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+
+                    Spacer()
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Announcements")
+                    }
+                    .font(.subheadline)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(NikuTheme.cardBackground)
+
+                Divider()
+            }
+
+            ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if let announcement {
                     // Header card
@@ -358,23 +474,13 @@ public struct AnnouncementDetailView: View {
             }
             .padding(16)
         }
+        }
         .background(NikuTheme.groupedBackground)
-        .navigationTitle("Announcement")
+        .navigationTitle(course?.code ?? "Announcement")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         #endif
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Announcements")
-                    }
-                }
-            }
-        }
         .onAppear {
             store.markAnnouncementAsRead(id: announcementId)
         }

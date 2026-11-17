@@ -442,11 +442,15 @@ struct YouTubeEmbeddedPlayerView: View {
                     Spacer()
                     if let url = URL(string: externalURLString) {
                         Button {
-                            UIApplication.shared.open(url)
+                            if let appURL = URL(string: "youtube://watch?v=\(videoId)"), UIApplication.shared.canOpenURL(appURL) {
+                                UIApplication.shared.open(appURL)
+                            } else {
+                                UIApplication.shared.open(url)
+                            }
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: "safari")
-                                Text("Open in Safari")
+                                Image(systemName: "arrow.up.right.video.fill")
+                                Text("Open in YouTube / Safari")
                             }
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 10)
@@ -458,7 +462,7 @@ struct YouTubeEmbeddedPlayerView: View {
                     }
                 }
 
-                Text("Official YouTube IFrame Player (embed/\(videoId)?enablejsapi=1) • If playback is restricted by the content owner, tap 'Open in Safari'.")
+                Text("Official YouTube IFrame Player (embed/\(videoId)?enablejsapi=1&origin=https://localhost) • If playback is restricted by the content owner, tap 'Open in YouTube / Safari'.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -480,7 +484,7 @@ private struct YouTubeWebViewRepresentable: UIViewRepresentable {
         webView.isOpaque = false
         webView.scrollView.isScrollEnabled = false
 
-        let embedURLString = "https://www.youtube.com/embed/\(videoId)?enablejsapi=1&playsinline=1&rel=0"
+        let embedURLString = "https://www.youtube.com/embed/\(videoId)?enablejsapi=1&playsinline=1&rel=0&origin=https://localhost"
         let html = """
         <!DOCTYPE html>
         <html>
@@ -662,12 +666,28 @@ struct NativeVideoViewer: View {
         isLoading = true
         loadError = nil
         do {
-            let url = try await DemoMediaCacheService.demoVideoURL(
-                for: session.resource,
-                cacheDirectory: viewerManager.cacheDirectoryURL
-            )
-            store.refreshDiskCacheSize()
+            let url: URL
+            let rawURL = session.resource.urlString
+            if let parsedURL = URL(string: rawURL),
+               (parsedURL.scheme == "http" || parsedURL.scheme == "https" || parsedURL.isFileURL),
+               !rawURL.contains("example.edu") {
+                url = parsedURL
+            } else {
+                url = try await DemoMediaCacheService.demoVideoURL(
+                    for: session.resource,
+                    cacheDirectory: viewerManager.cacheDirectoryURL
+                )
+                store.refreshDiskCacheSize()
+            }
             let acquiredPlayer = viewerManager.retainedVideoPlayer(for: session.id, url: url)
+
+            // Check if player item failed
+            if let item = acquiredPlayer.currentItem, item.status == .failed {
+                self.loadError = item.error?.localizedDescription ?? "Video stream playback failed"
+                self.isLoading = false
+                return
+            }
+
             let savedSeconds = session.state.videoPlaybackSeconds
             if savedSeconds > 0.2 {
                 let targetTime = CMTime(seconds: savedSeconds, preferredTimescale: 600)

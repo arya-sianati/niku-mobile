@@ -71,8 +71,7 @@ public struct MainTabView: View {
                 // 3. Minimized viewer dock & discussion reply draft dock (Telegram-style dock docked below tabs)
                 #if os(iOS)
                 let hasMinimized = !viewerManager.stack.minimizedSessions.isEmpty
-                let hasDrafts = !store.activeDiscussionDrafts.isEmpty
-                if (viewerManager.stack.activeSession == nil && hasMinimized) || hasDrafts {
+                if viewerManager.stack.activeSession == nil && hasMinimized {
                     TelegramMinimizedViewerDock(
                         viewerManager: viewerManager,
                         store: store,
@@ -118,6 +117,15 @@ public struct MainTabView: View {
             viewerManager: viewerManager,
             isActiveContext: viewerManager.stack.activeSession == nil && !viewerManager.showSwitcherSheet
         )
+        .onAppear {
+            viewerManager.onRestoreDiscussionDraft = { draft in
+                restoreDiscussionDraft(draft)
+            }
+            viewerManager.syncDiscussionDrafts(from: store)
+        }
+        .onChange(of: store.persistedState.discussionDrafts) { _, _ in
+            viewerManager.syncDiscussionDrafts(from: store)
+        }
         #endif
     }
 

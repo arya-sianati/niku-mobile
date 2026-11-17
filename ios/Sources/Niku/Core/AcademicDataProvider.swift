@@ -357,7 +357,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 courseId: "engl2100",
                 title: "[Fictional Demo] Technical Presentation Delivery Walkthrough Video",
                 body: "Watch the video guide on slide pacing, vocal delivery, and proposal structure before submitting your recorded team presentation.",
-                bodyHtml: "<p>Watch this video walkthrough on effective technical proposal pitches before your team presentation: <a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\">Presentation Video</a>.</p>",
+                bodyHtml: "<p>Watch this video walkthrough on effective technical proposal pitches before your team presentation: <a href=\"https://www.youtube.com/watch?v=kJQP7kiw5Fk\">Presentation Video</a>.</p>",
                 authorName: "Prof. Hannah Miller",
                 authorRole: "Instructor",
                 publishedAt: date(dayOffset: -1, hour: 10, minute: 20, from: startOfToday),
@@ -368,7 +368,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                         name: "Technical_Presentation_Delivery.mp4",
                         sizeBytes: 15728640,
                         type: "video/mp4",
-                        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                        url: "https://www.youtube.com/watch?v=kJQP7kiw5Fk"
                     )
                 ],
                 isRead: false
@@ -480,8 +480,8 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 title: "Walkthrough: Decoupling Store State from Views",
                 kind: .video,
                 summary: "Recorded coding walkthrough demonstrating pure Swift domain engines and cross-platform Swift Testing.",
-                urlString: "https://example.edu/demo/cs4120/store-walkthrough.mp4",
-                durationOrSizeLabel: "0:06 Sample • Video",
+                urlString: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+                durationOrSizeLabel: "9:56 • MP4 Video",
                 updatedAt: date(dayOffset: -2, hour: 11, minute: 0, from: startOfToday),
                 defaultCompleted: true
             ),

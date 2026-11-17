@@ -23,12 +23,22 @@ public struct CourseDetailView: View {
         VStack(spacing: 0) {
             // Clean native header with course code, course name, and subtle course-color accent
             if let course {
-                cleanCourseHeader(course: course, accentToken: accentToken)
+                CourseSharedHeader(
+                    course: course,
+                    accentToken: accentToken,
+                    onBackToCourses: { dismiss() },
+                    isFavorite: isFavorite,
+                    onToggleFavorite: {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            store.toggleCourseFavorite(courseId: course.id)
+                        }
+                    }
+                )
             }
 
             // Category Navigation: Apple Mail-inspired adaptive horizontal bar
             // Selected: icon + text label. Unselected: compact icons. ONE horizontal bar only.
-            categoryBar(accentToken: accentToken)
+            CourseCategoryBar(selectedCategory: $selectedCategory, accentToken: accentToken)
 
             Divider()
 
@@ -111,11 +121,37 @@ public struct CourseDetailView: View {
             }
         }
     }
+}
 
-    private func cleanCourseHeader(course: Course, accentToken: CourseColorToken) -> some View {
+/// Shared native course header with back navigation, color accent bar, course metadata, title, and actions.
+public struct CourseSharedHeader: View {
+    public let course: Course
+    public let accentToken: CourseColorToken
+    public let onBackToCourses: () -> Void
+    public var isFavorite: Bool
+    public var onToggleFavorite: (() -> Void)?
+    public var onOpenCourseInfo: (() -> Void)?
+
+    public init(
+        course: Course,
+        accentToken: CourseColorToken,
+        onBackToCourses: @escaping () -> Void,
+        isFavorite: Bool = false,
+        onToggleFavorite: (() -> Void)? = nil,
+        onOpenCourseInfo: (() -> Void)? = nil
+    ) {
+        self.course = course
+        self.accentToken = accentToken
+        self.onBackToCourses = onBackToCourses
+        self.isFavorite = isFavorite
+        self.onToggleFavorite = onToggleFavorite
+        self.onOpenCourseInfo = onOpenCourseInfo
+    }
+
+    public var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Button {
-                dismiss()
+                onBackToCourses()
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.body.weight(.semibold))
@@ -158,23 +194,67 @@ public struct CourseDetailView: View {
             }
 
             Spacer()
+
+            if let onToggleFavorite {
+                Button {
+                    onToggleFavorite()
+                } label: {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .font(.body)
+                        .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorite ? "Remove \(course.code) from favorites" : "Add \(course.code) to favorites")
+            }
+
+            if let onOpenCourseInfo {
+                Button {
+                    onOpenCourseInfo()
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.body)
+                        .foregroundStyle(Color.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Course Information for \(course.code)")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(NikuTheme.cardBackground)
     }
+}
 
-    /// Category Navigation: Apple Mail-inspired adaptive horizontal bar
-    /// Selected category: icon + text label.
-    /// Unselected categories: compact icons.
-    /// ONE horizontal bar only. Stays accessible when header collapses.
-    private func categoryBar(accentToken: CourseColorToken) -> some View {
+/// Category Navigation: Apple Mail-inspired adaptive horizontal bar
+/// Selected category: icon + text label. Unselected categories: compact icons. ONE horizontal bar only.
+public struct CourseCategoryBar: View {
+    @Binding public var selectedCategory: CourseCategoryTab
+    public let accentToken: CourseColorToken
+    public var onSelect: ((CourseCategoryTab) -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(
+        selectedCategory: Binding<CourseCategoryTab>,
+        accentToken: CourseColorToken,
+        onSelect: ((CourseCategoryTab) -> Void)? = nil
+    ) {
+        self._selectedCategory = selectedCategory
+        self.accentToken = accentToken
+        self.onSelect = onSelect
+    }
+
+    public var body: some View {
         HStack(spacing: 8) {
             ForEach(CourseCategoryTab.allCases) { category in
                 let isSelected = selectedCategory == category
                 Button {
                     withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
                         selectedCategory = category
+                        onSelect?(category)
                     }
                 } label: {
                     if isSelected {

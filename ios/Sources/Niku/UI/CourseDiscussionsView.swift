@@ -944,7 +944,7 @@ public struct DiscussionThreadView: View {
                     store.saveDiscussionDraft(forKey: currentDraftKey, draft: newValue)
                 }
 
-                if !replyText.isEmpty && replyingToPost == nil {
+                if !replyText.isEmpty {
                     Button {
                         showingDiscardConfirmation = true
                     } label: {
