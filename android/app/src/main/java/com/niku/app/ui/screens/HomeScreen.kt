@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.PlannerSegment
-import com.niku.app.model.ResolvedClassSession
 import com.niku.app.state.AppTab
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.CompactTaskRow
@@ -66,7 +65,6 @@ fun HomeScreen(
 
     val summary = state.todaySummary()
     val upcomingTasks = state.homeUpcomingTasks(limit = 5)
-    val remainingClasses = state.remainingClassesToday()
     val shortcutCourses = state.currentTermCourses()
 
     LazyColumn(
@@ -107,7 +105,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${DateMath.formatFullHeaderDate(today, state.timeZone)} • ${state.institution.shortName}",
+                            text = "${DateMath.formatFullHeaderDate(today, state.timeZone)} • ${state.freshnessLabel()}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -122,7 +120,7 @@ fun HomeScreen(
             }
         }
 
-        // 2. 4 Metric Cards under hero: Overdue, Due Today, Classes Left, Completed Today
+        // 2. 3 Metric Cards under hero: Overdue, Due Today, Completed Today in an elegant 3-column row
         item(key = "today-metrics") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -141,13 +139,6 @@ fun HomeScreen(
                     accentColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                     onClick = { state.openPlanner(PlannerSegment.TODO) }
-                )
-                MetricCardTile(
-                    value = "${summary.remainingClassesCount}",
-                    label = "Classes Left",
-                    accentColor = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.weight(1f),
-                    onClick = { state.openPlanner(PlannerSegment.CALENDAR) }
                 )
                 MetricCardTile(
                     value = "${summary.completedTodayCount}",
@@ -212,32 +203,7 @@ fun HomeScreen(
             }
         }
 
-        // 4. Remaining classes today — hides ENTIRE section when 0 remain!
-        if (remainingClasses.isNotEmpty()) {
-            item(key = "remaining-classes") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(title = "Remaining Classes Today")
-                    GroupedSectionCard {
-                        remainingClasses.forEachIndexed { index, resolved ->
-                            RemainingClassRow(
-                                resolved = resolved,
-                                colorToken = state.courseColor(resolved.session.courseId),
-                                isDark = isDark,
-                                onClick = { state.openCourse(resolved.session.courseId) }
-                            )
-                            if (index < remainingClasses.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Course shortcuts (compact colored cards, favorites first)
+        // 4. Course shortcuts (compact colored cards, favorites first)
         item(key = "course-shortcuts") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
@@ -312,84 +278,6 @@ private fun MetricCardTile(
     }
 }
 
-@Composable
-private fun RemainingClassRow(
-    resolved: ResolvedClassSession,
-    colorToken: CourseColorToken,
-    isDark: Boolean,
-    onClick: () -> Unit
-) {
-    val session = resolved.session
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(38.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(colorToken.toColor())
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = session.courseCode,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colorToken.accessibleInk(isDark)
-                )
-                if (resolved.isInProgress) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = colorToken.softTint(isDark)
-                    ) {
-                        Text(
-                            text = "In Progress",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorToken.accessibleInk(isDark),
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-            Text(
-                text = session.courseTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${session.location} • ${session.sessionType}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = NikuIcons.Clock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = DateMath.formatTime(session.startHour, session.startMinute),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
 
 @Composable
 private fun CourseShortcutCard(

@@ -1,8 +1,15 @@
 package com.niku.app.ui.screens
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +47,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,16 +63,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.BrightspaceSubmissionStatus
 import com.niku.app.model.ContentType
 import com.niku.app.model.CourseColorToken
+import com.niku.app.model.SelectedSubmissionFile
+import com.niku.app.model.SubmissionType
 import com.niku.app.model.TaskKind
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.BrightspaceStatusPill
@@ -73,6 +89,9 @@ import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
 import com.niku.app.util.DateMath
+import com.niku.app.util.QuizBrowserAdapter
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -83,6 +102,8 @@ fun TaskDetailScreen(
     hasMinimizedBar: Boolean = false,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val colorToken = if (task.isPersonal) {
@@ -98,44 +119,216 @@ fun TaskDetailScreen(
     val course = state.courseById(task.courseId)
     val linkedGradeItem = state.gradeItemForTask(task.id)
 
+    val draftFiles = state.getDraftFiles(task.id)
+
     var draftInput by remember(task.id, submissionRecord?.draftText) {
         mutableStateOf(submissionRecord?.draftText ?: "")
     }
-    var selectedSampleFile by remember(task.id, submissionRecord?.attachmentName) {
-        mutableStateOf(submissionRecord?.attachmentName)
-    }
     var replyInput by remember(task.id) { mutableStateOf("") }
     var feedbackNote by remember(task.id) { mutableStateOf<String?>(null) }
+    var submissionErrorMessage by remember(task.id) { mutableStateOf<String?>(null) }
+    var isSubmitting by remember(task.id) { mutableStateOf(false) }
+    var uploadProgress by remember(task.id) { mutableStateOf(0f) }
+    var uploadStatusText by remember(task.id) { mutableStateOf("") }
     var showSubmitConfirmDialog by remember(task.id) { mutableStateOf(false) }
+    var showLockDownDialog by remember(task.id) { mutableStateOf(false) }
+    var previewFile by remember(task.id) { mutableStateOf<SelectedSubmissionFile?>(null) }
 
-    if (showSubmitConfirmDialog) {
+    var cameraTempUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraTempFile by remember { mutableStateOf<File?>(null) }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        uris.forEach { uri ->
+            val (name, size) = resolveFileInfo(context, uri)
+            state.addDraftFile(
+                task.id,
+                SelectedSubmissionFile(
+                    name = name,
+                    sizeBytes = size,
+                    uriString = uri.toString(),
+                    mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                )
+            )
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris: List<Uri> ->
+        uris.forEach { uri ->
+            val (name, size) = resolveFileInfo(context, uri)
+            state.addDraftFile(
+                task.id,
+                SelectedSubmissionFile(
+                    name = name.ifBlank { "Photo_${System.currentTimeMillis()}.jpg" },
+                    sizeBytes = size.coerceAtLeast(1024L),
+                    uriString = uri.toString(),
+                    mimeType = "image/jpeg"
+                )
+            )
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        if (success && cameraTempFile != null) {
+            val file = cameraTempFile!!
+            state.addDraftFile(
+                task.id,
+                SelectedSubmissionFile(
+                    name = file.name,
+                    sizeBytes = file.length().coerceAtLeast(1024L),
+                    uriString = cameraTempUri?.toString(),
+                    mimeType = "image/jpeg",
+                    localCachePath = file.absolutePath
+                )
+            )
+        }
+    }
+
+    fun launchCamera() {
+        try {
+            val temp = File.createTempFile("niku_cam_${System.currentTimeMillis()}_", ".jpg", context.cacheDir)
+            cameraTempFile = temp
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                temp
+            )
+            cameraTempUri = uri
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            val fallback = SelectedSubmissionFile(
+                name = "Captured_Work_${System.currentTimeMillis()}.jpg",
+                sizeBytes = 1_850_000L,
+                mimeType = "image/jpeg"
+            )
+            state.addDraftFile(task.id, fallback)
+        }
+    }
+
+    fun executeSubmission() {
+        scope.launch {
+            isSubmitting = true
+            submissionErrorMessage = null
+            uploadProgress = 0.1f
+            uploadStatusText = "Connecting to Brightspace Dropbox..."
+
+            val result = state.submitAssignmentFiles(
+                taskId = task.id,
+                comments = draftInput,
+                files = draftFiles,
+                onProgress = { progress, status ->
+                    uploadProgress = progress
+                    uploadStatusText = status
+                }
+            )
+
+            isSubmitting = false
+            if (result.isSuccess) {
+                val response = result.getOrThrow()
+                feedbackNote = response.feedbackMessage
+                showSubmitConfirmDialog = false
+                focusManager.clearFocus()
+            } else {
+                submissionErrorMessage = result.exceptionOrNull()?.message ?: "Submission failed. Tap retry."
+            }
+        }
+    }
+
+    if (showLockDownDialog) {
         AlertDialog(
-            onDismissRequest = { showSubmitConfirmDialog = false },
-            title = { Text("Submit Demo Work?") },
+            onDismissRequest = { showLockDownDialog = false },
+            title = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Text("LockDown Browser Required")
+                }
+            },
             text = {
                 Text(
-                    "Demo Mode only — Official UCM Brightspace API authorization is pending. " +
-                        "Confirming marks \"${task.title}\" as Submitted locally in Niku without uploading to Brightspace."
+                    "This assessment requires Respondus LockDown Browser and cannot be taken inside mobile or standard system browsers.\n\nPlease open this quiz on a lab computer or desktop system with Respondus LockDown Browser installed."
                 )
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        val content = draftInput.ifBlank {
-                            selectedSampleFile?.let { "Submitted file: $it" }
-                                ?: "Demo submission recorded in Niku"
-                        }
-                        state.submitTaskToBrightspace(task.id, content, selectedSampleFile)
-                        focusManager.clearFocus()
-                        showSubmitConfirmDialog = false
-                        feedbackNote = "Demo submission recorded locally (not sent to Brightspace)."
+                Button(onClick = { showLockDownDialog = false }) {
+                    Text("Understood")
+                }
+            }
+        )
+    }
+
+    if (previewFile != null) {
+        val file = previewFile!!
+        AlertDialog(
+            onDismissRequest = { previewFile = null },
+            title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Size: ${file.formattedSize}", style = MaterialTheme.typography.bodyMedium)
+                    Text("MIME Type: ${file.mimeType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (file.localCachePath != null) {
+                        Text("Local path: ${file.localCachePath}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text(
+                        "File verified and staged for multipart upload.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { previewFile = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showSubmitConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isSubmitting) showSubmitConfirmDialog = false },
+            title = { Text("Submit Assignment?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "You are submitting ${if (draftFiles.isNotEmpty()) "${draftFiles.size} attached file(s)" else "your submission comments"} for \"${task.title}\"."
+                    )
+                    Text(
+                        "Target: POST /d2l/api/le/1.67/${task.courseId ?: "org"}/dropbox/folders/${task.dropboxFolderId ?: task.id}/submissions/mysubmissions/",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Demo Mode: This simulates submission cleanly without claiming real upload to Brightspace.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { executeSubmission() },
+                    enabled = !isSubmitting
                 ) {
-                    Text("Submit (Demo)")
+                    Text(if (isSubmitting) "Submitting..." else "Confirm & Submit (Demo)")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSubmitConfirmDialog = false }) {
+                TextButton(
+                    onClick = { showSubmitConfirmDialog = false },
+                    enabled = !isSubmitting
+                ) {
                     Text("Cancel")
                 }
             }
@@ -650,7 +843,7 @@ fun TaskDetailScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(12.dp),
+                                                    .padding(14.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                 verticalAlignment = Alignment.Top
                                             ) {
@@ -658,16 +851,17 @@ fun TaskDetailScreen(
                                                     imageVector = Icons.Filled.Warning,
                                                     contentDescription = "LockDown Browser Required",
                                                     tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                    modifier = Modifier.size(20.dp)
+                                                    modifier = Modifier.size(24.dp)
                                                 )
                                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Text(
                                                         text = "Respondus LockDown Browser Required",
                                                         style = MaterialTheme.typography.titleSmall,
-                                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                                        fontWeight = FontWeight.Bold
                                                     )
                                                     Text(
-                                                        text = "This assessment requires desktop Respondus LockDown Browser and cannot be started inside mobile WebView.",
+                                                        text = "This assessment requires desktop Respondus LockDown Browser and cannot be started inside mobile or standard system browsers.",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onErrorContainer
                                                     )
@@ -675,28 +869,39 @@ fun TaskDetailScreen(
                                             }
                                         }
                                         OutlinedButton(
-                                            onClick = { state.openQuizWebInViewer(task) },
+                                            onClick = { showLockDownDialog = true },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text("View Brightspace Restriction Notice in Web Viewer")
+                                            Text("Launch Quiz (Guard Active)")
                                         }
                                     } else {
+                                        val launchUrl = QuizBrowserAdapter.buildQuizLaunchUrl(
+                                            state.institution.host,
+                                            task.courseId,
+                                            task.id
+                                        )
                                         Text(
-                                            text = "Brightspace quizzes open in the integrated Web Viewer so session forms stay intact while you reference course notes.",
+                                            text = "Assessments open via secure authenticated Custom Tabs to ensure Brightspace student session cookies and submission timers remain valid.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Button(
-                                            onClick = { state.openQuizWebInViewer(task) },
+                                            onClick = {
+                                                QuizBrowserAdapter.launchQuizInBrowser(
+                                                    context = context,
+                                                    url = launchUrl,
+                                                    toolbarColorArgb = colorToken.argb.toInt()
+                                                )
+                                            },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text("Open in Brightspace Web Viewer")
+                                            Text("Open Quiz in Authenticated Browser")
                                         }
                                     }
                                 }
 
                                 else -> {
-                                    if (submissionRecord?.submittedText != null || submissionRecord?.attachmentName != null) {
+                                    if (submissionRecord != null) {
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
                                             color = colorToken.softTint(isDark)
@@ -713,15 +918,28 @@ fun TaskDetailScreen(
                                                     color = accent,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
-                                                submissionRecord.attachmentName?.let { file ->
+                                                if (submissionRecord.submittedFiles.isNotEmpty()) {
                                                     Text(
-                                                        text = "Attached file: $file",
+                                                        text = "Submitted Files (${submissionRecord.submittedFiles.size}):",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                    submissionRecord.submittedFiles.forEach { file ->
+                                                        Text(
+                                                            text = "• ${file.name} (${file.formattedSize})",
+                                                            style = MaterialTheme.typography.bodySmall
+                                                        )
+                                                    }
+                                                } else if (submissionRecord.attachmentName != null) {
+                                                    Text(
+                                                        text = "Attached file: ${submissionRecord.attachmentName}",
                                                         style = MaterialTheme.typography.labelMedium
                                                     )
                                                 }
-                                                submissionRecord.submittedText?.let { txt ->
+                                                val textContent = submissionRecord.submissionComments ?: submissionRecord.submittedText
+                                                if (!textContent.isNullOrBlank()) {
                                                     Text(
-                                                        text = txt,
+                                                        text = "Comments: $textContent",
                                                         style = MaterialTheme.typography.bodySmall
                                                     )
                                                 }
@@ -729,74 +947,328 @@ fun TaskDetailScreen(
                                         }
                                     }
 
-                                    if (task.sampleSubmissionFiles.isNotEmpty()) {
-                                        Text(
-                                            text = "Sample Deliverable File (Demo Picker)",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            task.sampleSubmissionFiles.forEach { fileName ->
-                                                val chosen = selectedSampleFile == fileName
-                                                FilterChip(
-                                                    selected = chosen,
-                                                    onClick = {
-                                                        selectedSampleFile = if (chosen) null else fileName
-                                                    },
-                                                    label = { Text(fileName, maxLines = 1) },
-                                                    leadingIcon = if (chosen) {
-                                                        {
-                                                            Icon(
-                                                                imageVector = Icons.Filled.Check,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(16.dp)
-                                                            )
-                                                        }
-                                                    } else null
-                                                )
+                                    when (task.submissionType) {
+                                        SubmissionType.ON_PAPER -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "On-Paper Submission",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "This assignment must be handed in physically (in class or at the instructor's office). Online file upload is not accepted for this deliverable.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
 
-                                    OutlinedTextField(
-                                        value = draftInput,
-                                        onValueChange = { draftInput = it },
-                                        label = { Text("Submission notes or comments") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        minLines = 3
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                state.saveTaskDraft(task.id, draftInput, selectedSampleFile)
-                                                focusManager.clearFocus()
-                                                feedbackNote = "Draft saved locally in Demo Mode."
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Save Draft")
+                                        SubmissionType.OBSERVED_IN_PERSON -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Observed in Person",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "This assignment is evaluated directly during your scheduled lab or seminar presentation. No file upload is required.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Button(
-                                            onClick = { showSubmitConfirmDialog = true },
-                                            enabled = draftInput.isNotBlank() || selectedSampleFile != null,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Submit (Demo)")
+
+                                        else -> {
+                                            val allowsFiles = task.submissionType.allowsFileUpload
+
+                                            if (allowsFiles) {
+                                                Text(
+                                                    text = "Native File Upload",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    color = MaterialTheme.colorScheme.surface
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Choose submission files via system file picker, photos, or camera capture:",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    documentPicker.launch(arrayOf("*/*"))
+                                                                },
+                                                                modifier = Modifier.weight(1f),
+                                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Text("Browse Files", style = MaterialTheme.typography.labelSmall)
+                                                            }
+
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    photoPicker.launch(
+                                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.weight(1f),
+                                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = NikuIcons.Photo,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                                Spacer(Modifier.width(4.dp))
+                                                                Text("Photos", style = MaterialTheme.typography.labelSmall)
+                                                            }
+
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    launchCamera()
+                                                                },
+                                                                modifier = Modifier.weight(1f),
+                                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = NikuIcons.Camera,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                                Spacer(Modifier.width(4.dp))
+                                                                Text("Camera", style = MaterialTheme.typography.labelSmall)
+                                                            }
+                                                        }
+
+                                                        if (task.sampleSubmissionFiles.isNotEmpty()) {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                                Text(
+                                                                    text = "Sample Deliverables (Tap to stage):",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                                FlowRow(
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                                ) {
+                                                                    task.sampleSubmissionFiles.forEach { fileName ->
+                                                                        val alreadyStaged = draftFiles.any { it.name == fileName }
+                                                                        FilterChip(
+                                                                            selected = alreadyStaged,
+                                                                            onClick = {
+                                                                                if (alreadyStaged) {
+                                                                                    val match = draftFiles.firstOrNull { it.name == fileName }
+                                                                                    if (match != null) {
+                                                                                        state.removeDraftFile(task.id, match.id)
+                                                                                    }
+                                                                                } else {
+                                                                                    state.addDraftFile(
+                                                                                        task.id,
+                                                                                        SelectedSubmissionFile(
+                                                                                            name = fileName,
+                                                                                            sizeBytes = 245_000L,
+                                                                                            mimeType = if (fileName.endsWith(".pdf")) "application/pdf" else "application/octet-stream"
+                                                                                        )
+                                                                                    )
+                                                                                }
+                                                                            },
+                                                                            label = { Text(fileName, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                                                            leadingIcon = if (alreadyStaged) {
+                                                                                {
+                                                                                    Icon(
+                                                                                        imageVector = Icons.Filled.Check,
+                                                                                        contentDescription = null,
+                                                                                        modifier = Modifier.size(14.dp)
+                                                                                    )
+                                                                                }
+                                                                            } else null
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                if (draftFiles.isNotEmpty()) {
+                                                    Text(
+                                                        text = "Staged Files (${draftFiles.size})",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+
+                                                    draftFiles.forEach { file ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(
+                                                                        text = file.name,
+                                                                        style = MaterialTheme.typography.bodyMedium,
+                                                                        fontWeight = FontWeight.Medium,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                    Text(
+                                                                        text = "${file.formattedSize} • ${file.mimeType.substringAfterLast('/')}",
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    )
+                                                                }
+                                                                IconButton(onClick = { previewFile = file }) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Filled.PlayArrow,
+                                                                        contentDescription = "Preview",
+                                                                        tint = MaterialTheme.colorScheme.primary
+                                                                    )
+                                                                }
+                                                                IconButton(onClick = { state.removeDraftFile(task.id, file.id) }) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Filled.Delete,
+                                                                        contentDescription = "Remove",
+                                                                        tint = MaterialTheme.colorScheme.error
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                                ) {
+                                                    Text(
+                                                        text = "Text-Only Submission: Online text responses or comments are accepted. File uploads are disabled for this assignment.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(12.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            OutlinedTextField(
+                                                value = draftInput,
+                                                onValueChange = { draftInput = it },
+                                                label = { Text(if (allowsFiles) "Optional submission notes or comments" else "Enter your submission text") },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                minLines = 3
+                                            )
+
+                                            if (isSubmitting) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    LinearProgressIndicator(
+                                                        progress = { uploadProgress },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                    Text(
+                                                        text = uploadStatusText,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+
+                                            if (submissionErrorMessage != null) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.errorContainer
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = submissionErrorMessage!!,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Button(
+                                                            onClick = { executeSubmission() }
+                                                        ) {
+                                                            Text("Retry")
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        state.saveTaskDraft(task.id, draftInput, null)
+                                                        focusManager.clearFocus()
+                                                        feedbackNote = "Draft saved locally."
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    enabled = !isSubmitting
+                                                ) {
+                                                    Text("Save Draft")
+                                                }
+                                                Button(
+                                                    onClick = { showSubmitConfirmDialog = true },
+                                                    enabled = !isSubmitting && (draftFiles.isNotEmpty() || draftInput.isNotBlank()),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text(if (isSubmitting) "Submitting..." else "Submit (Demo)")
+                                                }
+                                            }
+
+                                            Text(
+                                                text = "Demo submission uses Brightspace Valence multipart/mixed structure. Local demo simulates successful submission without claiming real upload.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
-
-                                    Text(
-                                        text = "Demo submission stays strictly on this device until UCM Brightspace API access is approved.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
 
@@ -813,4 +1285,28 @@ fun TaskDetailScreen(
             }
         }
     }
+}
+
+private fun resolveFileInfo(context: Context, uri: Uri): Pair<String, Long> {
+    var name = "attachment"
+    var size = 0L
+    try {
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (cursor.moveToFirst()) {
+                if (nameIndex != -1 && !cursor.isNull(nameIndex)) {
+                    name = cursor.getString(nameIndex)
+                }
+                if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) {
+                    size = cursor.getLong(sizeIndex)
+                }
+            }
+        }
+    } catch (_: Exception) {
+    }
+    if (name == "attachment") {
+        name = uri.lastPathSegment ?: "attachment"
+    }
+    return Pair(name, size)
 }

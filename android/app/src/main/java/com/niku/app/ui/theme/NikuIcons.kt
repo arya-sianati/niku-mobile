@@ -424,6 +424,66 @@ object NikuIcons {
         }
     }
 
+    val Camera: ImageVector by lazy {
+        vector("Camera") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(23f, 19f)
+                arcTo(2f, 2f, 0f, false, true, 21f, 21f)
+                horizontalLineTo(3f)
+                arcTo(2f, 2f, 0f, false, true, 1f, 19f)
+                verticalLineTo(8f)
+                arcTo(2f, 2f, 0f, false, true, 3f, 6f)
+                horizontalLineTo(7f)
+                lineTo(9f, 3f)
+                horizontalLineTo(15f)
+                lineTo(17f, 6f)
+                horizontalLineTo(21f)
+                arcTo(2f, 2f, 0f, false, true, 23f, 8f)
+                close()
+                moveTo(12f, 17f)
+                arcTo(4f, 4f, 0f, true, false, 12f, 9f)
+                arcTo(4f, 4f, 0f, false, false, 12f, 17f)
+                close()
+            }
+        }
+    }
+
+    val Photo: ImageVector by lazy {
+        vector("Photo") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(19f, 3f)
+                horizontalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, false, 3f, 5f)
+                verticalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, false, 5f, 21f)
+                horizontalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, false, 21f, 19f)
+                verticalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, false, 19f, 3f)
+                close()
+                moveTo(8.5f, 10f)
+                arcTo(1.5f, 1.5f, 0f, true, false, 8.5f, 7f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 8.5f, 10f)
+                close()
+                moveTo(21f, 15f)
+                lineTo(16f, 10f)
+                lineTo(5f, 21f)
+            }
+        }
+    }
+
     private fun vector(name: String, block: ImageVector.Builder.() -> Unit): ImageVector {
         return ImageVector.Builder(
             name = name,

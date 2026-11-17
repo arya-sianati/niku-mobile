@@ -109,32 +109,22 @@ class PlannerAndCalendarTest {
     }
 
     @Test
-    fun calendarHidesFinishedClassesTodayAndExposesZeroRemainingAndShowsPastGreyed() {
+    fun coursesAreDecoupledFromClassSchedulesAndRemainingClassesIsEmpty() {
         val store = InMemoryPersistenceStore()
         val today = DayKey(2026, 11, 11) // Wednesday
 
-        // At 1:00 PM Wednesday: 9:00 AM MATH 3010 & 11:00 AM ENGL 2100 are finished; 2:00 PM CS 4300 & 8:00 PM CS 4120 remain
+        // Phase 1.7: Courses are decoupled from required weekly class schedules/timetables.
+        // Invented classrooms and meeting times are removed; remainingClassesToday is empty.
         val middayState = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
         val remainingMidday = middayState.remainingClassesToday()
-        assertEquals(2, remainingMidday.size)
-        assertEquals(listOf("CS 4300", "CS 4120"), remainingMidday.map { it.session.courseCode })
+        assertTrue(remainingMidday.isEmpty())
+        assertTrue(middayState.classesForCalendarDay(today).isEmpty())
 
-        // Calendar respects autoHideFinishedClassesToday = true by default
-        assertEquals(2, middayState.classesForCalendarDay(today).size)
-
-        // Turning autoHideFinishedClassesToday OFF shows all 4 Wednesday classes (2 finished + 2 remaining)
-        middayState.setAutoHideFinishedClassesToday(false)
-        val allWednesdayClasses = middayState.classesForCalendarDay(today)
-        assertEquals(4, allWednesdayClasses.size)
-        assertEquals(2, allWednesdayClasses.count { it.isFinished })
-
-        // Past date (Tuesday Nov 10): all classes marked finished even when auto-hide is ON
-        middayState.setAutoHideFinishedClassesToday(true)
+        // Past dates also have no invented timetable sessions
         val tuesdayClasses = middayState.classesForCalendarDay(DayKey(2026, 11, 10))
-        assertEquals(4, tuesdayClasses.size)
-        assertTrue(tuesdayClasses.all { it.isFinished })
+        assertTrue(tuesdayClasses.isEmpty())
 
-        // Late at night (10:30 PM Wednesday): 0 remaining classes -> remainingClassesToday() is empty (hides Home section)
+        // Late at night: still safely empty
         val nightState = NikuStateHolder(DemoAcademicRepository(timeZone = tz), InMemoryPersistenceStore(), FixedClock(wednesday2230), tz)
         assertTrue(nightState.remainingClassesToday().isEmpty())
         assertTrue(nightState.classesForCalendarDay(today).isEmpty())
@@ -291,24 +281,20 @@ class PlannerAndCalendarTest {
         val nov11 = DayKey(2026, 11, 11)
         val nov12 = DayKey(2026, 11, 12)
 
-        // Default: Classes on Nov 11 (midday, 2 remaining) is expanded
-        val nov11Classes = state.classesForCalendarDay(nov11)
-        val nov11Default = nov11Classes.isNotEmpty() && !nov11Classes.all { it.isFinished }
-        assertTrue(nov11Default)
-        assertTrue(state.isCalendarSectionExpanded(nov11, "classes", nov11Default))
+        // Default: Tasks on Nov 11 is expanded by default
+        assertTrue(state.isCalendarSectionExpanded(nov11, "tasks", true))
+        assertTrue(state.isCalendarSectionExpanded(nov12, "tasks", true))
 
         // Default: External events is collapsed by default
         assertFalse(state.isCalendarSectionExpanded(nov11, "external-events", false))
         assertFalse(state.isCalendarSectionExpanded(nov12, "external-events", false))
 
-        // Collapse classes on Nov 11
-        state.toggleCalendarSection(nov11, "classes", nov11Default)
-        assertFalse(state.isCalendarSectionExpanded(nov11, "classes", nov11Default))
+        // Collapse tasks on Nov 11
+        state.toggleCalendarSection(nov11, "tasks", true)
+        assertFalse(state.isCalendarSectionExpanded(nov11, "tasks", true))
 
-        // Nov 12 classes expansion is independent and unaffected!
-        val nov12Classes = state.classesForCalendarDay(nov12)
-        val nov12Default = nov12Classes.isNotEmpty() && !nov12Classes.all { it.isFinished }
-        assertTrue(state.isCalendarSectionExpanded(nov12, "classes", nov12Default))
+        // Nov 12 tasks expansion is independent and unaffected!
+        assertTrue(state.isCalendarSectionExpanded(nov12, "tasks", true))
 
         // Expand external events on Nov 11
         state.toggleCalendarSection(nov11, "external-events", false)

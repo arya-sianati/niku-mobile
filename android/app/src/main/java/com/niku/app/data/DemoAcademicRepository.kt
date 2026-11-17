@@ -23,6 +23,7 @@ import com.niku.app.model.DeepLinkTarget
 import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
 import com.niku.app.model.DiscussionThread
+import com.niku.app.model.SubmissionType
 import com.niku.app.model.DiscussionTopic
 import com.niku.app.model.ExternalEvent
 import com.niku.app.model.GradeCategoryWeight
@@ -80,16 +81,15 @@ class DemoAcademicRepository(
                 title = "Mobile Application Development",
                 instructor = "Dr. Elena Vance",
                 instructorEmail = "evance.demo@ucmo.edu",
-                officeLocation = "W.C. Morris 218C",
-                officeHours = "Mon/Wed 3:30 PM – 5:00 PM",
-                meetingSummary = "Tue/Thu 9:30 AM • Studio MWF 8:00 PM",
-                room = "W.C. Morris 218",
+                description = "Architecture, state management, and implementation of high-performance native Android and iOS mobile applications.",
+                startDate = "Aug 24, 2026",
+                endDate = "Dec 18, 2026",
                 credits = 3,
                 currentGradePercent = 94.2,
                 letterGrade = "A",
                 defaultColorToken = CourseColorToken.COBALT,
                 defaultFavorite = true,
-                syllabusSummary = "Native Android (Kotlin/Jetpack Compose) and iOS (SwiftUI) architecture, offline-first persistence, accessibility, and REST API integration.",
+                syllabusContentItemId = "item-cs4120-syllabus",
                 gradingPolicyNote = "Labs & Assignments 35%, Quizzes 15%, Midterm Exam 20%, Capstone Project 30%. Late work accepted within 48h with 10%/day deduction.",
                 classStatsPermitted = true,
                 classStats = GradeClassStats(
@@ -106,16 +106,15 @@ class DemoAcademicRepository(
                 title = "Database Systems",
                 instructor = "Prof. Marcus Sterling",
                 instructorEmail = "msterling.demo@ucmo.edu",
-                officeLocation = "W.C. Morris 304",
-                officeHours = "Tue/Thu 1:00 PM – 2:30 PM",
-                meetingSummary = "Mon/Wed 2:00 PM • Tue/Thu Lab 3:30 PM",
-                room = "W.C. Morris 306",
+                description = "Relational query languages, index architectures, storage engines, and ACID transaction isolation.",
+                startDate = "Aug 24, 2026",
+                endDate = "Dec 18, 2026",
                 credits = 3,
                 currentGradePercent = 91.0,
                 letterGrade = "A-",
                 defaultColorToken = CourseColorToken.EMERALD,
                 defaultFavorite = true,
-                syllabusSummary = "Relational algebra, B+ tree indexing, query optimization, ACID transactions, and distributed storage engines.",
+                syllabusContentItemId = "item-cs4300-syllabus",
                 gradingPolicyNote = "SQL Labs 30%, Quizzes 15%, Exams 35%, Term Project 20%.",
                 classStatsPermitted = true,
                 classStats = GradeClassStats(
@@ -132,16 +131,15 @@ class DemoAcademicRepository(
                 title = "Linear Algebra",
                 instructor = "Dr. Mei Chen",
                 instructorEmail = "mchen.demo@ucmo.edu",
-                officeLocation = "W.C. Morris 116",
-                officeHours = "Mon/Fri 10:00 AM – 11:30 AM",
-                meetingSummary = "MWF 9:00 AM • Tue/Thu Problem Session 8:00 PM",
-                room = "W.C. Morris 214",
+                description = "Vector spaces, linear maps, matrices, determinants, eigenvalues, eigenvectors, and inner product spaces.",
+                startDate = "Aug 24, 2026",
+                endDate = "Dec 18, 2026",
                 credits = 3,
                 currentGradePercent = 88.4,
                 letterGrade = "B+",
                 defaultColorToken = CourseColorToken.VIOLET,
                 defaultFavorite = false,
-                syllabusSummary = "Vector spaces, linear transformations, eigenvalues and eigenvectors, orthogonality, and singular value decomposition.",
+                syllabusContentItemId = null,
                 gradingPolicyNote = "Problem Sets 25%, Quizzes 15%, Midterm Exams 35%, Final Exam 25%.",
                 classStatsPermitted = false,
                 classStats = null,
@@ -154,16 +152,15 @@ class DemoAcademicRepository(
                 title = "Technical Communication",
                 instructor = "Prof. Hannah Miller",
                 instructorEmail = "hmiller.demo@ucmo.edu",
-                officeLocation = "Martin Hall 209",
-                officeHours = "Wed 1:00 PM – 3:00 PM",
-                meetingSummary = "MWF 11:00 AM • Tue/Thu 1:00 PM",
-                room = "Martin Hall 108",
+                description = "Technical writing, API documentation, developer personas, and user-centered communication.",
+                startDate = "Aug 24, 2026",
+                endDate = "Dec 18, 2026",
                 credits = 3,
                 currentGradePercent = 96.1,
                 letterGrade = "A",
                 defaultColorToken = CourseColorToken.AMBER,
                 defaultFavorite = false,
-                syllabusSummary = "Engineering specifications, API documentation, usability testing reports, and concise executive presentations.",
+                syllabusContentItemId = null,
                 gradingPolicyNote = "Writing Workshops 25%, Discussions 15%, Technical Reports 40%, Oral Briefing 20%.",
                 classStatsPermitted = true,
                 classStats = GradeClassStats(
@@ -180,16 +177,15 @@ class DemoAcademicRepository(
                 title = "Software Engineering",
                 instructor = "Dr. Priya Nair",
                 instructorEmail = "pnair.faculty.demo@ucmo.edu",
-                officeLocation = "W.C. Morris 222",
-                officeHours = "Archived Term",
-                meetingSummary = "Completed Spring 2026",
-                room = "W.C. Morris 210",
+                description = "Software development life cycle, team software development, design patterns, testing, and continuous integration.",
+                startDate = "Jan 12, 2026",
+                endDate = "May 08, 2026",
                 credits = 3,
                 currentGradePercent = 93.5,
                 letterGrade = "A",
                 defaultColorToken = CourseColorToken.TEAL,
                 defaultFavorite = false,
-                syllabusSummary = "Agile iteration planning, modular architecture, code review, and automated testing.",
+                syllabusContentItemId = null,
                 gradingPolicyNote = "Sprint Deliverables 50%, Exams 30%, Code Reviews 20%.",
                 classStatsPermitted = true,
                 classStats = GradeClassStats(
@@ -206,16 +202,15 @@ class DemoAcademicRepository(
                 title = "Discrete Structures",
                 instructor = "Dr. Robert Hayes",
                 instructorEmail = "rhayes.demo@ucmo.edu",
-                officeLocation = "W.C. Morris 116",
-                officeHours = "Archived Term",
-                meetingSummary = "Completed Spring 2026",
-                room = "W.C. Morris 112",
+                description = "Mathematical reasoning, combinatorial analysis, sets, relations, propositional calculus, and tree/graph theory.",
+                startDate = "Jan 12, 2026",
+                endDate = "May 08, 2026",
                 credits = 3,
                 currentGradePercent = 90.0,
                 letterGrade = "A-",
                 defaultColorToken = CourseColorToken.ROSE,
                 defaultFavorite = false,
-                syllabusSummary = "Propositional logic, mathematical induction, graph theory, combinatorics, and recurrence relations.",
+                syllabusContentItemId = null,
                 gradingPolicyNote = "Homework 30%, Quizzes 20%, Exams 50%.",
                 classStatsPermitted = false,
                 classStats = null,
@@ -223,143 +218,7 @@ class DemoAcademicRepository(
             )
         )
 
-        val classSessions = buildList {
-            val mwfDays = listOf(Calendar.MONDAY, Calendar.WEDNESDAY, Calendar.FRIDAY)
-            for (dow in mwfDays) {
-                add(
-                    ClassSession(
-                        id = "cls-math3010-$dow",
-                        courseId = "math-3010",
-                        courseCode = "MATH 3010",
-                        courseTitle = "Linear Algebra",
-                        dayOfWeek = dow,
-                        startHour = 9,
-                        startMinute = 0,
-                        endHour = 9,
-                        endMinute = 50,
-                        location = "W.C. Morris 214",
-                        instructor = "Dr. Mei Chen",
-                        sessionType = "Lecture"
-                    )
-                )
-                add(
-                    ClassSession(
-                        id = "cls-engl2100-$dow",
-                        courseId = "engl-2100",
-                        courseCode = "ENGL 2100",
-                        courseTitle = "Technical Communication",
-                        dayOfWeek = dow,
-                        startHour = 11,
-                        startMinute = 0,
-                        endHour = 11,
-                        endMinute = 50,
-                        location = "Martin Hall 108",
-                        instructor = "Prof. Hannah Miller",
-                        sessionType = "Seminar"
-                    )
-                )
-                add(
-                    ClassSession(
-                        id = "cls-cs4300-$dow",
-                        courseId = "cs-4300",
-                        courseCode = "CS 4300",
-                        courseTitle = "Database Systems",
-                        dayOfWeek = dow,
-                        startHour = 14,
-                        startMinute = 0,
-                        endHour = 15,
-                        endMinute = 15,
-                        location = "W.C. Morris 306",
-                        instructor = "Prof. Marcus Sterling",
-                        sessionType = if (dow == Calendar.FRIDAY) "SQL Lab" else "Lecture"
-                    )
-                )
-                add(
-                    ClassSession(
-                        id = "cls-cs4120-eve-$dow",
-                        courseId = "cs-4120",
-                        courseCode = "CS 4120",
-                        courseTitle = "Mobile Application Development",
-                        dayOfWeek = dow,
-                        startHour = 20,
-                        startMinute = 0,
-                        endHour = 21,
-                        endMinute = 15,
-                        location = "W.C. Morris 218",
-                        instructor = "Dr. Elena Vance",
-                        sessionType = "Mobile Studio"
-                    )
-                )
-            }
-
-            val tthDays = listOf(Calendar.TUESDAY, Calendar.THURSDAY)
-            for (dow in tthDays) {
-                add(
-                    ClassSession(
-                        id = "cls-cs4120-$dow",
-                        courseId = "cs-4120",
-                        courseCode = "CS 4120",
-                        courseTitle = "Mobile Application Development",
-                        dayOfWeek = dow,
-                        startHour = 9,
-                        startMinute = 30,
-                        endHour = 10,
-                        endMinute = 45,
-                        location = "W.C. Morris 218",
-                        instructor = "Dr. Elena Vance",
-                        sessionType = "Lecture"
-                    )
-                )
-                add(
-                    ClassSession(
-                        id = "cls-engl2100-tth-$dow",
-                        courseId = "engl-2100",
-                        courseCode = "ENGL 2100",
-                        courseTitle = "Technical Communication",
-                        dayOfWeek = dow,
-                        startHour = 13,
-                        startMinute = 0,
-                        endHour = 14,
-                        endMinute = 15,
-                        location = "Martin Hall 108",
-                        instructor = "Prof. Hannah Miller",
-                        sessionType = "Workshop"
-                    )
-                )
-                add(
-                    ClassSession(
-                        id = "cls-cs4300-lab-$dow",
-                        courseId = "cs-4300",
-                        courseCode = "CS 4300",
-                        courseTitle = "Database Systems",
-                        dayOfWeek = dow,
-                        startHour = 15,
-                        startMinute = 30,
-                        endHour = 16,
-                        endMinute = 45,
-                        location = "W.C. Morris 306",
-                        instructor = "Prof. Marcus Sterling",
-                        sessionType = "Lab"
-                    )
-                )
-                add(
-                    ClassSession(
-                        id = "cls-math3010-eve-$dow",
-                        courseId = "math-3010",
-                        courseCode = "MATH 3010",
-                        courseTitle = "Linear Algebra",
-                        dayOfWeek = dow,
-                        startHour = 20,
-                        startMinute = 0,
-                        endHour = 21,
-                        endMinute = 0,
-                        location = "W.C. Morris 214",
-                        instructor = "Dr. Mei Chen",
-                        sessionType = "Problem Session"
-                    )
-                )
-            }
-        }
+        val classSessions = emptyList<ClassSession>()
 
         val announcements = listOf(
             Announcement(
@@ -456,6 +315,24 @@ class DemoAcademicRepository(
                         title = "9.1 Lecture Slides & Code Notes",
                         description = "Architecture diagrams, state hoisting patterns, and persistence contracts.",
                         items = listOf(
+                            ContentItem(
+                                id = "item-cs4120-syllabus",
+                                courseId = "cs-4120",
+                                moduleId = "mod-cs4120-1",
+                                submoduleTitle = "9.1 Lecture Slides & Code Notes",
+                                title = "CS 4120 Course Syllabus & Grading Policy (Fall 2026)",
+                                type = ContentType.PDF,
+                                summary = "Official course syllabus, grading scales, milestone dates, and academic integrity policies.",
+                                urlOrReference = "ucm-brightspace://cs4120/syllabus.pdf",
+                                durationOrPages = "3 pages (Demo PDF)",
+                                updatedAtMillis = hoursAgo(24 * 30),
+                                estimatedCacheBytes = 1_200_000L,
+                                pdfPages = listOf(
+                                    "CS 4120: Mobile Application Development\nFall 2026 Syllabus\nInstructor: Dr. Elena Vance (evance.demo@ucmo.edu)\nUniversity of Central Missouri\n\nCourse Description:\nIn-depth design and implementation of modern native mobile applications for Android and iOS using Kotlin Jetpack Compose and Swift SwiftUI. Offline-first architectures, unidirectional data flow, background synchronization, and REST integration.",
+                                    "Grading Breakdown:\n• Programming Assignments & Labs: 35%\n• Discussions & Peer Reviews: 15%\n• Quizzes & Midterm Exam: 20%\n• Capstone Term Project: 30%\n\nLetter Scale:\nA: 93-100%, A-: 90-92.9%, B+: 87-89.9%, B: 83-86.9%, B-: 80-82.9%\nC+: 77-79.9%, C: 70-76.9%, D: 60-69.9%, F: <60%",
+                                    "Course Policies:\n• Late work: Accepted up to 48 hours late with 10% penalty per 24 hours.\n• Academic Integrity: All code submissions must be original or appropriately cited.\n• Accommodations: Accessibility and student support services available through UCM Student Affairs."
+                                )
+                            ),
                             ContentItem(
                                 id = "item-cs4120-slides",
                                 courseId = "cs-4120",
@@ -601,6 +478,23 @@ class DemoAcademicRepository(
                         title = "4.1 Indexing Lecture & Notes",
                         description = "Core B+ tree invariants and page-split walkthroughs.",
                         items = listOf(
+                            ContentItem(
+                                id = "item-cs4300-syllabus",
+                                courseId = "cs-4300",
+                                moduleId = "mod-cs4300-1",
+                                submoduleTitle = "4.1 Indexing Lecture & Notes",
+                                title = "CS 4300 Database Systems Syllabus (Fall 2026)",
+                                type = ContentType.PDF,
+                                summary = "Official course syllabus, course objectives, and textbook information.",
+                                urlOrReference = "ucm-brightspace://cs4300/syllabus.pdf",
+                                durationOrPages = "2 pages (Demo PDF)",
+                                updatedAtMillis = hoursAgo(24 * 30),
+                                estimatedCacheBytes = 950_000L,
+                                pdfPages = listOf(
+                                    "CS 4300: Database Systems\nFall 2026 Syllabus\nInstructor: Prof. Marcus Sterling (msterling.demo@ucmo.edu)\n\nCourse Description:\nRelational algebra, SQL query optimization, B+ tree indexes, ACID transaction isolation, and distributed database storage.",
+                                    "Course Policies:\n• Grading: SQL Labs 30%, Quizzes 15%, Exams 35%, Project 20%.\n• Homework must be submitted via Brightspace dropbox before 11:59 PM on the due date."
+                                )
+                            ),
                             ContentItem(
                                 id = "item-cs4300-pdf",
                                 courseId = "cs-4300",
@@ -844,6 +738,8 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(0, 23, 59),
                 pointsPossible = 50.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
+                submissionType = SubmissionType.FILE_OR_TEXT,
+                dropboxFolderId = "drop-4120-nav",
                 submissionHint = "Upload zipped Android module or Git commit summary",
                 attachments = listOf(
                     TaskAttachment(
@@ -903,6 +799,8 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(1, 17, 0),
                 pointsPossible = 60.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.DRAFT_SAVED,
+                submissionType = SubmissionType.FILE,
+                dropboxFolderId = "drop-2100-draft",
                 submissionHint = "PDF or Markdown export",
                 attachments = listOf(
                     TaskAttachment(
@@ -1035,9 +933,23 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(9, 23, 59),
                 pointsPossible = 40.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
+                submissionType = SubmissionType.ON_PAPER,
                 classStatsPermitted = false,
                 statsRestrictionNote = "Class statistics disabled by instructor.",
                 sampleSubmissionFiles = listOf("MATH3010_PS6_Patel.pdf")
+            ),
+            AcademicTask(
+                id = "task-engl2100-reflection",
+                courseId = "engl-2100",
+                courseCode = "ENGL 2100",
+                title = "Ethics in Technical Writing Reflection",
+                description = "Type a 300-word response reflecting on transparency in API security documentation.",
+                kind = TaskKind.ASSIGNMENT,
+                dueAtMillis = dueAt(6, 23, 59),
+                pointsPossible = 25.0,
+                brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
+                submissionHint = "Text submission only",
+                submissionType = SubmissionType.TEXT_ONLY
             ),
             // Graded past activities with rich rubric & feedback
             AcademicTask(

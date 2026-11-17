@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.niku.app.data.AcademicDataProvider
 import com.niku.app.data.AcademicSnapshot
+import com.niku.app.data.BrightspaceDropboxService
+import com.niku.app.data.DemoBrightspaceDropboxService
+import com.niku.app.data.DropboxSubmissionRequest
+import com.niku.app.data.DropboxSubmissionResponse
 import com.niku.app.data.LocalReminderPreview
 import com.niku.app.data.PersistedStateCodec
 import com.niku.app.data.PersistenceStore
@@ -40,6 +44,8 @@ import com.niku.app.model.NotificationSettings
 import com.niku.app.model.PersistedAppState
 import com.niku.app.model.PlannerSegment
 import com.niku.app.model.ResolvedClassSession
+import com.niku.app.model.SelectedSubmissionFile
+import com.niku.app.model.SubmissionType
 import com.niku.app.model.TaskAttachment
 import com.niku.app.model.TaskKind
 import com.niku.app.model.TaskSubmissionRecord
@@ -144,8 +150,21 @@ class NikuStateHolder(
     val launchToday: DayKey = DateMath.dayKeyFor(launchMillis, timeZone)
     val calendarWeekAnchorStart: DayKey = DateMath.weekStartSunday(launchToday, timeZone)
 
-    val snapshot: AcademicSnapshot = dataProvider.loadSnapshot(launchMillis)
+    var snapshot: AcademicSnapshot by mutableStateOf(dataProvider.loadSnapshot(launchMillis))
+        private set
     val institution: InstitutionConfig get() = snapshot.institution
+
+    // --- Stale-While-Revalidate Sync Configuration & State ---
+    var freshnessWindowMillis: Long = 90_000L // 1.5 min freshness window (1-2 min range)
+    var lastSyncTimestampMillis: Long by mutableStateOf(launchMillis)
+        private set
+    var isRevalidating: Boolean by mutableStateOf(false)
+        private set
+
+    // --- Native Assignment Upload Draft Files (preserved across navigation) ---
+    private val draftFilesByTask = mutableStateMapOf<String, List<SelectedSubmissionFile>>()
+
+    val dropboxService: BrightspaceDropboxService = DemoBrightspaceDropboxService()
 
     val viewerManager = ViewerSessionManager(
         onSessionRemoved = onViewerSessionRemoved
@@ -215,11 +234,14 @@ class NikuStateHolder(
 
     fun selectTab(tab: AppTab) {
         selectedTab = tab
+        if (tab == AppTab.PLANNER) triggerSyncIfStale("OPEN_PLANNER")
+        if (tab == AppTab.UPDATES) triggerSyncIfStale("OPEN_UPDATES")
     }
 
     fun openPlanner(segment: PlannerSegment) {
         selectedTab = AppTab.PLANNER
         selectPlannerSegment(segment)
+        triggerSyncIfStale("OPEN_PLANNER")
     }
 
     fun openCourse(
@@ -253,6 +275,7 @@ class NikuStateHolder(
         activeMoreToolKind = null
         activeTaskId = null
         selectedTab = AppTab.COURSES
+        triggerSyncIfStale("OPEN_COURSE")
     }
 
     fun closeCourse() {
@@ -375,7 +398,21 @@ class NikuStateHolder(
     }
 
     fun openTaskDetail(taskId: String) {
+        val task = taskById(taskId)
+        // Discussion navigation cleanup: Direct navigation to topic/thread
+        if (task != null && task.kind == TaskKind.DISCUSSION && task.courseId != null) {
+            val topic = snapshot.discussionTopics.firstOrNull { it.linkedTaskId == task.id }
+                ?: snapshot.discussionTopics.firstOrNull { it.courseId == task.courseId && it.title.equals(task.title, ignoreCase = true) }
+                ?: snapshot.discussionTopics.firstOrNull { it.courseId == task.courseId }
+            if (topic != null) {
+                openCourseDiscussions(task.courseId, topicId = topic.id)
+            } else {
+                openCourseDiscussions(task.courseId)
+            }
+            return
+        }
         activeTaskId = taskId
+        triggerSyncIfStale("OPEN_TASK")
     }
 
     fun closeTaskDetail() {
@@ -404,15 +441,124 @@ class NikuStateHolder(
             is DeepLinkTarget.CourseOverview -> openCourse(target.courseId, CourseSection.OVERVIEW)
             is DeepLinkTarget.CourseContent -> openCourse(target.courseId, CourseSection.CONTENT, target.contentItemId)
             is DeepLinkTarget.CourseActivities -> openCourse(target.courseId, CourseSection.ACTIVITIES)
-            is DeepLinkTarget.CourseGrades -> openCourse(target.courseId, CourseSection.GRADES)
+            is DeepLinkTarget.CourseGrades -> {
+                openCourse(target.courseId, CourseSection.GRADES)
+                triggerSyncIfStale("OPEN_GRADES")
+            }
             is DeepLinkTarget.CourseAnnouncements -> {
                 openCourse(target.courseId, CourseSection.OVERVIEW)
                 showingAnnouncementsSheet = true
             }
             is DeepLinkTarget.TaskDetail -> {
-                activeTaskId = target.taskId
+                openTaskDetail(target.taskId)
             }
         }
+    }
+
+    // --- Stale-While-Revalidate Sync & Due Date Simulator ---
+
+    fun freshnessLabel(): String {
+        if (isRevalidating) return "Updating..."
+        val elapsed = (nowMillis() - lastSyncTimestampMillis).coerceAtLeast(0L)
+        return when {
+            elapsed < 60_000L -> "Updated just now"
+            elapsed < 120_000L -> "Updated 1m ago"
+            elapsed < 3_600_000L -> "Updated ${elapsed / 60_000L}m ago"
+            else -> "Updated ${elapsed / 3_600_000L}h ago"
+        }
+    }
+
+    fun triggerSyncIfStale(trigger: String, force: Boolean = false) {
+        val now = nowMillis()
+        if (force || (now - lastSyncTimestampMillis > freshnessWindowMillis)) {
+            isRevalidating = true
+            // In Demo Mode, revalidation touches provider and refreshes timestamp without blocking UI
+            lastSyncTimestampMillis = now
+            isRevalidating = false
+        }
+    }
+
+    fun onAppForeground() {
+        triggerSyncIfStale("LAUNCH_FOREGROUND")
+    }
+
+    fun manualRefresh() {
+        triggerSyncIfStale("MANUAL_PULL_TO_REFRESH", force = true)
+    }
+
+    /**
+     * Deterministic due date change simulator for Demo Mode.
+     * Propagates immediately across Task Detail, Home metrics, Planner To-Do, Calendar,
+     * Course Activities, overdue status, and scheduled reminders.
+     */
+    fun simulateDueDateChange(taskId: String, newDueAtMillis: Long) {
+        val updatedTasks = snapshot.tasks.map { task ->
+            if (task.id == taskId) {
+                task.copy(dueAtMillis = newDueAtMillis)
+            } else {
+                task
+            }
+        }
+        val updatedPersonal = persisted.personalTasks.map { task ->
+            if (task.id == taskId) {
+                task.copy(dueAtMillis = newDueAtMillis)
+            } else {
+                task
+            }
+        }
+        if (updatedPersonal != persisted.personalTasks) {
+            updatePersisted { copy(personalTasks = updatedPersonal) }
+        }
+        snapshot = snapshot.copy(tasks = updatedTasks)
+        triggerSyncIfStale("DUE_DATE_SIMULATOR", force = true)
+    }
+
+    // --- Native Assignment Upload Draft State ---
+
+    fun getDraftFiles(taskId: String): List<SelectedSubmissionFile> {
+        return draftFilesByTask[taskId] ?: emptyList()
+    }
+
+    fun addDraftFile(taskId: String, file: SelectedSubmissionFile) {
+        val current = draftFilesByTask[taskId] ?: emptyList()
+        draftFilesByTask[taskId] = current + file
+    }
+
+    fun removeDraftFile(taskId: String, fileId: String) {
+        val current = draftFilesByTask[taskId] ?: emptyList()
+        draftFilesByTask[taskId] = current.filter { it.id != fileId }
+    }
+
+    fun clearDraftFiles(taskId: String) {
+        draftFilesByTask.remove(taskId)
+    }
+
+    // --- Course Syllabus Helpers ---
+
+    fun hasValidSyllabus(courseId: String): Boolean {
+        val course = courseById(courseId) ?: return false
+        val items = modulesForCourse(courseId).flatMap { it.items }
+        if (course.syllabusContentItemId != null) {
+            return items.any { it.id == course.syllabusContentItemId }
+        }
+        return items.any {
+            it.type == ContentType.PDF && it.title.contains("Syllabus", ignoreCase = true)
+        }
+    }
+
+    fun openCourseSyllabus(courseId: String): Boolean {
+        val course = courseById(courseId) ?: return false
+        val items = modulesForCourse(courseId).flatMap { it.items }
+        val syllabusItem = if (course.syllabusContentItemId != null) {
+            items.firstOrNull { it.id == course.syllabusContentItemId }
+        } else {
+            items.firstOrNull { it.type == ContentType.PDF && it.title.contains("Syllabus", ignoreCase = true) }
+        }
+        if (syllabusItem != null) {
+            openContentInViewer(syllabusItem)
+            return true
+        }
+        return false
     }
 
     // --- Viewer Launchers ---
@@ -929,6 +1075,60 @@ class NikuStateHolder(
         )
         val updatedMap = persisted.taskSubmissions.toMutableMap().apply { put(taskId, record) }
         updatePersisted { copy(taskSubmissions = updatedMap) }
+        snapshot = snapshot.copy(
+            tasks = snapshot.tasks.map {
+                if (it.id == taskId) it.copy(
+                    brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
+                    submittedAtMillis = nowMillis()
+                ) else it
+            }
+        )
+        triggerSyncIfStale("POST_SUBMISSION", force = true)
+    }
+
+    suspend fun submitAssignmentFiles(
+        taskId: String,
+        comments: String,
+        files: List<SelectedSubmissionFile>,
+        onProgress: ((Float, String) -> Unit)? = null
+    ): Result<DropboxSubmissionResponse> {
+        val task = taskById(taskId) ?: return Result.failure(IllegalArgumentException("Task not found"))
+        val orgUnitId = task.courseId ?: "org-general"
+        val folderId = task.dropboxFolderId ?: task.id
+        val request = DropboxSubmissionRequest(
+            orgUnitId = orgUnitId,
+            folderId = folderId,
+            comments = comments,
+            files = files
+        )
+        val result = dropboxService.submitToDropbox(request, isDemoMode = true, onProgress = onProgress)
+        if (result.isSuccess) {
+            val primaryFileName = files.firstOrNull()?.name
+            val record = TaskSubmissionRecord(
+                taskId = taskId,
+                draftText = comments,
+                submittedText = comments.ifBlank { "Submitted ${files.size} file(s)" },
+                attachmentName = primaryFileName,
+                status = BrightspaceSubmissionStatus.SUBMITTED,
+                updatedAtMillis = nowMillis(),
+                submittedFiles = files,
+                submissionComments = comments
+            )
+            val updatedMap = persisted.taskSubmissions.toMutableMap().apply { put(taskId, record) }
+            updatePersisted { copy(taskSubmissions = updatedMap) }
+
+            snapshot = snapshot.copy(
+                tasks = snapshot.tasks.map {
+                    if (it.id == taskId) it.copy(
+                        brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
+                        submittedAtMillis = nowMillis()
+                    ) else it
+                }
+            )
+            clearDraftFiles(taskId)
+            triggerSyncIfStale("POST_SUBMISSION", force = true)
+        }
+        return result
     }
 
     fun discussionRepliesFor(taskId: String): List<DiscussionReply> {

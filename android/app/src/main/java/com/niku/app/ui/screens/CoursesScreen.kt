@@ -263,10 +263,10 @@ private fun CourseFullWidthCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${course.instructor} • ${course.meetingSummary}",
+                    text = course.instructor,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }

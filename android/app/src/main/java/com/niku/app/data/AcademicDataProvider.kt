@@ -20,7 +20,7 @@ data class AcademicSnapshot(
     val institution: InstitutionConfig,
     val terms: List<Term>,
     val courses: List<Course>,
-    val classSessions: List<ClassSession>,
+    val classSessions: List<ClassSession> = emptyList(),
     val announcements: List<Announcement>,
     val modules: List<CourseModule>,
     val tasks: List<AcademicTask>,
