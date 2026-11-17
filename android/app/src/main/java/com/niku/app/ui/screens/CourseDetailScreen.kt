@@ -91,71 +91,74 @@ fun CourseDetailScreen(
     val accent = colorToken.toColor()
     val isFavorite = state.isCourseFavorite(course.id)
     val announcements = state.announcementsForCourse(course.id)
+    val isDiscussionActive = state.activeDiscussionThreadId != null || state.activeDiscussionTopicId != null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                navigationIcon = {
-                    IconButton(onClick = { state.navigateCourseBack() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Back",
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                },
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Subtle course color accent dot/pill
-                        Box(
-                            modifier = Modifier
-                                .size(width = 8.dp, height = 20.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(accent)
-                        )
-                        Column {
-                            Text(
-                                text = course.code,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+            if (!isDiscussionActive) {
+                TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = { state.navigateCourseBack() }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Back",
+                                modifier = Modifier.size(28.dp)
                             )
-                            Text(
-                                text = course.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        }
+                    },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Subtle course color accent dot/pill
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 8.dp, height = 20.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(accent)
+                            )
+                            Column {
+                                Text(
+                                    text = course.code,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = course.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
+                                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                                tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { state.openCourseInfo() }) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = "Course Information"
                             )
                         }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
-                            contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                            tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { state.openCourseInfo() }) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = "Course Information"
-                        )
-                    }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -165,12 +168,14 @@ fun CourseDetailScreen(
         ) {
             // Category Navigation: Apple Mail-inspired adaptive horizontal bar
             // Selected category: icon + text label. Unselected categories: compact icons. ONE horizontal bar only.
-            CategoryNavigationBar(
-                selectedSection = state.selectedCourseSection,
-                colorToken = colorToken,
-                isDark = isDark,
-                onSelectSection = { state.selectCourseSection(it) }
-            )
+            if (!isDiscussionActive) {
+                CategoryNavigationBar(
+                    selectedSection = state.selectedCourseSection,
+                    colorToken = colorToken,
+                    isDark = isDark,
+                    onSelectSection = { state.selectCourseSection(it) }
+                )
+            }
 
             // Category Tab Content
             Box(
