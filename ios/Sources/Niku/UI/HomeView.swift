@@ -21,21 +21,21 @@ public struct HomeView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 1. Compact greeting + current date + discreet "Demo / Sample Data" pill
-                headerSection
+                // 1. Welcome Hero Card (ONLY greeting, date, and current time)
+                welcomeHeroCard
 
-                // 2. Today summary
-                todaySummarySection(remainingClassesCount: remainingClasses.count)
+                // 2. 4 Metric Cards: Overdue, Due Today, Classes Left, Completed Today
+                metricsGridSection(remainingClassesCount: remainingClasses.count)
 
-                // 3. Compact upcoming unfinished tasks prioritizing overdue & earliest deadlines
+                // 3. Compact upcoming deadlines list (NO check circles on Home, full row taps to Task Detail)
                 upcomingTasksSection(tasks: upcomingTasks)
 
-                // 4. Remaining classes today (auto-hides finished classes; hides ENTIRE section when 0 remain)
+                // 4. Remaining classes today (auto-hides when 0 remain)
                 if !remainingClasses.isEmpty {
                     remainingClassesSection(classes: remainingClasses)
                 }
 
-                // 5. Course shortcuts (compact colored cards, favorites first)
+                // 5. Course shortcuts (compact shortcuts with subtle course accents, favorites first, "See All" action)
                 courseShortcutsSection(courses: courseShortcuts)
             }
             .padding(.horizontal, 16)
@@ -59,118 +59,105 @@ public struct HomeView: View {
 
     // MARK: - Sections
 
-    private var headerSection: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(greetingText)
-                    .font(.title2.weight(.bold))
-                Text(NikuDateFormatter.mediumDate(store.referenceDate))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    /// Welcome Hero Card: ONLY greeting, date, and current time. Elegant surface, beautiful typography, subtle depth.
+    /// Absolutely no grade charts or progress stats inside this card.
+    private var welcomeHeroCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(greetingText)
+                        .font(.system(.title2, design: .default, weight: .bold))
+                        .foregroundStyle(.primary)
+
+                    HStack(spacing: 6) {
+                        Text(NikuDateFormatter.mediumDate(store.referenceDate))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+
+                        Text("•")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock")
+                                .font(.caption2)
+                            Text(currentTimeText)
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                DemoModePill(label: store.config.demoIndicatorText)
             }
-            Spacer()
-            DemoModePill(label: store.config.demoIndicatorText)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .nikuCard(padding: 16, cornerRadius: 16)
         .accessibilityElement(children: .combine)
     }
 
-    private func todaySummarySection(remainingClassesCount: Int) -> some View {
+    /// 4 Metric Cards under hero: Overdue, Due Today, Classes Left, Completed Today.
+    /// Neutral backgrounds, subtle meaningful accents, premium typography.
+    private func metricsGridSection(remainingClassesCount: Int) -> some View {
         let overdue = store.overdueTasksCount
         let dueToday = store.tasksDueTodayCount
-        let unread = store.unreadNotificationsCount
+        let completedToday = store.completedTodayTasksCount
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Today Summary")
-                    .font(.headline)
-                Spacer()
-                Text(store.currentTerm?.name ?? "Fall 2026")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 10),
-                    GridItem(.flexible(), spacing: 10),
-                ],
-                spacing: 10
-            ) {
-                summaryMetric(
-                    value: "\(overdue)",
-                    label: "Overdue",
-                    tint: overdue > 0 ? Color.red : .secondary,
-                    action: {
-                        store.setPlannerSelectedSegment(.toDo)
-                        selectedTab = .planner
-                    }
-                )
-                summaryMetric(
-                    value: "\(dueToday)",
-                    label: "Due Today",
-                    tint: dueToday > 0 ? CourseColorToken.amber.textColor : .secondary,
-                    action: {
-                        store.setPlannerSelectedSegment(.toDo)
-                        selectedTab = .planner
-                    }
-                )
-                summaryMetric(
-                    value: "\(remainingClassesCount)",
-                    label: "Classes Left",
-                    tint: remainingClassesCount > 0 ? CourseColorToken.cobalt.textColor : .secondary,
-                    action: {
-                        store.jumpCalendarToToday()
-                        store.setPlannerSelectedSegment(.calendar)
-                        selectedTab = .planner
-                    }
-                )
-                summaryMetric(
-                    value: "\(unread)",
-                    label: "Unread",
-                    tint: unread > 0 ? CourseColorToken.violet.textColor : .secondary,
-                    action: {
-                        store.setUpdatesFilter(.unread)
-                        selectedTab = .updates
-                    }
-                )
-            }
-        }
-        .nikuCard()
-    }
-
-    private func summaryMetric(
-        value: String,
-        label: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(value)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(tint)
-                    Text(label)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+        return LazyVGrid(
+            columns: [
+                GridItem(.flexible(), spacing: 10),
+                GridItem(.flexible(), spacing: 10),
+            ],
+            spacing: 10
+        ) {
+            MetricCard(
+                value: "\(overdue)",
+                label: "Overdue",
+                accentColor: overdue > 0 ? Color.red : Color.primary,
+                systemImage: overdue > 0 ? "exclamationmark.circle.fill" : nil,
+                action: {
+                    store.setPlannerSelectedSegment(.toDo)
+                    selectedTab = .planner
                 }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .background(NikuTheme.subtleFill)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            )
+
+            MetricCard(
+                value: "\(dueToday)",
+                label: "Due Today",
+                accentColor: dueToday > 0 ? CourseColorToken.amber.textColor : Color.primary,
+                systemImage: dueToday > 0 ? "clock.fill" : nil,
+                action: {
+                    store.setPlannerSelectedSegment(.toDo)
+                    selectedTab = .planner
+                }
+            )
+
+            MetricCard(
+                value: "\(remainingClassesCount)",
+                label: "Classes Left",
+                accentColor: remainingClassesCount > 0 ? CourseColorToken.cobalt.textColor : Color.primary,
+                systemImage: remainingClassesCount > 0 ? "calendar" : nil,
+                action: {
+                    store.jumpCalendarToToday()
+                    store.setPlannerSelectedSegment(.calendar)
+                    selectedTab = .planner
+                }
+            )
+
+            MetricCard(
+                value: "\(completedToday)",
+                label: "Completed Today",
+                accentColor: completedToday > 0 ? CourseColorToken.emerald.textColor : Color.primary,
+                systemImage: completedToday > 0 ? "checkmark.circle.fill" : nil,
+                action: {
+                    store.setShowCompletedInPlanner(true)
+                    store.setPlannerSelectedSegment(.toDo)
+                    selectedTab = .planner
+                }
+            )
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens \(label)")
     }
 
     private func upcomingTasksSection(tasks: [PlannerTaskItem]) -> some View {
@@ -225,7 +212,7 @@ public struct HomeView: View {
                         HStack(spacing: 12) {
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                 .fill(item.courseColor.color)
-                                .frame(width: 5, height: 38)
+                                .frame(width: 4, height: 38)
                                 .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 3) {
@@ -286,7 +273,7 @@ public struct HomeView: View {
                             HStack {
                                 Circle()
                                     .fill(colorToken.color)
-                                    .frame(width: 10, height: 10)
+                                    .frame(width: 9, height: 9)
                                     .accessibilityHidden(true)
                                 Text(course.code)
                                     .font(.subheadline.weight(.bold))
@@ -313,7 +300,7 @@ public struct HomeView: View {
                                     .font(.caption.weight(.bold))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
-                                    .background(colorToken.color.opacity(0.14))
+                                    .background(colorToken.softBackgroundColor)
                                     .foregroundStyle(colorToken.textColor)
                                     .clipShape(Capsule())
                                 Spacer()
@@ -343,6 +330,10 @@ public struct HomeView: View {
             return "Good evening, \(firstName)"
         }
     }
+
+    private var currentTimeText: String {
+        store.referenceDate.formatted(date: .omitted, time: .shortened)
+    }
 }
 
 private struct HomeTaskRow: View {
@@ -359,10 +350,10 @@ private struct HomeTaskRow: View {
         let isDone = task.isCompletedForPlanner
 
         Button(action: onOpenDetail) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(accentColor)
-                    .frame(width: 4, height: 40)
+                    .frame(width: 4, height: 38)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -396,6 +387,10 @@ private struct HomeTaskRow: View {
                 Spacer(minLength: 4)
 
                 ActivityTypeBadge(type: task.type)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
             .frame(minHeight: 44)
             .nikuCard(padding: 12)

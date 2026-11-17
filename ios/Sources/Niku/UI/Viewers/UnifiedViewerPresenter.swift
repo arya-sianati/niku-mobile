@@ -445,20 +445,24 @@ struct UnifiedViewerOverlay: View {
 
 // MARK: - Telegram-Style Minimized Viewer Bar & Switcher Sheet
 
-struct MinimizedViewerBar: View {
-    let viewerManager: ViewerManager
+public struct TelegramMinimizedViewerDock: View {
+    public let viewerManager: ViewerManager
 
-    var body: some View {
+    public init(viewerManager: ViewerManager) {
+        self.viewerManager = viewerManager
+    }
+
+    public var body: some View {
         let minimized = viewerManager.stack.minimizedSessions
         if let recent = minimized.first {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button {
-                    viewerManager.restore(sessionId: recent.id)
+                    viewerManager.showSwitcherSheet = true
                 } label: {
                     HStack(spacing: 10) {
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
                             .fill((recent.resource.courseColor ?? .cobalt).color)
-                            .frame(width: 4, height: 28)
+                            .frame(width: 4, height: 26)
 
                         Image(systemName: recent.resource.kind.systemImageName)
                             .font(.subheadline.weight(.semibold))
@@ -474,30 +478,27 @@ struct MinimizedViewerBar: View {
                                 .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
                                 .lineLimit(1)
                         }
+
                         Spacer(minLength: 4)
+
+                        if minimized.count > 1 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.stack.fill")
+                                    .font(.caption2)
+                                Text("\(minimized.count)")
+                                    .font(.caption2.weight(.bold))
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.12))
+                            .foregroundStyle(Color.accentColor)
+                            .clipShape(Capsule())
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Restore \(recent.resource.title)")
-
-                if minimized.count > 1 {
-                    Button {
-                        viewerManager.showSwitcherSheet = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "square.stack.fill")
-                            Text("\(minimized.count) open")
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.accentColor.opacity(0.14))
-                        .foregroundStyle(Color.accentColor)
-                        .clipShape(Capsule())
-                    }
-                    .accessibilityLabel("Show all \(minimized.count) minimized viewers")
-                }
+                .accessibilityLabel("Minimized viewers: \(recent.resource.title). Tap to open switcher sheet.")
 
                 Button {
                     viewerManager.requestClose(sessionId: recent.id)
@@ -505,8 +506,8 @@ struct MinimizedViewerBar: View {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color(.tertiarySystemFill))
+                        .frame(width: 26, height: 26)
+                        .background(Color(uiColor: .tertiarySystemFill))
                         .clipShape(Circle())
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -514,21 +515,20 @@ struct MinimizedViewerBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close \(recent.resource.title)")
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 4)
-            .padding(.vertical, 2)
-            .background(.ultraThinMaterial)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(NikuTheme.cardBackground)
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                Rectangle()
+                    .frame(height: 0.5)
+                    .foregroundStyle(Color.primary.opacity(0.08)),
+                alignment: .top
             )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
         }
     }
 }
+
+public typealias MinimizedViewerBar = TelegramMinimizedViewerDock
 
 struct MinimizedViewersSwitcherSheet: View {
     let viewerManager: ViewerManager

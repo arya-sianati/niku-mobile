@@ -24,58 +24,58 @@ public struct MainTabView: View {
     }
 
     public var body: some View {
-        TabView(selection: $selectedTab) {
-            NavigationStack(path: $homePath) {
-                HomeView(store: store, selectedTab: $selectedTab, path: $homePath)
-                    .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
-            }
-            .withMinimizedViewerBar(viewerManager: viewerManagerOrNil)
-            .tabItem {
-                Label(AppTab.home.title, systemImage: AppTab.home.systemImage)
-            }
-            .tag(AppTab.home)
+        VStack(spacing: 0) {
+            // 1. Main screen content (hosting 5 tab stacks in TabView)
+            TabView(selection: $selectedTab) {
+                NavigationStack(path: $homePath) {
+                    HomeView(store: store, selectedTab: $selectedTab, path: $homePath)
+                        .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                }
+                .tag(AppTab.home)
 
-            NavigationStack(path: $coursesPath) {
-                CoursesView(store: store)
-                    .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
-            }
-            .withMinimizedViewerBar(viewerManager: viewerManagerOrNil)
-            .tabItem {
-                Label(AppTab.courses.title, systemImage: AppTab.courses.systemImage)
-            }
-            .tag(AppTab.courses)
+                NavigationStack(path: $coursesPath) {
+                    CoursesListView(store: store)
+                        .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                }
+                .tag(AppTab.courses)
 
-            NavigationStack(path: $plannerPath) {
-                PlannerView(store: store, path: $plannerPath)
-                    .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
-            }
-            .withMinimizedViewerBar(viewerManager: viewerManagerOrNil)
-            .tabItem {
-                Label(AppTab.planner.title, systemImage: AppTab.planner.systemImage)
-            }
-            .tag(AppTab.planner)
+                NavigationStack(path: $plannerPath) {
+                    PlannerView(store: store, path: $plannerPath)
+                        .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                }
+                .tag(AppTab.planner)
 
-            NavigationStack(path: $updatesPath) {
-                UpdatesView(store: store, path: $updatesPath)
-                    .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
-            }
-            .withMinimizedViewerBar(viewerManager: viewerManagerOrNil)
-            .tabItem {
-                Label(AppTab.updates.title, systemImage: AppTab.updates.systemImage)
-            }
-            .badge(store.unreadNotificationsCount)
-            .tag(AppTab.updates)
+                NavigationStack(path: $updatesPath) {
+                    UpdatesView(store: store, path: $updatesPath)
+                        .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                }
+                .tag(AppTab.updates)
 
-            NavigationStack(path: $settingsPath) {
-                SettingsView(store: store)
-                    .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                NavigationStack(path: $settingsPath) {
+                    SettingsView(store: store)
+                        .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                }
+                .tag(AppTab.settings)
             }
-            .withMinimizedViewerBar(viewerManager: viewerManagerOrNil)
-            .tabItem {
-                Label(AppTab.settings.title, systemImage: AppTab.settings.systemImage)
+            #if os(iOS)
+            .toolbar(.hidden, for: .tabBar)
+            #endif
+
+            // 2. Five-tab navigation bar (always visible)
+            NikuNativeTabBar(
+                selectedTab: $selectedTab,
+                unreadBadgeCount: store.unreadNotificationsCount
+            )
+
+            // 3. Minimized viewer dock (Telegram-style dock docked below tabs)
+            #if os(iOS)
+            if viewerManager.stack.activeSession == nil && !viewerManager.stack.minimizedSessions.isEmpty {
+                TelegramMinimizedViewerDock(viewerManager: viewerManager)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .tag(AppTab.settings)
+            #endif
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .preferredColorScheme(store.persistedState.appearanceMode.preferredColorScheme)
         #if os(iOS)
         .fullScreenCover(
@@ -216,13 +216,7 @@ private extension View {
     }
 
     func withMinimizedViewerBar(viewerManager: ViewerManager?) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            if let viewerManager,
-               viewerManager.stack.activeSession == nil,
-               !viewerManager.stack.minimizedSessions.isEmpty {
-                MinimizedViewerBar(viewerManager: viewerManager)
-            }
-        }
+        self
     }
     #else
     func nikuRouteDestinations(store: NikuStore, viewerManager: AnyObject?) -> some View {
@@ -233,5 +227,66 @@ private extension View {
         self
     }
     #endif
+}
+
+public struct NikuNativeTabBar: View {
+    @Binding public var selectedTab: AppTab
+    public let unreadBadgeCount: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(selectedTab: Binding<AppTab>, unreadBadgeCount: Int) {
+        self._selectedTab = selectedTab
+        self.unreadBadgeCount = unreadBadgeCount
+    }
+
+    public var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                        selectedTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 3) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: tab.systemImage)
+                                .font(.system(size: 20, weight: isSelected ? .semibold : .regular))
+                                .frame(height: 24)
+
+                            if tab == .updates && unreadBadgeCount > 0 {
+                                Text(unreadBadgeCount > 99 ? "99+" : "\(unreadBadgeCount)")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Color.red)
+                                    .clipShape(Capsule())
+                                    .offset(x: 10, y: -4)
+                            }
+                        }
+
+                        Text(tab.title)
+                            .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 49)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityValue(tab == .updates && unreadBadgeCount > 0 ? "\(unreadBadgeCount) unread notifications" : "")
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            }
+        }
+        .background(NikuTheme.cardBackground)
+        .overlay(
+            Rectangle()
+                .frame(height: 0.5)
+                .foregroundStyle(Color.primary.opacity(0.12)),
+            alignment: .top
+        )
+    }
 }
 #endif

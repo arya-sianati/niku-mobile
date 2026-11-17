@@ -1,4 +1,3 @@
-#if canImport(SwiftUI)
 import Foundation
 
 public enum AppTab: String, CaseIterable, Identifiable, Hashable, Sendable {
@@ -71,4 +70,3 @@ public enum AppRoute: Hashable, Sendable {
     case courseCustomization
     case reminderPreview
 }
-#endif
