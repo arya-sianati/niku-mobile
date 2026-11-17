@@ -73,6 +73,16 @@ public extension CourseColorToken {
         case .cobalt, .violet, .rose, .indigo: return color
         }
     }
+
+    /// Soft background tint (12% opacity) for 90% Apple / 10% course accent design.
+    var softBackgroundColor: Color {
+        color.opacity(0.12)
+    }
+
+    /// Subtle border tint for accents.
+    var subtleBorderColor: Color {
+        color.opacity(0.24)
+    }
 }
 
 public extension AppearanceMode {
@@ -244,22 +254,93 @@ public struct ActivityTypeBadge: View {
 
 public struct NikuCardModifier: ViewModifier {
     public var padding: CGFloat
+    public var cornerRadius: CGFloat
 
-    public init(padding: CGFloat = 14) {
+    public init(padding: CGFloat = 14, cornerRadius: CGFloat = 14) {
         self.padding = padding
+        self.cornerRadius = cornerRadius
     }
 
     public func body(content: Content) -> some View {
         content
             .padding(padding)
             .background(NikuTheme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+            )
+            .shadow(color: Color.black.opacity(0.03), radius: 6, y: 2)
     }
 }
 
 public extension View {
-    func nikuCard(padding: CGFloat = 14) -> some View {
-        modifier(NikuCardModifier(padding: padding))
+    func nikuCard(padding: CGFloat = 14, cornerRadius: CGFloat = 14) -> some View {
+        modifier(NikuCardModifier(padding: padding, cornerRadius: cornerRadius))
+    }
+}
+
+public struct MetricCard: View {
+    public let value: String
+    public let label: String
+    public let accentColor: Color
+    public var systemImage: String?
+    public let action: () -> Void
+
+    public init(
+        value: String,
+        label: String,
+        accentColor: Color,
+        systemImage: String? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.value = value
+        self.label = label
+        self.accentColor = accentColor
+        self.systemImage = systemImage
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center) {
+                    Text(value)
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(accentColor)
+                    Spacer()
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(accentColor.opacity(0.85))
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color.secondary.opacity(0.4))
+                    }
+                }
+
+                Text(label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(NikuTheme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+            )
+            .shadow(color: Color.black.opacity(0.03), radius: 6, y: 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label): \(value)")
+        .accessibilityHint("Opens \(label)")
     }
 }
 

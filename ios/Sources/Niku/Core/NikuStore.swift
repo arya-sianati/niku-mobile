@@ -379,6 +379,12 @@ public final class NikuStore {
         prioritizedUpcomingTasks.filter { calendar.isDate($0.dueDate, inSameDayAs: referenceDate) }.count
     }
 
+    public var completedTodayTasksCount: Int {
+        allPlannerTasks(includeArchivedTerms: false).filter { task in
+            task.isCompletedForPlanner && calendar.isDate(task.dueDate, inSameDayAs: referenceDate)
+        }.count
+    }
+
     public var remainingClassesToday: [CalendarClassAgendaItem] {
         CalendarLogic.remainingClassesToday(
             referenceDate: referenceDate,

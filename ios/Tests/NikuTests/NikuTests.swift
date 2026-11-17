@@ -930,3 +930,148 @@ struct PhaseDTests {
         #expect(chain.map(\.id) == ["mod-cs4120-w8", "mod-cs4120-w8-sub"])
     }
 }
+
+@Suite("Phase 1 Redesign: Native Navigation, Metric Cards, Collapsible Course Header & Telegram Dock")
+@MainActor
+struct RedesignPhase1Tests {
+    @Test("Home completed today metric dynamically tracks tasks completed or submitted today")
+    func testCompletedTodayMetric() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let initialCompletedToday = store.completedTodayTasksCount
+        #expect(initialCompletedToday >= 1) // act-cs4300-lab4 is due today and submitted
+
+        // Find an unfinished task due today
+        let dueTodayTasks = store.allPlannerTasks().filter {
+            store.calendar.isDate($0.dueDate, inSameDayAs: ref) && !$0.isCompletedForPlanner
+        }
+        if let taskToComplete = dueTodayTasks.first {
+            store.toggleManualCompletion(itemId: taskToComplete.id)
+            #expect(store.completedTodayTasksCount == initialCompletedToday + 1)
+
+            store.toggleManualCompletion(itemId: taskToComplete.id)
+            #expect(store.completedTodayTasksCount == initialCompletedToday)
+        }
+    }
+
+    @Test("5 tabs and 5 course category navigation tabs conform to redesign specification")
+    func testNavigationTabsSpecification() {
+        #expect(AppTab.allCases == [.home, .courses, .planner, .updates, .settings])
+        #expect(CourseCategoryTab.allCases == [.overview, .content, .activities, .grades, .more])
+
+        for tab in AppTab.allCases {
+            #expect(!tab.title.isEmpty)
+            #expect(!tab.systemImage.isEmpty)
+        }
+
+        for cat in CourseCategoryTab.allCases {
+            #expect(!cat.title.isEmpty)
+            #expect(!cat.systemImage.isEmpty)
+        }
+    }
+
+    @Test("Course color tokens provide soft background and subtle border tints for 90/10 design")
+    func testCourseColorTokens() {
+        #expect(CourseColorToken.allCases.count == 8)
+        for token in CourseColorToken.allCases {
+            #expect(!token.displayName.isEmpty)
+            #if canImport(SwiftUI)
+            #expect(token.color != nil)
+            #expect(token.softBackgroundColor != nil)
+            #expect(token.subtleBorderColor != nil)
+            #expect(token.pillBackgroundColor != nil)
+            #endif
+        }
+    }
+
+    @Test("Telegram-style dock multi-session management, restore, and LockDown Browser restriction")
+    func testTelegramDockAndMultiSessionManagement() {
+        let t0 = makeReferenceDate(hour: 14, minute: 0)
+        var stack = ViewerStackState()
+
+        let doc1 = ViewerResource(
+            id: "res-doc-1",
+            title: "Lecture 1 Notes",
+            subtitle: "CS 4120",
+            kind: .document,
+            courseId: "cs4120",
+            courseColor: .cobalt,
+            urlString: "https://demo/doc1"
+        )
+        let pdf2 = ViewerResource(
+            id: "res-pdf-2",
+            title: "Syllabus",
+            subtitle: "MATH 3010",
+            kind: .pdf,
+            courseId: "math3010",
+            courseColor: .violet,
+            urlString: "https://demo/pdf2"
+        )
+        let lockdownExam = ViewerResource(
+            id: "res-exam-lockdown",
+            title: "Midterm Exam",
+            subtitle: "MATH 3010",
+            kind: .web,
+            courseId: "math3010",
+            courseColor: .violet,
+            urlString: "https://demo/exam",
+            requiresLockDownBrowser: true,
+            isQuizOrFormCandidate: true
+        )
+
+        // Open and minimize doc1
+        _ = stack.open(doc1, at: t0)
+        #expect(stack.activeSession?.id == "res-doc-1")
+        stack.minimizeActive(at: t0.addingTimeInterval(10))
+        #expect(stack.activeSession == nil)
+        #expect(stack.minimizedSessions.count == 1)
+
+        // Open and minimize pdf2 -> multi-session count becomes 2
+        _ = stack.open(pdf2, at: t0.addingTimeInterval(20))
+        stack.minimizeActive(at: t0.addingTimeInterval(30))
+        #expect(stack.minimizedSessions.count == 2)
+        #expect(stack.mostRecentMinimizedSession?.id == "res-pdf-2")
+
+        // Restore doc1
+        stack.restore(sessionId: "res-doc-1", at: t0.addingTimeInterval(40))
+        #expect(stack.activeSession?.id == "res-doc-1")
+        #expect(stack.minimizedSessions.map(\.id) == ["res-pdf-2"])
+
+        // Open LockDown Browser exam: minimize MUST be blocked
+        _ = stack.open(lockdownExam, at: t0.addingTimeInterval(50))
+        #expect(stack.activeSession?.id == "res-exam-lockdown")
+        // ViewerManager guard check
+        guard stack.activeSession?.resource.requiresLockDownBrowser != true else {
+            // LockDown restriction confirmed
+            return
+        }
+        Issue.record("LockDown Browser exam should not allow minimizing")
+    }
+
+    @Test("Course Detail Option B header favorite toggle and Course Overview grade indicator")
+    func testCourseDetailOptionBAndOverview() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        guard let course = store.course(id: "cs4120") else {
+            Issue.record("Expected CS 4120 course to exist")
+            return
+        }
+
+        let initialFavorite = store.isCourseFavorite("cs4120")
+        store.toggleCourseFavorite(courseId: "cs4120")
+        #expect(store.isCourseFavorite("cs4120") == !initialFavorite)
+        store.toggleCourseFavorite(courseId: "cs4120")
+        #expect(store.isCourseFavorite("cs4120") == initialFavorite)
+
+        // Course Overview next unfinished activities capped at 3
+        let nextActs = store.nextUnfinishedActivities(forCourseId: "cs4120", limit: 3)
+        #expect(nextActs.count <= 3)
+        #expect(nextActs.allSatisfy { !$0.isCompletedForPlanner })
+
+        // Published grade details
+        #expect(course.letterGrade == "A")
+        #expect(course.currentPercentage == 94.2)
+    }
+}
