@@ -48,17 +48,6 @@ public struct CourseDiscussionsListView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("More")
-                    }
-                }
-            }
-
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text("Discussions")
@@ -314,17 +303,6 @@ public struct DiscussionTopicView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Discussions")
-                    }
-                }
-            }
-
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(topic?.title ?? "Discussion")
@@ -646,17 +624,6 @@ public struct DiscussionThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Topic")
-                    }
-                }
-            }
-
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text("Thread")

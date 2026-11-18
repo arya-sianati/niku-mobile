@@ -601,14 +601,13 @@ public struct TelegramMinimizedViewerDock: View {
                 .accessibilityLabel("Close or discard \(recent.resource.title)")
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .background(NikuTheme.cardBackground)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                Rectangle()
-                    .frame(height: 0.5)
-                    .foregroundStyle(Color.primary.opacity(0.08)),
-                alignment: .top
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             )
+            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
         }
     }
 }

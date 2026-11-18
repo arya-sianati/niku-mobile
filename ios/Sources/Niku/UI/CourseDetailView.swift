@@ -21,21 +21,6 @@ public struct CourseDetailView: View {
         let isFavorite = store.isCourseFavorite(courseId)
 
         VStack(spacing: 0) {
-            // Clean native header with course code, course name, and subtle course-color accent
-            if let course {
-                CourseSharedHeader(
-                    course: course,
-                    accentToken: accentToken,
-                    onBackToCourses: { dismiss() },
-                    isFavorite: isFavorite,
-                    onToggleFavorite: {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            store.toggleCourseFavorite(courseId: course.id)
-                        }
-                    }
-                )
-            }
-
             // Category Navigation: Apple Mail-inspired adaptive horizontal bar
             // Selected: icon + text label. Unselected: compact icons. ONE horizontal bar only.
             CourseCategoryBar(selectedCategory: $selectedCategory, accentToken: accentToken)
@@ -74,7 +59,7 @@ public struct CourseDetailView: View {
             }
         }
         .background(NikuTheme.groupedBackground)
-        .navigationTitle(course?.code ?? "Course")
+        .navigationBarBackButtonHidden(true)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -85,24 +70,35 @@ public struct CourseDetailView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
+                            .font(.body.weight(.semibold))
                         Text("Courses")
                     }
                 }
+                .accessibilityLabel("Back to Courses")
             }
 
             if let course {
-                ToolbarItem(placement: .primaryAction) {
-                    HStack(spacing: 8) {
-                        NavigationLink(value: AppRoute.courseInfo(courseId: course.id)) {
-                            Image(systemName: "info.circle")
-                                .font(.body)
-                                .foregroundStyle(Color.secondary)
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Course Information for \(course.code)")
+                ToolbarItem(placement: .principal) {
+                    HStack(alignment: .center, spacing: 7) {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(accentToken.color)
+                            .frame(width: 3.5, height: 18)
+                            .accessibilityHidden(true)
 
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(course.code)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                            Text(course.title)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 4) {
                         Button {
                             withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
                                 store.toggleCourseFavorite(courseId: course.id)
@@ -111,121 +107,25 @@ public struct CourseDetailView: View {
                             Image(systemName: isFavorite ? "star.fill" : "star")
                                 .font(.body)
                                 .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 30, height: 30)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(isFavorite ? "Remove \(course.code) from favorites" : "Add \(course.code) to favorites")
+
+                        NavigationLink(value: AppRoute.courseInfo(courseId: course.id)) {
+                            Image(systemName: "info.circle")
+                                .font(.body)
+                                .foregroundStyle(Color.secondary)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Course Information for \(course.code)")
                     }
                 }
             }
         }
-    }
-}
-
-/// Shared native course header with back navigation, color accent bar, course metadata, title, and actions.
-public struct CourseSharedHeader: View {
-    public let course: Course
-    public let accentToken: CourseColorToken
-    public let onBackToCourses: () -> Void
-    public var isFavorite: Bool
-    public var onToggleFavorite: (() -> Void)?
-    public var onOpenCourseInfo: (() -> Void)?
-
-    public init(
-        course: Course,
-        accentToken: CourseColorToken,
-        onBackToCourses: @escaping () -> Void,
-        isFavorite: Bool = false,
-        onToggleFavorite: (() -> Void)? = nil,
-        onOpenCourseInfo: (() -> Void)? = nil
-    ) {
-        self.course = course
-        self.accentToken = accentToken
-        self.onBackToCourses = onBackToCourses
-        self.isFavorite = isFavorite
-        self.onToggleFavorite = onToggleFavorite
-        self.onOpenCourseInfo = onOpenCourseInfo
-    }
-
-    public var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Button {
-                onBackToCourses()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back to Courses list")
-
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(accentToken.color)
-                .frame(width: 4, height: 38)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(course.code)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(accentToken.textColor)
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Text("\(course.credits) Credits")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Text(course.instructorName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Text(course.title)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-            }
-
-            Spacer()
-
-            if let onToggleFavorite {
-                Button {
-                    onToggleFavorite()
-                } label: {
-                    Image(systemName: isFavorite ? "star.fill" : "star")
-                        .font(.body)
-                        .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFavorite ? "Remove \(course.code) from favorites" : "Add \(course.code) to favorites")
-            }
-
-            if let onOpenCourseInfo {
-                Button {
-                    onOpenCourseInfo()
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.body)
-                        .foregroundStyle(Color.secondary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Course Information for \(course.code)")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(NikuTheme.cardBackground)
     }
 }
 
@@ -287,119 +187,6 @@ public struct CourseCategoryBar: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(NikuTheme.cardBackground)
-    }
-}
-
-/// Course Identity Header Option B: soft course-colored identity banner
-/// Features: course name, code, instructor, accent, info button, favorite star.
-/// Banner collapses on scrolling!
-public struct CourseIdentityHeaderOptionB: View {
-    public let course: Course
-    public let accentToken: CourseColorToken
-    public let isFavorite: Bool
-    public let onToggleFavorite: () -> Void
-    public var onCollapse: (() -> Void)? = nil
-
-    public init(
-        course: Course,
-        accentToken: CourseColorToken,
-        isFavorite: Bool,
-        onToggleFavorite: @escaping () -> Void,
-        onCollapse: (() -> Void)? = nil
-    ) {
-        self.course = course
-        self.accentToken = accentToken
-        self.isFavorite = isFavorite
-        self.onToggleFavorite = onToggleFavorite
-        self.onCollapse = onCollapse
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Top row: Course code pill, credits, info button, favorite star
-            HStack(alignment: .center, spacing: 8) {
-                Text(course.code)
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(accentToken.softBackgroundColor)
-                    .foregroundStyle(accentToken.textColor)
-                    .clipShape(Capsule())
-
-                Text("\(course.credits) Credits")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                // Info button accessing Course Info View
-                NavigationLink(value: AppRoute.courseInfo(courseId: course.id)) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Color.secondary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Course Information for \(course.code)")
-
-                // Favorite star toggle
-                Button(action: onToggleFavorite) {
-                    Image(systemName: isFavorite ? "star.fill" : "star")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isFavorite ? "Remove favorite" : "Mark favorite")
-
-                if let onCollapse {
-                    Button(action: onCollapse) {
-                        Image(systemName: "chevron.up")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color.secondary.opacity(0.6))
-                            .frame(width: 20, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Collapse course header")
-                }
-            }
-
-            // Course name / title
-            Text(course.title)
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-
-            // Instructor & credits
-            HStack(spacing: 6) {
-                Text(course.instructorName)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text("•")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                Text("\(course.credits) Credits")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(accentToken.softBackgroundColor.opacity(0.7))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(accentToken.subtleBorderColor, lineWidth: 0.5)
-        )
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
     }
 }
 

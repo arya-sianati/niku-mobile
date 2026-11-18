@@ -21,11 +21,11 @@ public enum AppTab: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     public var systemImage: String {
         switch self {
-        case .home: return "house.fill"
-        case .courses: return "books.vertical.fill"
-        case .planner: return "calendar.badge.checkmark"
-        case .updates: return "bell.fill"
-        case .settings: return "gearshape.fill"
+        case .home: return "house"
+        case .courses: return "books.vertical"
+        case .planner: return "calendar"
+        case .updates: return "bell"
+        case .settings: return "gearshape"
         }
     }
 }
