@@ -1409,7 +1409,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 timestamp: calendar.date(byAdding: .hour, value: -3, to: now) ?? date(dayOffset: 0, hour: 15, minute: 0, from: startOfToday),
                 isImportant: true,
                 defaultRead: false,
-                target: .courseOverview(courseId: "cs4120")
+                target: .announcement(courseId: "cs4120", announcementId: "ann-cs4120-1")
             ),
 
             // Quiz Alert
@@ -1437,7 +1437,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 timestamp: date(dayOffset: -5, hour: 15, minute: 5, from: startOfToday),
                 isImportant: true,
                 defaultRead: true,
-                target: .courseGrades(courseId: "cs4120")
+                target: .courseGrades(courseId: "cs4120", activityId: "act-cs4120-lab3")
             ),
 
             // Pre-read Discussion Reply Notification
@@ -1451,7 +1451,7 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                 timestamp: date(dayOffset: -2, hour: 17, minute: 45, from: startOfToday),
                 isImportant: false,
                 defaultRead: true,
-                target: .activity(courseId: "engl2100", activityId: "act-engl2100-peer")
+                target: .discussion(courseId: "engl2100", topicId: "act-engl2100-peer", threadId: "thread-engl-1")
             ),
         ]
     }

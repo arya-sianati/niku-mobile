@@ -90,12 +90,71 @@ public struct PlannerView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingNewPersonalTaskSheet = true
+                Menu {
+                    Section("Grouping") {
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                store.setToDoGrouping(.dueDate)
+                            }
+                        } label: {
+                            HStack {
+                                Text("Group by Date")
+                                if store.persistedState.toDoGrouping == .dueDate {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                store.setToDoGrouping(.course)
+                            }
+                        } label: {
+                            HStack {
+                                Text("Group by Course")
+                                if store.persistedState.toDoGrouping == .course {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+
+                    Section("Display") {
+                        Button {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                store.setShowCompletedInPlanner(!store.persistedState.showCompletedInPlanner)
+                            }
+                        } label: {
+                            HStack {
+                                Text("Show Completed")
+                                if store.persistedState.showCompletedInPlanner {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+
+                    Section("Add") {
+                        Button {
+                            showingNewPersonalTaskSheet = true
+                        } label: {
+                            Label("Add Personal Task", systemImage: "plus")
+                        }
+
+                        Button {
+                            showingNewPersonalTaskSheet = true
+                        } label: {
+                            Label("Add External Event", systemImage: "calendar.badge.plus")
+                        }
+                    }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Add Personal Task")
+                .accessibilityLabel("Planner options")
             }
         }
         .sheet(isPresented: $showingNewPersonalTaskSheet) {
@@ -112,39 +171,9 @@ public struct PlannerView: View {
     // MARK: - To-Do Segment
 
     private var toDoContent: some View {
-        let groupingBinding = Binding<ToDoGrouping>(
-            get: { store.persistedState.toDoGrouping },
-            set: { store.setToDoGrouping($0) }
-        )
-        let showCompletedBinding = Binding<Bool>(
-            get: { store.persistedState.showCompletedInPlanner },
-            set: { store.setShowCompletedInPlanner($0) }
-        )
         let sections = store.toDoSections
 
         return VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    groupByMenu(groupingBinding: groupingBinding)
-                    Spacer(minLength: 8)
-                    Toggle(isOn: showCompletedBinding) {
-                        Text("Show Completed")
-                            .font(.caption.weight(.medium))
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    groupByMenu(groupingBinding: groupingBinding)
-                    Toggle("Show Completed", isOn: showCompletedBinding)
-                        .font(.subheadline)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(NikuTheme.cardBackground.opacity(0.6))
-
             if sections.isEmpty {
                 Spacer()
                 VStack(spacing: 10) {
@@ -439,7 +468,9 @@ public struct PlannerView: View {
 
                                         Spacer()
 
-                                        ActivityTypeBadge(type: .personal)
+                                        Image(systemName: ActivityType.personal.systemImageName)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
                                     .opacity(completed ? 0.65 : 1.0)
                                     .nikuCard(padding: 12)
@@ -495,7 +526,9 @@ private struct ToDoTaskRow: View {
                             .foregroundStyle(isDone ? .secondary : .primary)
                             .lineLimit(2)
                         Spacer(minLength: 4)
-                        ActivityTypeBadge(type: item.type)
+                        Image(systemName: item.type.systemImageName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
 
                     HStack(spacing: 6) {

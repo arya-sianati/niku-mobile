@@ -789,13 +789,10 @@ private fun CourseColorsAndFavoritesSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
-                                    Icon(
-                                        imageVector = if (isFav) Icons.Filled.Star else NikuIcons.StarOutline,
-                                        contentDescription = "Toggle favorite for ${course.code}",
-                                        tint = if (isFav) ink else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Switch(
+                                    checked = isFav,
+                                    onCheckedChange = { state.toggleCourseFavorite(course.id) }
+                                )
                             }
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),

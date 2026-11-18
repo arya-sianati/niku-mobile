@@ -43,6 +43,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -127,11 +129,73 @@ fun PlannerScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.semantics { heading() }
                 )
-                IconButton(onClick = { showAddTaskSheet = true }) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "New Personal Task"
-                    )
+                Box {
+                    var showMenu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            imageVector = NikuIcons.MoreVert,
+                            contentDescription = "Planner Options"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Group by Date") },
+                            leadingIcon = {
+                                if (state.persisted.todoGrouping == TodoGrouping.DUE_DATE) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                } else {
+                                    Spacer(modifier = Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                state.setTodoGrouping(TodoGrouping.DUE_DATE)
+                                showMenu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Group by Course") },
+                            leadingIcon = {
+                                if (state.persisted.todoGrouping == TodoGrouping.COURSE) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                } else {
+                                    Spacer(modifier = Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                state.setTodoGrouping(TodoGrouping.COURSE)
+                                showMenu = false
+                            }
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Show Completed") },
+                            leadingIcon = {
+                                if (state.persisted.showCompletedInTodo) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                } else {
+                                    Spacer(modifier = Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                state.setShowCompletedInTodo(!state.persisted.showCompletedInTodo)
+                                showMenu = false
+                            }
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Add Personal Task") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                showMenu = false
+                                showAddTaskSheet = true
+                            }
+                        )
+                    }
                 }
             }
 
@@ -178,42 +242,6 @@ private fun PlannerTodoBody(state: NikuStateHolder) {
     val groups = state.todoTasksGrouped()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Grouping + Show Completed toggle bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TodoGrouping.entries.forEach { grouping ->
-                    val selected = state.persisted.todoGrouping == grouping
-                    FilterChip(
-                        selected = selected,
-                        onClick = { state.setTodoGrouping(grouping) },
-                        label = { Text(grouping.label) }
-                    )
-                }
-            }
-            FilterChip(
-                selected = state.persisted.showCompletedInTodo,
-                onClick = { state.setShowCompletedInTodo(!state.persisted.showCompletedInTodo) },
-                leadingIcon = if (state.persisted.showCompletedInTodo) {
-                    {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else {
-                    null
-                },
-                label = { Text("Completed") }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
         if (groups.isEmpty()) {
             Box(
                 modifier = Modifier

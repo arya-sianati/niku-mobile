@@ -59,71 +59,61 @@ public struct CourseDetailView: View {
             }
         }
         .background(NikuTheme.groupedBackground)
-        .navigationBarBackButtonHidden(true)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Back to Courses")
-            }
-
             if let course {
                 ToolbarItem(placement: .principal) {
-                    HStack(alignment: .center, spacing: 7) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(accentToken.color)
-                            .frame(width: 3.5, height: 18)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .center, spacing: 1) {
-                            Text(course.code)
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(course.title)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
+                    VStack(alignment: .center, spacing: 1) {
+                        Text(course.code)
+                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(course.title)
+                            .font(.system(.caption2, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(
+                        LinearGradient(
+                            colors: [accentToken.color.opacity(0.18), accentToken.color.opacity(0.02)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
                 ToolbarItem(placement: .primaryAction) {
-                    HStack(spacing: 4) {
+                    Menu {
                         Button {
                             withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
                                 store.toggleCourseFavorite(courseId: course.id)
                             }
                         } label: {
-                            Image(systemName: isFavorite ? "star.fill" : "star")
-                                .font(.body)
-                                .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary)
-                                .frame(width: 30, height: 30)
-                                .contentShape(Rectangle())
+                            HStack {
+                                Text(isFavorite ? "Favorited" : "Add to Favorites")
+                                if isFavorite {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isFavorite ? "Remove \(course.code) from favorites" : "Add \(course.code) to favorites")
 
                         NavigationLink(value: AppRoute.courseInfo(courseId: course.id)) {
-                            Image(systemName: "info.circle")
-                                .font(.body)
-                                .foregroundStyle(Color.secondary)
-                                .frame(width: 30, height: 30)
-                                .contentShape(Rectangle())
+                            Label("Course Info", systemImage: "info.circle")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Course Information for \(course.code)")
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Course options for \(course.code)")
                 }
             }
         }
@@ -161,7 +151,7 @@ public struct CourseCategoryBar: View {
                     if isSelected {
                         HStack(spacing: 6) {
                             Image(systemName: category.systemImage)
-                                .font(.caption.weight(.semibold))
+                                .font(.system(size: 15, weight: .semibold))
                             Text(category.title)
                                 .font(.subheadline.weight(.semibold))
                         }
@@ -172,8 +162,8 @@ public struct CourseCategoryBar: View {
                         .clipShape(Capsule())
                     } else {
                         Image(systemName: category.systemImage)
-                            .font(.subheadline.weight(.semibold))
-                            .frame(width: 36, height: 32)
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: 38, height: 34)
                             .background(NikuTheme.subtleFill)
                             .foregroundStyle(Color.secondary)
                             .clipShape(Capsule())
@@ -460,7 +450,6 @@ public struct CourseInfoView: View {
                     if let termDates {
                         LabeledContent("Semester Dates", value: termDates)
                     }
-                    LabeledContent("Credits", value: "\(course.credits)")
                     LabeledContent("Brightspace ID", value: course.brightspaceCourseCode)
                 }
 

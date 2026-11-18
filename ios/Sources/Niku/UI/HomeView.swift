@@ -45,46 +45,18 @@ public struct HomeView: View {
 
     // MARK: - Sections
 
-    /// Welcome Hero Card: greeting, date, current time, and unobtrusive freshness indicator.
-    /// Neutral surface, clean typography, subtle depth.
+    /// Welcome Hero Card: clean greeting and date only (Section 9: Simple Native Hero).
     private var welcomeHeroCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(greetingText)
-                        .font(.system(.title2, design: .default, weight: .bold))
+                        .font(.system(.title2, design: .rounded, weight: .bold))
                         .foregroundStyle(.primary)
 
-                    HStack(spacing: 6) {
-                        Text(NikuDateFormatter.mediumDate(store.referenceDate))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-
-                        Text("•")
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
-
-                        HStack(spacing: 3) {
-                            Image(systemName: "clock")
-                                .font(.caption2)
-                            Text(currentTimeText)
-                                .font(.subheadline.weight(.medium))
-                        }
+                    Text(NikuDateFormatter.mediumDate(store.referenceDate))
+                        .font(.system(.subheadline, design: .rounded, weight: .medium))
                         .foregroundStyle(.secondary)
-
-                        Text("•")
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
-
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(store.isDataFresh ? CourseColorToken.emerald.textColor : CourseColorToken.amber.textColor)
-                                .frame(width: 6, height: 6)
-                            Text(store.freshnessText)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
                 }
 
                 Spacer()

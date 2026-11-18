@@ -512,13 +512,21 @@ class NikuStateHolder(
             }
             is DeepLinkTarget.CourseOverview -> openCourse(target.courseId, CourseSection.OVERVIEW)
             is DeepLinkTarget.CourseContent -> openCourse(target.courseId, CourseSection.CONTENT, target.contentItemId)
-            is DeepLinkTarget.CourseActivities -> openCourse(target.courseId, CourseSection.ACTIVITIES)
+            is DeepLinkTarget.CourseActivities -> {
+                openCourse(target.courseId, CourseSection.ACTIVITIES)
+                if (target.activityId != null) {
+                    openTaskDetail(target.activityId)
+                }
+            }
             is DeepLinkTarget.CourseGrades -> {
                 openCourse(target.courseId, CourseSection.GRADES)
                 triggerSyncIfStale("OPEN_GRADES")
             }
             is DeepLinkTarget.CourseAnnouncements -> {
-                openCourseAnnouncements(target.courseId)
+                openCourseAnnouncements(target.courseId, target.announcementId)
+            }
+            is DeepLinkTarget.CourseDiscussion -> {
+                openCourseDiscussions(target.courseId, target.topicId, target.threadId)
             }
             is DeepLinkTarget.TaskDetail -> {
                 openTaskDetail(target.taskId)
@@ -1310,6 +1318,10 @@ class NikuStateHolder(
         val updated = listOf(newThread) + persisted.userCreatedThreads
         val updatedDrafts = persisted.discussionDrafts - "topic:$topicId"
         updatePersisted { copy(userCreatedThreads = updated, discussionDrafts = updatedDrafts) }
+        // Phase 1.10: Auto-mark discussion task as finished in local planner when student posts
+        matchingDiscussionTask(topicId)?.let { task ->
+            setManualTaskCompletion(task.id, true)
+        }
         return newThread
     }
 
@@ -1335,7 +1347,39 @@ class NikuStateHolder(
         updatePersisted { copy(userPostReplies = updated, discussionDrafts = updatedDrafts, discussionDraftRecords = updatedRecords) }
         viewerManager.removeDiscussionDraft(stableKey)
         viewerManager.removeDiscussionDraft(draftKey)
+
+        // Phase 1.10: Auto-mark discussion task as finished in local planner when student posts
+        matchingDiscussionTask(topicId)?.let { task ->
+            setManualTaskCompletion(task.id, true)
+        }
         return newReply
+    }
+
+    fun setManualTaskCompletion(taskId: String, completed: Boolean) {
+        val updated = persisted.manualCompletedTaskIds.toMutableSet().apply {
+            if (completed) add(taskId) else remove(taskId)
+        }
+        updatePersisted { copy(manualCompletedTaskIds = updated) }
+    }
+
+    fun matchingDiscussionTask(topicId: String): AcademicTask? {
+        val topic = discussionTopicById(topicId)
+        val courseId = topic?.courseId
+        return allTasks().firstOrNull { task ->
+            task.id == topicId ||
+            (topic?.linkedTaskId != null && task.id == topic.linkedTaskId) ||
+            (task.kind == TaskKind.DISCUSSION && (task.courseId == courseId || task.id.contains(topicId) || topicId.contains(task.id)))
+        }
+    }
+
+    fun isDiscussionTaskFinished(topicId: String): Boolean {
+        val task = matchingDiscussionTask(topicId) ?: return false
+        return isTaskFinishedInPlanner(task)
+    }
+
+    fun toggleDiscussionTaskFinished(topicId: String) {
+        val task = matchingDiscussionTask(topicId) ?: return
+        toggleManualTaskCompletion(task.id)
     }
 
     fun saveDiscussionDraftRecord(draft: DiscussionDraft) {

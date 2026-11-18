@@ -277,14 +277,12 @@ public struct CourseCustomizationView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button {
-                                    store.toggleCourseFavorite(courseId: course.id)
-                                } label: {
-                                    Image(systemName: isFav ? "star.fill" : "star")
-                                        .foregroundStyle(isFav ? CourseColorToken.amber.textColor : .secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(isFav ? "Unfavorite \(course.code)" : "Favorite \(course.code)")
+                                Toggle("Favorite", isOn: Binding(
+                                    get: { isFav },
+                                    set: { _ in store.toggleCourseFavorite(courseId: course.id) }
+                                ))
+                                .labelsHidden()
+                                .accessibilityLabel("Favorite \(course.code)")
                             }
 
                             ScrollView(.horizontal, showsIndicators: false) {

@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,17 +120,19 @@ fun CourseDetailScreen(
                         }
                     },
                     title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(
+                                            accent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            // Subtle course color accent dot/pill
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 8.dp, height = 20.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(accent)
-                            )
                             Column {
                                 Text(
                                     text = course.code,
@@ -147,18 +152,49 @@ fun CourseDetailScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { state.toggleCourseFavorite(course.id) }) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
-                                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                                tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { state.openCourseInfo() }) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = "Course Information"
-                            )
+                        var showCourseMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { showCourseMenu = true }) {
+                                Icon(
+                                    imageVector = NikuIcons.MoreVert,
+                                    contentDescription = "Course Options"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showCourseMenu,
+                                onDismissRequest = { showCourseMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isFavorite) "Favorited" else "Add to Favorites") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
+                                            contentDescription = null,
+                                            tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        state.toggleCourseFavorite(course.id)
+                                        showCourseMenu = false
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Course Info") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Info,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showCourseMenu = false
+                                        state.openCourseInfo()
+                                    }
+                                )
+                            }
                         }
                     }
                 )
@@ -389,7 +425,7 @@ fun CourseInfoScreen(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "${term?.name ?: "Fall 2026"} • ${course.credits} Credit Hours • ${state.institution.shortName}",
+                            text = "${term?.name ?: "Fall 2026"} • ${state.institution.shortName}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -13,65 +13,70 @@ public struct CoursesListView: View {
     }
 
     private var selectedTerm: AcademicTerm? {
-        store.terms.first { $0.id == selectedTermId } ?? store.currentTerm ?? store.terms.first
+        accessibleTerms.first { $0.id == selectedTermId } ?? store.currentTerm ?? accessibleTerms.first
     }
 
-    private var termSelectorMenu: some View {
-        Menu {
-            let currentTerms = store.terms.filter { $0.isCurrent }
-            let archivedTerms = store.terms.filter { !$0.isCurrent }
-
-            if !currentTerms.isEmpty {
-                Section("Current") {
-                    ForEach(currentTerms) { term in
-                        Button {
-                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                selectedTermId = term.id
-                            }
-                        } label: {
-                            HStack {
-                                Text(term.name)
-                                if term.id == selectedTermId {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if !archivedTerms.isEmpty {
-                Section("Archived") {
-                    ForEach(archivedTerms) { term in
-                        Button {
-                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                selectedTermId = term.id
-                            }
-                        } label: {
-                            HStack {
-                                Text(term.name)
-                                if term.id == selectedTermId {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Text(selectedTerm?.name ?? "Select Term")
-                    .font(.subheadline.weight(.semibold))
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-            }
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.secondary.opacity(0.12))
-            .clipShape(Capsule())
+    private var accessibleTerms: [AcademicTerm] {
+        let termsWithCourses = store.terms.filter { term in
+            !store.courses(forTermId: term.id).isEmpty
         }
-        .accessibilityLabel("Select academic term, currently \(selectedTerm?.name ?? "")")
+        return termsWithCourses.isEmpty ? store.terms : termsWithCourses
+    }
+
+    @ViewBuilder
+    private var coursesEllipsisMenu: some View {
+        let terms = accessibleTerms
+        if terms.count > 1 {
+            Menu {
+                let currentTerms = terms.filter { $0.isCurrent }
+                let archivedTerms = terms.filter { !$0.isCurrent }
+
+                if !currentTerms.isEmpty {
+                    Section("Current Term") {
+                        ForEach(currentTerms) { term in
+                            Button {
+                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                    selectedTermId = term.id
+                                }
+                            } label: {
+                                HStack {
+                                    Text(term.name)
+                                    if term.id == selectedTermId {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !archivedTerms.isEmpty {
+                    Section("Archived Terms") {
+                        ForEach(archivedTerms) { term in
+                            Button {
+                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                    selectedTermId = term.id
+                                }
+                            } label: {
+                                HStack {
+                                    Text(term.name)
+                                    if term.id == selectedTermId {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Courses options")
+        }
     }
 
     public var body: some View {
@@ -85,12 +90,7 @@ public struct CoursesListView: View {
                         CourseListCard(
                             course: course,
                             colorToken: store.courseColor(for: course.id),
-                            isFavorite: store.isCourseFavorite(course.id),
-                            onToggleFavorite: {
-                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                    store.toggleCourseFavorite(courseId: course.id)
-                                }
-                            }
+                            isFavorite: store.isCourseFavorite(course.id)
                         )
                     }
                 }
@@ -104,11 +104,11 @@ public struct CoursesListView: View {
         .toolbar {
             #if os(iOS)
             ToolbarItem(placement: .topBarTrailing) {
-                termSelectorMenu
+                coursesEllipsisMenu
             }
             #else
             ToolbarItem(placement: .primaryAction) {
-                termSelectorMenu
+                coursesEllipsisMenu
             }
             #endif
         }
@@ -119,18 +119,15 @@ public struct CourseListCard: View {
     public let course: Course
     public let colorToken: CourseColorToken
     public let isFavorite: Bool
-    public let onToggleFavorite: () -> Void
 
     public init(
         course: Course,
         colorToken: CourseColorToken,
-        isFavorite: Bool,
-        onToggleFavorite: @escaping () -> Void
+        isFavorite: Bool
     ) {
         self.course = course
         self.colorToken = colorToken
         self.isFavorite = isFavorite
-        self.onToggleFavorite = onToggleFavorite
     }
 
     public var body: some View {
@@ -143,7 +140,7 @@ public struct CourseListCard: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    // Top header row: Course code pill + star favorite button
+                    // Top header row: Course code pill
                     HStack(alignment: .center) {
                         Text(course.code)
                             .font(.caption.weight(.bold))
@@ -153,21 +150,13 @@ public struct CourseListCard: View {
                             .foregroundStyle(colorToken.textColor)
                             .clipShape(Capsule())
 
-                        Text("\(course.credits) Credits")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
                         Spacer()
 
-                        Button(action: onToggleFavorite) {
-                            Image(systemName: isFavorite ? "star.fill" : "star")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(isFavorite ? CourseColorToken.amber.textColor : Color.secondary.opacity(0.6))
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
+                        if isFavorite {
+                            Image(systemName: "star.fill")
+                                .font(.caption2)
+                                .foregroundStyle(CourseColorToken.amber.textColor)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isFavorite ? "Remove \(course.code) from favorites" : "Add \(course.code) to favorites")
                     }
 
                     // Course name / title (90% minimal Apple typography)
@@ -182,13 +171,8 @@ public struct CourseListCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    // Bottom info: Credits & Published Grade Pill
+                    // Bottom info: Published Grade Pill
                     HStack(alignment: .center) {
-                        Text("\(course.credits) Credits")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-
                         Spacer(minLength: 8)
 
                         HStack(spacing: 4) {

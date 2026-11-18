@@ -63,6 +63,9 @@ fun CoursesScreen(
     val terms = state.terms()
     val selectedTerm = state.selectedTerm()
     val courses = state.coursesForTerm(selectedTerm.id)
+    val accessibleTerms = remember(terms, courses) {
+        terms.filter { term -> state.coursesForTerm(term.id).isNotEmpty() || term.isCurrent }
+    }
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
 
     var termMenuExpanded by remember { mutableStateOf(false) }
@@ -85,77 +88,25 @@ fun CoursesScreen(
                 modifier = Modifier.semantics { heading() }
             )
 
-            // Compact native Compose dropdown selector pill
             Box {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { termMenuExpanded = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = selectedTerm.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Select Term",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                IconButton(onClick = { termMenuExpanded = true }) {
+                    Icon(
+                        imageVector = NikuIcons.MoreVert,
+                        contentDescription = "Select Term"
+                    )
                 }
 
                 DropdownMenu(
                     expanded = termMenuExpanded,
                     onDismissRequest = { termMenuExpanded = false }
                 ) {
-                    terms.forEach { term ->
+                    accessibleTerms.forEach { term ->
                         DropdownMenuItem(
                             text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = term.name,
-                                        fontWeight = if (term.id == selectedTerm.id) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                    if (term.isCurrent) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer
-                                        ) {
-                                            Text(
-                                                text = "Current",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    } else if (term.isArchived) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant
-                                        ) {
-                                            Text(
-                                                text = "Archived",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
+                                Text(
+                                    text = term.name,
+                                    fontWeight = if (term.id == selectedTerm.id) FontWeight.Bold else FontWeight.Normal
+                                )
                             },
                             trailingIcon = if (term.id == selectedTerm.id) {
                                 {
@@ -188,9 +139,7 @@ fun CoursesScreen(
                 CourseFullWidthCard(
                     course = course,
                     colorToken = state.courseColor(course.id),
-                    isFavorite = state.isCourseFavorite(course.id),
                     isDark = isDark,
-                    onToggleFavorite = { state.toggleCourseFavorite(course.id) },
                     onClick = { state.openCourse(course.id) }
                 )
             }
@@ -202,9 +151,7 @@ fun CoursesScreen(
 private fun CourseFullWidthCard(
     course: Course,
     colorToken: CourseColorToken,
-    isFavorite: Boolean,
     isDark: Boolean,
-    onToggleFavorite: () -> Unit,
     onClick: () -> Unit
 ) {
     val accent = colorToken.toColor()
@@ -271,37 +218,17 @@ private fun CourseFullWidthCard(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colorToken.softTint(isDark)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colorToken.softTint(isDark)
-                ) {
-                    Text(
-                        text = "${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% ${course.letterGrade}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = ink,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Star else NikuIcons.StarOutline,
-                        contentDescription = if (isFavorite) {
-                            "Remove ${course.code} from favorites"
-                        } else {
-                            "Favorite ${course.code}"
-                        },
-                        tint = if (isFavorite) ink else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Text(
+                    text = "${String.format(java.util.Locale.US, "%.1f", course.currentGradePercent)}% ${course.letterGrade}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = ink,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
         }
     }

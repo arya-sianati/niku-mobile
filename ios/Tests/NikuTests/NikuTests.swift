@@ -1962,4 +1962,69 @@ struct Phase18Tests {
         #expect(stack.minimizedSessions.count == 1)
         #expect(stack.minimizedSessions.first?.id == "content:cnt-pdf")
     }
+
+    @Test("7. Phase 1.10: Discussion Replies, Nested Hierarchy, Participation & Deep-Link Routing")
+    func testPhase110ReliableDiscussionsAndDeepLinks() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let topicId = "act-engl2100-peer"
+        let threadId = "thread-engl-1"
+
+        // 1. Initial participation and completion state
+        #expect(store.hasUserParticipated(inTopic: topicId) == false)
+        #expect(store.isDiscussionTaskCompleted(topicId: topicId) == false)
+
+        // 2. Reply to starter post / root of thread
+        let rootReply = store.addThreadReply(
+            topicId: topicId,
+            threadId: threadId,
+            parentPostId: nil,
+            replyingToAuthor: "Prof. Hannah Miller",
+            body: "Here is my architecture proposal draft for peer feedback."
+        )
+        #expect(rootReply.parentId == nil)
+        #expect(rootReply.authorRole == "Student")
+        #expect(store.hasUserParticipated(inTopic: topicId) == true)
+        #expect(store.isDiscussionTaskCompleted(topicId: topicId) == true)
+
+        // 3. Reply to another student's reply (nested reply)
+        let nestedReply = store.addThreadReply(
+            topicId: topicId,
+            threadId: threadId,
+            parentPostId: "post-engl-rep1",
+            replyingToAuthor: "Maya Lin",
+            body: "Your GraphQL gateway design is very clean! I suggest adding rate limits."
+        )
+        #expect(nestedReply.parentId == "post-engl-rep1")
+        #expect(nestedReply.replyingToAuthor == "Maya Lin")
+
+        // 4. Verify thread replies include both replies in order
+        guard let updatedThread = store.discussionThread(topicId: topicId, threadId: threadId) else {
+            Issue.record("Thread \(threadId) not found in topic \(topicId)")
+            return
+        }
+        #expect(updatedThread.replies.contains { $0.id == rootReply.id })
+        #expect(updatedThread.replies.contains { $0.id == nestedReply.id })
+
+        // 5. Manual toggle of discussion completion
+        store.toggleDiscussionTaskCompleted(topicId: topicId)
+        #expect(store.isDiscussionTaskCompleted(topicId: topicId) == false)
+        store.toggleDiscussionTaskCompleted(topicId: topicId)
+        #expect(store.isDiscussionTaskCompleted(topicId: topicId) == true)
+
+        // 6. Strongly typed notification targets
+        let notifs = store.snapshot.notifications
+        let annNotif = notifs.first { $0.id == "notif-cs4120-ann" }
+        #expect(annNotif?.target == .announcement(courseId: "cs4120", announcementId: "ann-cs4120-1"))
+
+        let discNotif = notifs.first { $0.id == "notif-engl2100-disc" }
+        #expect(discNotif?.target == .discussion(courseId: "engl2100", topicId: "act-engl2100-peer", threadId: "thread-engl-1"))
+
+        let contentNotif = notifs.first { $0.id == "notif-cs4120-slides-2" }
+        #expect(contentNotif?.target == .contentItem(courseId: "cs4120", contentItemId: "cnt-cs4120-slides9"))
+
+        let quizNotif = notifs.first { $0.id == "notif-cs4300-quiz3" }
+        #expect(quizNotif?.target == .activity(courseId: "cs4300", activityId: "act-cs4300-quiz3"))
+    }
 }

@@ -15,6 +15,25 @@ import androidx.compose.ui.unit.dp
  */
 object NikuIcons {
 
+    val MoreVert: ImageVector by lazy {
+        vector("MoreVert") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 8f)
+                arcTo(2f, 2f, 0f, true, false, 12f, 4f)
+                arcTo(2f, 2f, 0f, true, false, 12f, 8f)
+                close()
+                moveTo(12f, 14f)
+                arcTo(2f, 2f, 0f, true, false, 12f, 10f)
+                arcTo(2f, 2f, 0f, true, false, 12f, 14f)
+                close()
+                moveTo(12f, 20f)
+                arcTo(2f, 2f, 0f, true, false, 12f, 16f)
+                arcTo(2f, 2f, 0f, true, false, 12f, 20f)
+                close()
+            }
+        }
+    }
+
     val Book: ImageVector by lazy {
         vector("Book") {
             path(

@@ -172,7 +172,15 @@ public struct DiscussionTopicView: View {
                                 }
                             }
                             Spacer()
-                            if topic.requiresPostFirst {
+                            if store.hasUserParticipated(inTopic: topicId) {
+                                Text("Participated")
+                                    .font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(CourseColorToken.emerald.softBackgroundColor)
+                                    .foregroundStyle(CourseColorToken.emerald.textColor)
+                                    .clipShape(Capsule())
+                            } else if topic.requiresPostFirst {
                                 Text("Post-First")
                                     .font(.caption2.weight(.bold))
                                     .padding(.horizontal, 8)
@@ -315,6 +323,29 @@ public struct DiscussionTopicView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
+
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    let isCompleted = store.isDiscussionTaskCompleted(topicId: topicId)
+                    Button {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            store.toggleDiscussionTaskCompleted(topicId: topicId)
+                        }
+                    } label: {
+                        Label(
+                            isCompleted ? "Marked as Done" : "Mark as Done",
+                            systemImage: isCompleted ? "checkmark.circle.fill" : "circle"
+                        )
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Discussion options")
             }
         }
         .sheet(isPresented: $showingNewThreadSheet) {
@@ -723,6 +754,29 @@ public struct DiscussionThreadView: View {
                     }
                 }
             }
+
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    let isCompleted = store.isDiscussionTaskCompleted(topicId: topicId)
+                    Button {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            store.toggleDiscussionTaskCompleted(topicId: topicId)
+                        }
+                    } label: {
+                        Label(
+                            isCompleted ? "Marked as Done" : "Mark as Done",
+                            systemImage: isCompleted ? "checkmark.circle.fill" : "circle"
+                        )
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Thread options")
+            }
         }
         .onAppear {
             store.activeDiscussionThreadId = threadId
@@ -1043,6 +1097,10 @@ public struct DiscussionThreadView: View {
 
         let targetId = replyingToPost?.id
         let targetAuthor = replyingToPost?.authorName
+
+        #if DEBUG
+        print("[NikuDiscussion] submitReply: topic=\(topicId) thread=\(threadId) parentPostId=\(targetId ?? "root") author=\(targetAuthor ?? "nil") len=\(trimmed.count)")
+        #endif
 
         let newPost = store.addThreadReply(
             topicId: topicId,

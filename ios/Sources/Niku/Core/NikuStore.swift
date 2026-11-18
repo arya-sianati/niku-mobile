@@ -647,9 +647,12 @@ public final class NikuStore {
     ) -> DiscussionPost {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         let replyId = "reply-user-\(UUID().uuidString.prefix(8))"
+        let canonicalTopic = discussionTopic(id: topicId)
+        let resolvedTopicId = canonicalTopic?.id ?? topicId
+
         let reply = DiscussionReply(
             id: replyId,
-            activityId: topicId,
+            activityId: resolvedTopicId,
             authorName: config.studentProfile.fullName,
             body: trimmed,
             postedAt: referenceDate,
@@ -658,23 +661,33 @@ public final class NikuStore {
             threadId: threadId,
             attachments: attachments
         )
-        var replies = persistedState.discussionReplies[topicId] ?? []
+        var replies = persistedState.discussionReplies[resolvedTopicId] ?? []
         replies.append(reply)
-        persistedState.discussionReplies[topicId] = replies
+        persistedState.discussionReplies[resolvedTopicId] = replies
         clearDiscussionDraft(forKey: "reply-\(threadId)")
         if let parentPostId {
             clearDiscussionDraft(forKey: "reply-\(threadId)-\(parentPostId)")
         }
-        if let topic = discussionTopic(id: topicId) {
-            clearDiscussionDraft(forKey: Self.discussionDraftKey(courseId: topic.courseId, topicId: topicId, threadId: threadId, replyTargetId: parentPostId))
-            clearDiscussionDraft(forKey: Self.discussionDraftKey(courseId: topic.courseId, topicId: topicId, threadId: threadId, replyTargetId: nil))
+        if let canonicalTopic {
+            clearDiscussionDraft(forKey: Self.discussionDraftKey(courseId: canonicalTopic.courseId, topicId: resolvedTopicId, threadId: threadId, replyTargetId: parentPostId))
+            clearDiscussionDraft(forKey: Self.discussionDraftKey(courseId: canonicalTopic.courseId, topicId: resolvedTopicId, threadId: threadId, replyTargetId: nil))
         }
         for key in Array(persistedState.discussionDrafts.keys) {
-            if key.contains(":\(topicId):\(threadId):") {
+            if key.contains(":\(resolvedTopicId):\(threadId):") || key.contains(":\(topicId):\(threadId):") {
                 clearDiscussionDraft(forKey: key)
             }
         }
+
+        // Phase 1.10: Auto-mark discussion task as finished in local planner when student participates
+        if let matchingTask = matchingDiscussionTask(forTopicId: resolvedTopicId) {
+            persistedState.manualCompletionItemIds.insert(matchingTask.id)
+        }
+
         persist()
+
+        #if DEBUG
+        print("[NikuDiscussion] addThreadReply topic=\(resolvedTopicId) thread=\(threadId) parent=\(parentPostId ?? "root") replyId=\(replyId)")
+        #endif
 
         return DiscussionPost(
             id: replyId,
@@ -688,8 +701,12 @@ public final class NikuStore {
         )
     }
 
-    private func attachUserReplies(to threads: [DiscussionThread], topicId: String) -> [DiscussionThread] {
-        guard let userReplies = persistedState.discussionReplies[topicId], !userReplies.isEmpty else {
+    private func attachUserReplies(to threads: [DiscussionThread], topicId: String, activityId: String? = nil) -> [DiscussionThread] {
+        var userReplies = persistedState.discussionReplies[topicId] ?? []
+        if let activityId, activityId != topicId, let actReplies = persistedState.discussionReplies[activityId] {
+            userReplies.append(contentsOf: actReplies)
+        }
+        guard !userReplies.isEmpty else {
             return threads
         }
         return threads.map { thread in
@@ -1037,6 +1054,7 @@ public final class NikuStore {
                     ))
                 }
             }
+            genThreads = attachUserReplies(to: genThreads, topicId: generalId)
             topics.append(DiscussionTopic(
                 id: generalId,
                 courseId: courseId,
@@ -1068,6 +1086,33 @@ public final class NikuStore {
     public func discussionThread(topicId: String, threadId: String) -> DiscussionThread? {
         guard let topic = discussionTopic(id: topicId) else { return nil }
         return topic.threads.first { $0.id == threadId }
+    }
+
+    // MARK: - Discussion Participation & Planner Completion (Phase 1.10)
+
+    public func hasUserParticipated(inTopic topicId: String) -> Bool {
+        hasUserPosted(inTopic: topicId)
+    }
+
+    public func matchingDiscussionTask(forTopicId topicId: String) -> PlannerTaskItem? {
+        let topic = discussionTopic(id: topicId)
+        let possibleIds = [topicId, topic?.activityId, topic?.id].compactMap { $0 }
+        return allPlannerTasks(includeArchivedTerms: true).first { task in
+            possibleIds.contains(task.id)
+        }
+    }
+
+    public func isDiscussionTaskCompleted(topicId: String) -> Bool {
+        if let task = matchingDiscussionTask(forTopicId: topicId) {
+            return task.isCompletedForPlanner
+        }
+        return false
+    }
+
+    public func toggleDiscussionTaskCompleted(topicId: String) {
+        if let task = matchingDiscussionTask(forTopicId: topicId) {
+            toggleManualCompletion(itemId: task.id)
+        }
     }
 
     // MARK: - Updates & Reminder Queries

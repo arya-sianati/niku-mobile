@@ -193,33 +193,20 @@ fun TaskKindBadge(
     kind: TaskKind,
     greyed: Boolean = false
 ) {
-    val containerColor = if (greyed) {
-        MaterialTheme.colorScheme.surfaceVariant
-    } else {
-        when (kind) {
-            TaskKind.EXAM -> MaterialTheme.colorScheme.errorContainer
-            TaskKind.PROJECT -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.secondaryContainer
-        }
-    }
     val contentColor = if (greyed) {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
     } else {
-        when (kind) {
-            TaskKind.EXAM -> MaterialTheme.colorScheme.onErrorContainer
-            TaskKind.PROJECT -> MaterialTheme.colorScheme.onPrimaryContainer
-            else -> MaterialTheme.colorScheme.onSecondaryContainer
-        }
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = containerColor
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
     ) {
         Text(
             text = kind.displayLabel,
             style = MaterialTheme.typography.labelSmall,
             color = contentColor,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             maxLines = 1
         )
     }

@@ -842,8 +842,10 @@ public enum NotificationCategory: String, Codable, CaseIterable, Hashable, Senda
 
 public enum NotificationTarget: Codable, Equatable, Hashable, Sendable {
     case courseOverview(courseId: String)
-    case courseGrades(courseId: String)
+    case courseGrades(courseId: String, activityId: String? = nil)
     case activity(courseId: String, activityId: String)
+    case announcement(courseId: String, announcementId: String)
+    case discussion(courseId: String, topicId: String, threadId: String? = nil)
     case contentItem(courseId: String, contentItemId: String)
 }
 

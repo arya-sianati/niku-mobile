@@ -107,42 +107,24 @@ public struct UpdatesView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            #if os(iOS)
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    path.append(AppRoute.reminderPreview)
-                } label: {
-                    Label("Reminders", systemImage: "alarm")
-                }
-                .accessibilityLabel("Open Reminder Preview")
-            }
-            #else
-            ToolbarItem(placement: .automatic) {
-                Button {
-                    path.append(AppRoute.reminderPreview)
-                } label: {
-                    Label("Reminders", systemImage: "alarm")
-                }
-            }
-            #endif
-
-            ToolbarItem(placement: .primaryAction) {
-                Button("Mark All Read") {
-                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                        store.markAllNotificationsRead()
-                    }
-                }
-                .disabled(store.unreadNotificationsCount == 0)
-            }
-        }
     }
 
     private func navigate(to target: NotificationTarget) {
         switch target {
+        case .announcement(let courseId, let announcementId):
+            path.append(AppRoute.course(courseId: courseId, initialCategory: .more))
+            path.append(AppRoute.courseAnnouncements(courseId: courseId))
+            path.append(AppRoute.announcementDetail(courseId: courseId, announcementId: announcementId))
+        case .discussion(let courseId, let topicId, let threadId):
+            path.append(AppRoute.course(courseId: courseId, initialCategory: .more))
+            path.append(AppRoute.courseDiscussions(courseId: courseId))
+            path.append(AppRoute.discussionTopic(courseId: courseId, topicId: topicId))
+            if let threadId {
+                path.append(AppRoute.discussionThread(courseId: courseId, topicId: topicId, threadId: threadId))
+            }
         case .courseOverview(let courseId):
             path.append(AppRoute.course(courseId: courseId, initialCategory: .overview))
-        case .courseGrades(let courseId):
+        case .courseGrades(let courseId, _):
             path.append(AppRoute.course(courseId: courseId, initialCategory: .grades))
         case .activity(_, let activityId):
             path.append(store.routeForActivity(taskId: activityId))
@@ -221,7 +203,7 @@ private struct NotificationGroupRow: View {
                         Text(latest.message)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                            .lineLimit(1)
                             .multilineTextAlignment(.leading)
                     }
                 }

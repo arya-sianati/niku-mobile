@@ -78,28 +78,16 @@ fun UpdatesScreen(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(modifier = Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Updates",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() }
-            )
-            TextButton(
-                onClick = { state.markAllNotificationsRead() },
-                enabled = unreadCount > 0
-            ) {
-                Text("Mark All as Read")
-            }
-        }
+        Text(
+            text = "Updates",
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.semantics { heading() }
+        )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Filter starts on Unread on fresh launch, persists in session
-        val filterOrder = listOf(UpdatesFilter.UNREAD, UpdatesFilter.ALL)
+        // Phase 1.10: Filter order is strictly ALL | UNREAD (Unread selected on fresh launch)
+        val filterOrder = listOf(UpdatesFilter.ALL, UpdatesFilter.UNREAD)
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             filterOrder.forEachIndexed { index, filter ->
                 SegmentedButton(
@@ -118,63 +106,6 @@ fun UpdatesScreen(
                         }
                     )
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Compact Reminder Scheduler & Interactive Local Preview Card
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { showReminderSheet = true },
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Notifications,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Deadline Reminders ($scheduledRemindersCount scheduled)",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        val settings = state.persisted.notificationSettings
-                        Text(
-                            text = if (!settings.enabled || !settings.deadlineRemindersEnabled) {
-                                "Reminders paused in Settings"
-                            } else {
-                                "Preferred ${DateMath.formatTime(settings.preferredReminderHour, settings.preferredReminderMinute)} • Quiet hours respected"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Text(
-                    text = "Preview",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
         }
 
@@ -271,16 +202,15 @@ private fun NotificationGroupCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                FlowRow(
+                Row(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (group.hasUnread) {
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
-                                .align(Alignment.CenterVertically)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                         )
@@ -291,17 +221,6 @@ private fun NotificationGroupCard(
                         isDark = isDark,
                         greyed = !group.hasUnread
                     )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = latest.category.displayLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
                 }
                 Text(
                     text = DateMath.formatRelativeTimestamp(
@@ -323,7 +242,9 @@ private fun NotificationGroupCard(
             Text(
                 text = latest.message,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             if (group.items.size > 1) {

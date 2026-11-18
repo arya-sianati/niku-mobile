@@ -348,9 +348,10 @@ sealed class DeepLinkTarget {
     data object Home : DeepLinkTarget()
     data class CourseOverview(val courseId: String) : DeepLinkTarget()
     data class CourseContent(val courseId: String, val contentItemId: String? = null) : DeepLinkTarget()
-    data class CourseActivities(val courseId: String) : DeepLinkTarget()
-    data class CourseGrades(val courseId: String) : DeepLinkTarget()
-    data class CourseAnnouncements(val courseId: String) : DeepLinkTarget()
+    data class CourseActivities(val courseId: String, val activityId: String? = null) : DeepLinkTarget()
+    data class CourseGrades(val courseId: String, val activityId: String? = null) : DeepLinkTarget()
+    data class CourseAnnouncements(val courseId: String, val announcementId: String? = null) : DeepLinkTarget()
+    data class CourseDiscussion(val courseId: String, val topicId: String, val threadId: String? = null) : DeepLinkTarget()
     data class TaskDetail(val taskId: String) : DeepLinkTarget()
 }
 

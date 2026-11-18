@@ -1372,7 +1372,7 @@ class DemoAcademicRepository(
                 isImportant = true,
                 createdAtMillis = hoursAgo(7),
                 contentKey = "announcement:math3010:exam2",
-                deepLinkTarget = DeepLinkTarget.CourseAnnouncements("math-3010")
+                deepLinkTarget = DeepLinkTarget.CourseAnnouncements("math-3010", "ann-math3010-1")
             ),
             AcademicNotification(
                 id = "notif-7",
@@ -1384,7 +1384,7 @@ class DemoAcademicRepository(
                 isImportant = false,
                 createdAtMillis = hoursAgo(9),
                 contentKey = "announcement:engl2100:peer-pairs",
-                deepLinkTarget = DeepLinkTarget.TaskDetail("task-engl2100-tomorrow")
+                deepLinkTarget = DeepLinkTarget.CourseDiscussion("engl-2100", "top-2100-1", "thr-2100-1")
             ),
             AcademicNotification(
                 id = "notif-8",

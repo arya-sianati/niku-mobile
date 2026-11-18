@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -197,6 +200,7 @@ private fun DiscussionTopicListView(
 
             items(topics, key = { it.id }) { topic ->
                 val threads = state.allThreadsForTopic(topic.id)
+                val hasPosted = state.hasUserPostedInTopic(topic.id)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -223,11 +227,24 @@ private fun DiscussionTopicListView(
                                 )
                             }
 
-                            // Badges: Post-First, Locked, Moderated
+                            // Badges: Participated, Post-First, Locked, Moderated
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (hasPosted) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "Participated",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 if (topic.mustPostFirst) {
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
@@ -350,7 +367,7 @@ private fun DiscussionTopicThreadsView(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 12.dp)
+                        .padding(end = 8.dp)
                 ) {
                     Text(
                         text = "${course.code} • Discussions",
@@ -367,6 +384,40 @@ private fun DiscussionTopicThreadsView(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                Box {
+                    var showMenu by remember { mutableStateOf(false) }
+                    val isDone = state.isDiscussionTaskFinished(topic.id)
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            imageVector = NikuIcons.MoreVert,
+                            contentDescription = "Options"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isDone) "Marked as Done" else "Mark as Done") },
+                            leadingIcon = {
+                                if (isDone) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                state.toggleDiscussionTaskFinished(topic.id)
+                                showMenu = false
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -400,6 +451,19 @@ private fun DiscussionTopicThreadsView(
                                 fontWeight = FontWeight.Bold,
                                 color = accent
                             )
+                            if (hasPosted) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "Participated",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (topic.isLocked) {
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
@@ -699,7 +763,7 @@ private fun DiscussionThreadDetailView(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 12.dp)
+                        .padding(end = 8.dp)
                 ) {
                     Text(
                         text = "${course.code} • ${topic.title}",
@@ -715,6 +779,40 @@ private fun DiscussionThreadDetailView(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
+                }
+
+                Box {
+                    var showMenu by remember { mutableStateOf(false) }
+                    val isDone = state.isDiscussionTaskFinished(topic.id)
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            imageVector = NikuIcons.MoreVert,
+                            contentDescription = "Options"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isDone) "Marked as Done" else "Mark as Done") },
+                            leadingIcon = {
+                                if (isDone) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                state.toggleDiscussionTaskFinished(topic.id)
+                                showMenu = false
+                            }
+                        )
+                    }
                 }
             }
         }
