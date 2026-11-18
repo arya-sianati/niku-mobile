@@ -462,6 +462,93 @@ public struct DiscussionAvatarView: View {
     }
 }
 
+public struct AdaptiveDiscussionBodyView: View {
+    public let text: String
+    public let font: Font
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(_ text: String, font: Font = .body) {
+        self.text = text
+        self.font = font
+    }
+
+    public var body: some View {
+        if containsHtml(text), let attributed = parseHtml(text, isDark: colorScheme == .dark) {
+            Text(attributed)
+                .font(font)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    if trimmed.hasPrefix(">") {
+                        HStack(spacing: 8) {
+                            Rectangle()
+                                .fill(Color.secondary.opacity(0.4))
+                                .frame(width: 3)
+                            Text(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+                                .font(.callout.italic())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    } else if !trimmed.isEmpty {
+                        Text(line)
+                            .font(font)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Spacer().frame(height: 4)
+                    }
+                }
+            }
+        }
+    }
+
+    private func containsHtml(_ str: String) -> Bool {
+        str.contains("<p>") || str.contains("<br") || str.contains("<div>") || str.contains("<b>") || str.contains("<i>") || str.contains("<span") || str.contains("</a>")
+    }
+
+    private func parseHtml(_ html: String, isDark: Bool) -> AttributedString? {
+        let textColorHex = isDark ? "#E5E5EA" : "#1C1C1E"
+        let linkColorHex = isDark ? "#60A5FA" : "#2563EB"
+        let styled = """
+        <style>
+        body { font-family: -apple-system, system-ui; font-size: 15px; color: \(textColorHex); margin: 0; padding: 0; line-height: 1.4; }
+        a { color: \(linkColorHex); text-decoration: underline; }
+        p { margin: 0 0 8px 0; }
+        </style>
+        \(html)
+        """
+        guard let data = styled.data(using: .utf8) else { return nil }
+        #if os(iOS)
+        if let nsAttr = try? NSAttributedString(
+            data: data,
+            options: [
+                .documentType: NSAttributedString.DocumentType.html,
+                .characterEncoding: String.Encoding.utf8.rawValue
+            ],
+            documentAttributes: nil
+        ) {
+            let mutable = NSMutableAttributedString(attributedString: nsAttr)
+            let fullRange = NSRange(location: 0, length: mutable.length)
+            mutable.enumerateAttribute(.foregroundColor, in: fullRange) { value, range, _ in
+                if let color = value as? UIColor {
+                    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                    if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+                        if (isDark && r < 0.25 && g < 0.25 && b < 0.25) || (!isDark && r > 0.85 && g > 0.85 && b > 0.85) {
+                            mutable.addAttribute(.foregroundColor, value: isDark ? UIColor.white : UIColor.label, range: range)
+                        }
+                    }
+                }
+            }
+            return AttributedString(mutable)
+        }
+        #endif
+        return nil
+    }
+}
+
 public struct DiscussionRoleBadge: View {
     public let role: String
     public let colorToken: CourseColorToken
@@ -639,14 +726,18 @@ public struct DiscussionThreadView: View {
         }
         .onAppear {
             store.activeDiscussionThreadId = threadId
-            if let saved = store.discussionDraft(forKey: currentDraftKey) {
+            if let saved = store.discussionDraft(forKey: currentDraftKey), !saved.isEmpty {
                 replyText = saved
             } else if let draft = store.activeDiscussionDrafts.first(where: { $0.courseId == courseId && $0.topicId == topicId && $0.threadId == threadId }) {
                 replyText = draft.text
-                if let targetId = draft.replyTargetId, let targetPost = thread?.replies.first(where: { $0.id == targetId }) {
-                    replyingToPost = targetPost
+                if let targetId = draft.replyTargetId {
+                    if let targetPost = thread?.replies.first(where: { $0.id == targetId }) {
+                        replyingToPost = targetPost
+                    } else if thread?.starterPost.id == targetId {
+                        replyingToPost = thread?.starterPost
+                    }
                 }
-            } else if let legacy = store.discussionDraft(forKey: replyingToPost != nil ? "reply-\(threadId)-\(replyingToPost!.id)" : "reply-\(threadId)") {
+            } else if let legacy = store.discussionDraft(forKey: replyingToPost != nil ? "reply-\(threadId)-\(replyingToPost!.id)" : "reply-\(threadId)"), !legacy.isEmpty {
                 replyText = legacy
             }
         }
@@ -724,11 +815,8 @@ public struct DiscussionThreadView: View {
 
             Divider()
 
-            // Post body
-            Text(thread.starterPost.body)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+            // Post body with adaptive dark/light mode rich formatting
+            AdaptiveDiscussionBodyView(thread.starterPost.body, font: .body)
 
             // Attachments
             if !thread.starterPost.attachments.isEmpty {
@@ -740,7 +828,7 @@ public struct DiscussionThreadView: View {
                 HStack {
                     Spacer()
                     Button {
-                        setReplyTarget(thread.starterPost)
+                        setReplyTarget(nil)
                     } label: {
                         Label("Reply to Thread", systemImage: "arrowshape.turn.up.left.fill")
                             .font(.caption.weight(.semibold))
@@ -836,19 +924,19 @@ public struct DiscussionThreadView: View {
         replyingToPost = target
 
         let newKey = currentDraftKey
-        if let saved = store.discussionDraft(forKey: newKey) {
+        if let saved = store.discussionDraft(forKey: newKey), !saved.isEmpty {
             replyText = saved
-        } else if let target, let legacy = store.discussionDraft(forKey: "reply-\(threadId)-\(target.id)") {
+        } else if let target, let legacy = store.discussionDraft(forKey: "reply-\(threadId)-\(target.id)"), !legacy.isEmpty {
             replyText = legacy
-        } else if target == nil, let legacy = store.discussionDraft(forKey: "reply-\(threadId)") {
+        } else if target == nil, let legacy = store.discussionDraft(forKey: "reply-\(threadId)"), !legacy.isEmpty {
             replyText = legacy
-        } else if target != nil && !replyText.isEmpty {
-            // Keep typing if no previous draft for this target
         } else {
-            replyText = ""
+            // Keep typing if no previous draft for this target
         }
 
-        isFieldFocused = true
+        DispatchQueue.main.async {
+            isFieldFocused = true
+        }
     }
 
     private func composingBottomBar(colorToken: CourseColorToken, proxy: ScrollViewProxy) -> some View {
@@ -901,6 +989,7 @@ public struct DiscussionThreadView: View {
                     text: $replyText,
                     axis: .vertical
                 )
+                .foregroundStyle(.primary)
                 .lineLimit(1...5)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -952,20 +1041,32 @@ public struct DiscussionThreadView: View {
         let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        let targetId = replyingToPost?.id
+        let targetAuthor = replyingToPost?.authorName
+
         let newPost = store.addThreadReply(
             topicId: topicId,
             threadId: threadId,
-            parentPostId: replyingToPost?.id,
-            replyingToAuthor: replyingToPost?.authorName,
+            parentPostId: targetId,
+            replyingToAuthor: targetAuthor,
             body: trimmed
         )
 
+        // Clear all drafts for this target and thread
         store.clearDiscussionDraft(forKey: currentDraftKey)
+        store.clearDiscussionDraft(forKey: NikuStore.discussionDraftKey(courseId: courseId, topicId: topicId, threadId: threadId, replyTargetId: nil))
+        if let targetId {
+            store.clearDiscussionDraft(forKey: NikuStore.discussionDraftKey(courseId: courseId, topicId: topicId, threadId: threadId, replyTargetId: targetId))
+            store.clearDiscussionDraft(forKey: "reply-\(threadId)-\(targetId)")
+            collapsedPostIds.remove(targetId)
+        }
+        store.clearDiscussionDraft(forKey: "reply-\(threadId)")
+
         replyText = ""
         replyingToPost = nil
         isFieldFocused = false
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
                 proxy.scrollTo(newPost.id, anchor: .bottom)
             }
@@ -1090,11 +1191,8 @@ private struct DiscussionReplyRow: View {
                         .foregroundStyle(.secondary)
                 }
 
-                // Body
-                Text(post.body)
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Body with adaptive rich styling
+                AdaptiveDiscussionBodyView(post.body, font: .subheadline)
 
                 // Attachments
                 if !post.attachments.isEmpty {

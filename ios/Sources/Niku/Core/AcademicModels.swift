@@ -388,6 +388,7 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
     public let authorName: String
     public let authorRole: String
     public let body: String
+    public let bodyHtml: String?
     public let postedAt: Date
     public let parentId: String?
     public let replyingToAuthor: String?
@@ -398,6 +399,7 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
         authorName: String,
         authorRole: String,
         body: String,
+        bodyHtml: String? = nil,
         postedAt: Date,
         parentId: String? = nil,
         replyingToAuthor: String? = nil,
@@ -407,6 +409,7 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
         self.authorName = authorName
         self.authorRole = authorRole
         self.body = body
+        self.bodyHtml = bodyHtml
         self.postedAt = postedAt
         self.parentId = parentId
         self.replyingToAuthor = replyingToAuthor
@@ -414,7 +417,7 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, authorName, authorRole, body, postedAt, parentId, replyingToAuthor, attachments
+        case id, authorName, authorRole, body, bodyHtml, postedAt, parentId, replyingToAuthor, attachments
     }
 
     public init(from decoder: Decoder) throws {
@@ -423,6 +426,7 @@ public struct DiscussionPost: Identifiable, Codable, Equatable, Hashable, Sendab
         authorName = try container.decode(String.self, forKey: .authorName)
         authorRole = try container.decode(String.self, forKey: .authorRole)
         body = try container.decode(String.self, forKey: .body)
+        bodyHtml = try container.decodeIfPresent(String.self, forKey: .bodyHtml)
         postedAt = try container.decode(Date.self, forKey: .postedAt)
         parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
         replyingToAuthor = try container.decodeIfPresent(String.self, forKey: .replyingToAuthor)
@@ -573,6 +577,8 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let quizWebURL: String?
     public let gradeItemId: String?
     public let submissionType: SubmissionType
+    public let allowsResubmission: Bool
+    public let resubmissionPolicyNote: String?
 
     public init(
         id: String,
@@ -592,7 +598,9 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
         requiresLockDownBrowser: Bool = false,
         quizWebURL: String? = nil,
         gradeItemId: String? = nil,
-        submissionType: SubmissionType = .fileOrText
+        submissionType: SubmissionType = .fileOrText,
+        allowsResubmission: Bool = true,
+        resubmissionPolicyNote: String? = nil
     ) {
         self.id = id
         self.courseId = courseId
@@ -612,6 +620,8 @@ public struct Activity: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.quizWebURL = quizWebURL
         self.gradeItemId = gradeItemId
         self.submissionType = submissionType
+        self.allowsResubmission = allowsResubmission
+        self.resubmissionPolicyNote = resubmissionPolicyNote
     }
 }
 

@@ -56,7 +56,6 @@ public struct TaskDetailView: View {
 
     // Assessment / Quiz State
     @State private var showingLockDownGuardAlert = false
-    @State private var activeQuizURL: IdentifiableQuizURL?
 
     private enum FocusField: Hashable {
         case draft
@@ -254,11 +253,6 @@ public struct TaskDetailView: View {
             }
         }
         #endif
-        #if canImport(SafariServices) && os(iOS)
-        .sheet(item: $activeQuizURL) { target in
-            SafariView(url: target.url)
-        }
-        #endif
         .alert("Submit Assignment?", isPresented: $showingSubmitConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Confirm Submission") {
@@ -274,7 +268,14 @@ public struct TaskDetailView: View {
             Text("This proctored assessment cannot be opened in a standard mobile browser or inside Niku. It requires Respondus LockDown Browser on an authorized computer or testing workstation.")
         }
         .alert("Camera Permission Required", isPresented: $showingCameraDeniedAlert) {
-            Button("OK", role: .cancel) {}
+            Button("Settings") {
+                #if os(iOS)
+                if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(settingsURL)
+                }
+                #endif
+            }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("Please allow camera access in Settings to take photos for assignment submissions.")
         }
@@ -471,92 +472,68 @@ public struct TaskDetailView: View {
     @ViewBuilder
     private func submissionDraftSection(activity: Activity) -> some View {
         let status = store.brightspaceSubmissionStatus(for: activity.id)
-        if !status.isSubmitted {
-            switch activity.submissionType {
-            case .onPaper:
-                Section {
+
+        switch activity.submissionType {
+        case .onPaper:
+            Section("Submission Mode") {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("In-Person Paper Submission")
+                            .font(.subheadline.weight(.semibold))
+                        Text("This assignment is submitted on paper in class. No digital file upload is required.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+        case .textOnly, .fileOnly, .fileOrText:
+            if status.isSubmitted && !activity.allowsResubmission {
+                Section("Assignment Submission") {
                     HStack(spacing: 12) {
-                        Image(systemName: "doc.text")
+                        Image(systemName: "lock.shield.fill")
                             .font(.title2)
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("In-Person Paper Submission")
+                            Text("Resubmission Restricted")
                                 .font(.subheadline.weight(.semibold))
-                            Text("This assignment is submitted on paper in class. No digital file upload is required.")
+                                .foregroundStyle(.primary)
+                            Text(activity.resubmissionPolicyNote ?? "This assessment permits a single submission only. Further revisions cannot be submitted.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
-                } header: {
-                    Text("Submission Mode")
                 }
-
-            case .textOnly:
-                Section {
-                    TextField("Enter your submission text...", text: $draftText, axis: .vertical)
-                        .focused($focusedField, equals: .draft)
-                        .lineLimit(4...8)
-
-                    if let confirmationBanner {
-                        Text(confirmationBanner)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(CourseColorToken.emerald.textColor)
-                    }
-
-                    if let submissionErrorMessage {
-                        HStack {
-                            Text(submissionErrorMessage)
-                                .font(.caption)
-                                .foregroundStyle(Color.red)
-                            Spacer()
-                            Button("Retry") {
-                                executeSubmission(activity: activity)
-                            }
-                            .font(.caption.weight(.bold))
-                        }
-                    }
-
-                    if isSubmitting {
-                        ProgressView("Submitting to Brightspace…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    } else {
-                        HStack {
-                            Button("Save Draft") {
-                                focusedField = nil
-                                store.saveTaskDraft(activityId: activity.id, text: draftText, attachmentLabel: nil)
-                                confirmationBanner = "Draft saved locally."
-                            }
-                            .buttonStyle(.bordered)
-
-                            Spacer()
-
-                            Button("Submit Response") {
-                                focusedField = nil
-                                showingSubmitConfirm = true
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
-                } header: {
-                    Text("Text Submission")
-                } footer: {
-                    Text("This is a text-only assignment. Digital file uploads are not required.")
-                }
-
-            case .fileOnly, .fileOrText:
+            } else {
                 let pendingFiles = store.pendingFiles(for: activity.id)
+                let isResubmission = status.isSubmitted
 
                 Section {
-                    // Upload area
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Add files from your device to submit this assignment:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if isResubmission {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.caption)
+                                    .foregroundStyle(CourseColorToken.cobalt.textColor)
+                                Text("Resubmission Permitted")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(CourseColorToken.cobalt.textColor)
+                            }
+                            Text(activity.resubmissionPolicyNote ?? "Uploading revised files replaces your earlier submission prior to the deadline.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Add files from your device to submit this assignment:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
 
-                        // 3 Action Buttons
+                        // Upload action buttons
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
                                 uploadActionButtons(for: activity)
@@ -646,7 +623,7 @@ public struct TaskDetailView: View {
                     if isSubmitting {
                         HStack {
                             Spacer()
-                            ProgressView("Uploading to Brightspace…")
+                            ProgressView(isResubmission ? "Uploading revision to Brightspace…" : "Uploading to Brightspace…")
                             Spacer()
                         }
                         .padding(.vertical, 4)
@@ -662,7 +639,7 @@ public struct TaskDetailView: View {
 
                             Spacer()
 
-                            Button("Submit Assignment") {
+                            Button(isResubmission ? "Upload Revised Work" : "Submit Assignment") {
                                 focusedField = nil
                                 showingSubmitConfirm = true
                             }
@@ -674,9 +651,9 @@ public struct TaskDetailView: View {
                         }
                     }
                 } header: {
-                    Text("Assignment Submission")
+                    Text(isResubmission ? "Resubmit Assignment" : "Assignment Submission")
                 } footer: {
-                    Text("Demo submissions are simulated cleanly and recorded locally in Niku without transmission to external servers.")
+                    Text("Demo submissions are simulated cleanly and recorded locally in Niku.")
                 }
             }
         }
@@ -763,17 +740,11 @@ public struct TaskDetailView: View {
                 .padding(.vertical, 4)
             } else {
                 Button {
-                    let targetURLString = activity.quizWebURL ?? "https://brightspace.ucm.demo/quiz/\(activity.id)"
-                    if let url = URL(string: targetURLString) {
-                        #if canImport(SafariServices) && os(iOS)
-                        activeQuizURL = IdentifiableQuizURL(url)
-                        #else
-                        if let onOpenQuizWeb {
-                            onOpenQuizWeb(activity, course)
-                        } else {
-                            confirmationBanner = "Opening assessment in authenticated browser: \(url.absoluteString)"
-                        }
-                        #endif
+                    if let onOpenQuizWeb {
+                        onOpenQuizWeb(activity, course)
+                    } else {
+                        let targetURLString = activity.quizWebURL ?? "https://brightspace.ucm.demo/quiz/\(activity.id)"
+                        confirmationBanner = "Opening assessment in authenticated browser: \(targetURLString)"
                     }
                 } label: {
                     Label("Launch Quiz in Authenticated Browser", systemImage: "safari")

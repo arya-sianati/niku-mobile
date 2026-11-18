@@ -327,6 +327,7 @@ public struct PlannerView: View {
                                                 .strikethrough(completed)
                                                 .foregroundStyle(completed ? .secondary : .primary)
                                                 .multilineTextAlignment(.leading)
+                                                .lineLimit(2)
 
                                             HStack(spacing: 6) {
                                                 Text(task.courseCode)
@@ -345,6 +346,7 @@ public struct PlannerView: View {
                                                         .foregroundStyle(.secondary)
                                                 }
                                             }
+                                            .lineLimit(1)
                                         }
 
                                         Spacer()
@@ -417,6 +419,8 @@ public struct PlannerView: View {
                                                 .font(.subheadline.weight(.semibold))
                                                 .strikethrough(completed)
                                                 .foregroundStyle(completed ? .secondary : .primary)
+                                                .multilineTextAlignment(.leading)
+                                                .lineLimit(2)
                                             HStack(spacing: 6) {
                                                 Text("Personal Task")
                                                     .font(.caption)
@@ -430,6 +434,7 @@ public struct PlannerView: View {
                                                         .foregroundStyle(CourseColorToken.emerald.textColor)
                                                 }
                                             }
+                                            .lineLimit(1)
                                         }
 
                                         Spacer()

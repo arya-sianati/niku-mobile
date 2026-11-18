@@ -909,11 +909,25 @@ fun TaskDetailScreen(
                                             task.id
                                         )
                                         Text(
-                                            text = "Assessments open via secure authenticated Custom Tabs to ensure Brightspace student session cookies and submission timers remain valid.",
+                                            text = "Assessment launches in Niku's dockable browser with session persistence.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Button(
+                                            onClick = {
+                                                state.openQuizWebInViewer(task)
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Launch In-App Assessment")
+                                        }
+                                        OutlinedButton(
                                             onClick = {
                                                 QuizBrowserAdapter.launchQuizInBrowser(
                                                     context = context,
@@ -923,7 +937,7 @@ fun TaskDetailScreen(
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text("Open Quiz in Authenticated Browser")
+                                            Text("Open External Browser")
                                         }
                                     }
                                 }
@@ -1027,14 +1041,54 @@ fun TaskDetailScreen(
                                         }
 
                                         else -> {
-                                            val allowsFiles = task.submissionType.allowsFileUpload
+                                            if (submissionRecord != null && !task.allowsResubmission) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(14.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Lock,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Text(
+                                                                text = "Resubmission Restricted",
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                fontWeight = FontWeight.SemiBold
+                                                            )
+                                                            Text(
+                                                                text = task.resubmissionPolicyNote ?: "This deliverable permits a single submission only. Further uploads are restricted by course policy.",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                val allowsFiles = task.submissionType.allowsFileUpload
 
-                                            if (allowsFiles) {
-                                                Text(
-                                                    text = "Native File Upload",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                if (allowsFiles) {
+                                                    Text(
+                                                        text = if (submissionRecord != null) "Resubmit Assignment" else "Native File Upload",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    if (submissionRecord != null) {
+                                                        Text(
+                                                            text = task.resubmissionPolicyNote ?: "Resubmission permitted prior to deadline. Uploading revised files replaces your earlier submission.",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
 
                                                 Surface(
                                                     shape = RoundedCornerShape(12.dp),
@@ -1306,18 +1360,19 @@ fun TaskDetailScreen(
                                                     enabled = !isSubmitting && (draftFiles.isNotEmpty() || draftInput.isNotBlank()),
                                                     modifier = Modifier.weight(1f)
                                                 ) {
-                                                    Text(if (isSubmitting) "Submitting..." else "Submit (Demo)")
+                                                    Text(if (isSubmitting) "Submitting..." else if (submissionRecord != null) "Upload Revised Work (Demo)" else "Submit (Demo)")
                                                 }
                                             }
 
                                             Text(
-                                                text = "Demo submission uses Brightspace Valence multipart/mixed structure. Local demo simulates successful submission without claiming real upload.",
+                                                text = "Local demo simulates Brightspace submission and stores records locally in Niku.",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
                                 }
+                            }
                             }
 
                             if (feedbackNote != null) {

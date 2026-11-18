@@ -79,19 +79,6 @@ public struct CoursesListView: View {
 
         ScrollView {
             VStack(spacing: 14) {
-                // Compact header with native SwiftUI Menu dropdown
-                HStack(alignment: .center) {
-                    Text("Courses")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.primary)
-
-                    Spacer()
-
-                    termSelectorMenu
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-
                 // One full-width card per course (90% minimal Apple, 10% soft course-color accent)
                 LazyVStack(spacing: 12) {
                     ForEach(courses) { course in
@@ -108,6 +95,7 @@ public struct CoursesListView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, 12)
                 .padding(.bottom, 20)
             }
         }

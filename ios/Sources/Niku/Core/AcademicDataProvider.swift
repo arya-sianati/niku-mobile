@@ -758,7 +758,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     submittedAt: calendar.date(byAdding: .hour, value: -5, to: now) ?? date(dayOffset: 0, hour: 11, minute: 30, from: startOfToday),
                     attachmentName: "patel_lab4_query_trace.pdf"
                 ),
-                gradeItemId: "grd-cs4300-2"
+                gradeItemId: "grd-cs4300-2",
+                allowsResubmission: true,
+                resubmissionPolicyNote: "Resubmission permitted: Uploading a revised query trace will replace your earlier submission prior to the deadline."
             ),
 
             // DUE TOMORROW
@@ -815,7 +817,9 @@ public final class DemoAcademicRepository: AcademicDataProvider, Sendable {
                     "EXPLAIN ANALYZE evidence (40 pts)",
                     "Index selectivity trade-off analysis (30 pts)",
                 ],
-                brightspaceStatus: .notSubmitted
+                brightspaceStatus: .notSubmitted,
+                allowsResubmission: false,
+                resubmissionPolicyNote: "Single submission policy: Only one submission attempt is permitted for this benchmark assessment."
             ),
 
             // DUE IN +5 DAYS

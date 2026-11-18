@@ -67,7 +67,8 @@ public struct CameraCaptureView: UIViewControllerRepresentable {
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
             if let image = info[.originalImage] as? UIImage {
-                onImageCaptured(image)
+                let normalized = image.normalizedOrientation()
+                onImageCaptured(normalized)
             }
             isPresented = false
         }
@@ -77,6 +78,28 @@ public struct CameraCaptureView: UIViewControllerRepresentable {
         }
     }
 }
+
+#if canImport(UIKit)
+public extension UIImage {
+    func normalizedOrientation(maxDimension: CGFloat = 2048) -> UIImage {
+        if imageOrientation == .up && size.width <= maxDimension && size.height <= maxDimension {
+            return self
+        }
+        var newSize = size
+        let maxSide = max(size.width, size.height)
+        if maxSide > maxDimension {
+            let scale = maxDimension / maxSide
+            newSize = CGSize(width: size.width * scale, height: size.height * scale)
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
+        return renderer.image { _ in
+            self.draw(in: CGRect(origin: .zero, size: newSize))
+        }
+    }
+}
+#endif
 #endif
 
 // MARK: - QuickLook & Share Sheet

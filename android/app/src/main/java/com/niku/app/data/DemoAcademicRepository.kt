@@ -856,6 +856,8 @@ class DemoAcademicRepository(
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
                 submissionType = SubmissionType.FILE_OR_TEXT,
                 dropboxFolderId = "drop-4120-nav",
+                allowsResubmission = true,
+                resubmissionPolicyNote = "Resubmissions permitted: Latest file replaces earlier submissions prior to deadline.",
                 submissionHint = "Upload zipped Android module or Git commit summary",
                 attachments = listOf(
                     TaskAttachment(
@@ -990,6 +992,8 @@ class DemoAcademicRepository(
                 dueAtMillis = dueAt(4, 17, 0),
                 pointsPossible = 100.0,
                 brightspaceStatus = BrightspaceSubmissionStatus.NOT_SUBMITTED,
+                allowsResubmission = false,
+                resubmissionPolicyNote = "Single submission policy: Resubmissions are restricted by course policy for this benchmark.",
                 submissionHint = "SQL script + PDF benchmark report",
                 attachments = listOf(
                     TaskAttachment(

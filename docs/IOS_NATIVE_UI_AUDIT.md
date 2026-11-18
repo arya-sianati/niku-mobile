@@ -168,3 +168,45 @@ A thorough audit of the iOS presentation layer and compilation toolchain was con
      - Minimized sessions float as rounded material capsules above the tab bar.
      - Course Detail displays the single compact navigation header.
      - Course > Announcements and Course > Discussions display exactly one native back button.
+
+---
+
+## 6. Phase 1.9 Cross-Platform Bug Fixes & Minimal UI Polish
+
+### A. Discussion Dark Mode & Semantic Text Contrast
+- **iOS:** Implemented `AdaptiveDiscussionBodyView` in `CourseDiscussionsView.swift` utilizing adaptive HTML wrapping with injected CSS (`color: #E5E5EA` in dark mode, `#1C1C1E` in light mode), font inheritance, and dynamic `UIColor.label`. Replaced all fixed black foregrounds with semantic system styles (`.primary`, `.secondary`).
+- **Android:** Added `AdaptiveDiscussionBody` in `CourseDiscussionsScreen.kt` featuring dynamic text color switching (`0xFFE2E8F0` for dark mode, `0xFF1E293B` for light mode), rich HTML parsing via `Html.fromHtml`, and dedicated quote bars for blockquote content.
+
+### B. Reply Targeting & Persistent Discussion Sessions
+- Tapping "Reply" on any post sets `replyingToTarget` and `state.activeDiscussionReplyTargetId`.
+- Uncollapses the parent reply branch immediately upon targeting and submitting.
+- Displays a dismissible "Replying to [Author]" chip above the bottom composer.
+- Preserves draft text independently across thread root and reply targets via stable composite draft keys.
+- Tapping "Reply to thread" clears the active child target, targeting the thread root.
+
+### C. In-App Browser Docking & External Options
+- External quiz links and Brightspace assessments route through `ViewerManager.open` / `openQuizWebInViewer` as dockable `ViewerKind.WEB` items.
+- Preserves form inputs and session cookies while minimized into the floating capsule dock.
+- Provides a secondary "Open in External Browser" option for users preferring external browser workflows.
+- Strictly guards Respondus LockDown Browser assessments with a clear advisory dialog explaining desktop workstation requirements.
+
+### D. Native Liquid Glass & Dock Placement
+- Verified that Apple's native `TabView` on iOS occupies the bottom system safe area with native Liquid Glass materials.
+- Floating the minimized viewer dock capsule above the tab bar (`.padding(.bottom, 54)`) conforms to Apple Human Interface Guidelines without colliding with the system home indicator or breaking glass materials.
+
+### E. iOS Camera Permissions & Orientation Normalization
+- Authored `ios/Info.plist` with `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription`.
+- Configured `ios/xtool.yml` with `infoPath: Info.plist` to guarantee persistence across xtool builds.
+- Added `UIImage.normalizedOrientation(maxDimension: 2048)` in `TaskSubmissionComponents.swift` to resolve EXIF rotation anomalies and prevent high-resolution camera memory terminations.
+- Added a direct "Settings" button linking to `UIApplication.openSettingsURLString` when camera permission is denied.
+
+### F. Assignment Resubmission Policy Architecture
+- Added `allowsResubmission` and `resubmissionPolicyNote` to `AcademicTask` (Kotlin) and `Activity` (Swift).
+- When `allowsResubmission` is true, the submission section remains available after the first submission with "Resubmit Assignment" / "Upload Revised Work" and helpful policy notes.
+- When `allowsResubmission` is false, displays a clean lock card stating the single-submission restriction.
+- Added demo test fixtures in `DemoAcademicRepository.kt` and `AcademicDataProvider.swift`.
+
+### G. Minimalist UI Simplification
+- Pruned redundant helper text and duplicate descriptions across Course Overview, Discussions, and Task Detail.
+- Ensured 2-line multiline text wrapping in Planner and task lists to prevent truncation of lengthy course titles.
+- Retained clean 80% Apple-native minimalism and 20% premium Niku brand accent.

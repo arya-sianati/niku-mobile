@@ -1,5 +1,7 @@
 package com.niku.app.ui.screens
 
+import android.text.Html
+import android.widget.TextView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -74,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.DiscussionDraft
@@ -184,18 +187,12 @@ private fun DiscussionTopicListView(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "disc-topics-header") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Discussion Topics",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Browse course forums, ask questions, and engage in peer discussions.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Discussion Topics",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
 
             items(topics, key = { it.id }) { topic ->
@@ -804,10 +801,11 @@ private fun DiscussionThreadDetailView(
                         )
 
                         // Post Body
-                        Text(
-                            text = thread.body,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                        AdaptiveDiscussionBody(
+                            body = thread.body,
+                            bodyHtml = thread.bodyHtml,
+                            isDark = isDark,
+                            style = MaterialTheme.typography.bodyLarge
                         )
 
                         // Attachments chip if present
@@ -853,6 +851,7 @@ private fun DiscussionThreadDetailView(
                                 TextButton(
                                     onClick = {
                                         replyingToTarget = null
+                                        state.activeDiscussionReplyTargetId = null
                                         coroutineScope.launch {
                                             listState.animateScrollToItem((replyTree.size + 2).coerceAtLeast(0))
                                         }
@@ -899,6 +898,7 @@ private fun DiscussionThreadDetailView(
                         node = node,
                         nowMillis = state.nowMillis(),
                         accent = accent,
+                        isDark = isDark,
                         isLocked = topic.isLocked,
                         isCollapsed = node.reply.id in collapsedReplyIds,
                         onToggleCollapse = {
@@ -910,6 +910,8 @@ private fun DiscussionThreadDetailView(
                         },
                         onReplyToThis = { targetReply ->
                             replyingToTarget = ReplyTarget(targetReply.id, targetReply.authorName)
+                            state.activeDiscussionReplyTargetId = targetReply.id
+                            collapsedReplyIds = collapsedReplyIds - targetReply.id
                             coroutineScope.launch {
                                 val replyIdx = replyTree.indexOfFirst { it.reply.id == targetReply.id }
                                 if (replyIdx >= 0) {
@@ -1066,6 +1068,9 @@ private fun DiscussionThreadDetailView(
                                     replyInput = ""
                                     replyingToTarget = null
                                     state.activeDiscussionReplyTargetId = null
+                                    if (pId != null) {
+                                        collapsedReplyIds = collapsedReplyIds - pId
+                                    }
                                     state.addDiscussionPostReply(
                                         threadId = thread.id,
                                         parentReplyId = pId,
@@ -1274,6 +1279,7 @@ private fun NestedReplyCard(
     node: ReplyNode,
     nowMillis: Long,
     accent: androidx.compose.ui.graphics.Color,
+    isDark: Boolean,
     isLocked: Boolean,
     isCollapsed: Boolean,
     onToggleCollapse: () -> Unit,
@@ -1347,11 +1353,12 @@ private fun NestedReplyCard(
                     )
                 }
 
-                // Body
-                Text(
-                    text = node.reply.body,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                // Body: adaptive contrast and rich text support
+                AdaptiveDiscussionBody(
+                    body = node.reply.body,
+                    bodyHtml = node.reply.bodyHtml,
+                    isDark = isDark,
+                    style = MaterialTheme.typography.bodyMedium
                 )
 
                 // Actions: Collapsible reply branch toggle & Reply button
@@ -1400,6 +1407,92 @@ private fun NestedReplyCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveDiscussionBody(
+    body: String,
+    bodyHtml: String? = null,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium
+) {
+    val rawHtml = bodyHtml?.takeIf { it.isNotBlank() }
+        ?: if (body.contains("<p>", ignoreCase = true) ||
+            body.contains("<br", ignoreCase = true) ||
+            body.contains("<b>", ignoreCase = true) ||
+            body.contains("<strong>", ignoreCase = true) ||
+            body.contains("<blockquote>", ignoreCase = true)
+        ) body else null
+
+    val isLarge = (style == MaterialTheme.typography.bodyLarge)
+    val textSizeSp = if (isLarge) 16f else 14.5f
+
+    if (rawHtml != null) {
+        val textColorArgb = if (isDark) 0xFFE2E8F0.toInt() else 0xFF1E293B.toInt()
+        AndroidView(
+            factory = { ctx ->
+                TextView(ctx).apply {
+                    setTextColor(textColorArgb)
+                    textSize = textSizeSp
+                    setLineSpacing(4f, 1.2f)
+                    text = Html.fromHtml(rawHtml, Html.FROM_HTML_MODE_LEGACY)
+                    movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                }
+            },
+            update = { tv ->
+                tv.setTextColor(textColorArgb)
+                tv.text = Html.fromHtml(rawHtml, Html.FROM_HTML_MODE_LEGACY)
+            },
+            modifier = modifier.fillMaxWidth()
+        )
+    } else {
+        if (body.contains("\n> ") || body.startsWith("> ")) {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val lines = body.split("\n")
+                for (line in lines) {
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith(">")) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(20.dp)
+                                    .clip(RoundedCornerShape(1.5.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = trimmed.removePrefix(">").trim(),
+                                style = style.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else if (trimmed.isNotBlank()) {
+                        Text(
+                            text = line,
+                            style = style,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        } else {
+            Text(
+                text = body,
+                style = style,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = modifier
+            )
         }
     }
 }

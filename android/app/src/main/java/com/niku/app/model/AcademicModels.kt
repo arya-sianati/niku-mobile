@@ -260,7 +260,9 @@ data class AcademicTask(
     val quizAttemptsAllowed: Int? = null,
     val seedDiscussionPosts: List<DiscussionReply> = emptyList(),
     val submissionType: SubmissionType = SubmissionType.FILE_OR_TEXT,
-    val dropboxFolderId: String? = null
+    val dropboxFolderId: String? = null,
+    val allowsResubmission: Boolean = true,
+    val resubmissionPolicyNote: String? = null
 )
 
 data class TaskSubmissionRecord(
@@ -435,6 +437,7 @@ data class DiscussionThread(
     val authorName: String,
     val authorRole: String = "Student",
     val body: String,
+    val bodyHtml: String? = null,
     val postedAtMillis: Long,
     val isOwnThread: Boolean = false,
     val attachments: List<String> = emptyList()
@@ -447,6 +450,7 @@ data class DiscussionPostReply(
     val authorName: String,
     val authorRole: String = "Student",
     val body: String,
+    val bodyHtml: String? = null,
     val postedAtMillis: Long,
     val isOwnReply: Boolean = false
 )

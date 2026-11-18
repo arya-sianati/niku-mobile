@@ -688,6 +688,42 @@ public final class NikuStore {
         )
     }
 
+    private func attachUserReplies(to threads: [DiscussionThread], topicId: String) -> [DiscussionThread] {
+        guard let userReplies = persistedState.discussionReplies[topicId], !userReplies.isEmpty else {
+            return threads
+        }
+        return threads.map { thread in
+            let matchingUserReplies = userReplies.filter {
+                $0.threadId == thread.id || ($0.threadId == nil && thread.id == threads.first?.id)
+            }.map { rep in
+                DiscussionPost(
+                    id: rep.id,
+                    authorName: rep.authorName,
+                    authorRole: "Student (You)",
+                    body: rep.body,
+                    postedAt: rep.postedAt,
+                    parentId: rep.parentId,
+                    replyingToAuthor: rep.replyingToAuthor,
+                    attachments: rep.attachments
+                )
+            }
+            if matchingUserReplies.isEmpty {
+                return thread
+            }
+            var updatedReplies = thread.replies + matchingUserReplies
+            updatedReplies.sort { $0.postedAt < $1.postedAt }
+            return DiscussionThread(
+                id: thread.id,
+                topicId: thread.topicId,
+                title: thread.title,
+                starterPost: thread.starterPost,
+                replies: updatedReplies,
+                isPinned: thread.isPinned,
+                isLocked: thread.isLocked
+            )
+        }
+    }
+
     public func discussionTopics(forCourseId courseId: String) -> [DiscussionTopic] {
         var topics: [DiscussionTopic] = []
 
@@ -840,36 +876,7 @@ public final class NikuStore {
                 }
             }
 
-            if let userReplies = persistedState.discussionReplies[topicId] {
-                threads = threads.map { thread in
-                    let matchingUserReplies = userReplies.filter { $0.threadId == thread.id }.map { rep in
-                        DiscussionPost(
-                            id: rep.id,
-                            authorName: rep.authorName,
-                            authorRole: "Student (You)",
-                            body: rep.body,
-                            postedAt: rep.postedAt,
-                            parentId: rep.parentId,
-                            replyingToAuthor: rep.replyingToAuthor,
-                            attachments: rep.attachments
-                        )
-                    }
-                    if matchingUserReplies.isEmpty {
-                        return thread
-                    }
-                    var updatedReplies = thread.replies + matchingUserReplies
-                    updatedReplies.sort { $0.postedAt < $1.postedAt }
-                    return DiscussionThread(
-                        id: thread.id,
-                        topicId: thread.topicId,
-                        title: thread.title,
-                        starterPost: thread.starterPost,
-                        replies: updatedReplies,
-                        isPinned: thread.isPinned,
-                        isLocked: thread.isLocked
-                    )
-                }
-            }
+            threads = attachUserReplies(to: threads, topicId: topicId)
 
             topics.append(DiscussionTopic(
                 id: topicId,
@@ -924,6 +931,7 @@ public final class NikuStore {
                     ))
                 }
             }
+            addlThreads = attachUserReplies(to: addlThreads, topicId: addlId)
             topics.append(DiscussionTopic(
                 id: addlId,
                 courseId: courseId,
@@ -975,6 +983,7 @@ public final class NikuStore {
                     ))
                 }
             }
+            addlThreads = attachUserReplies(to: addlThreads, topicId: addlId)
             topics.append(DiscussionTopic(
                 id: addlId,
                 courseId: courseId,

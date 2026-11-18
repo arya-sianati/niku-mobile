@@ -68,11 +68,10 @@ public struct CourseDetailView: View {
                 Button {
                     dismiss()
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.body.weight(.semibold))
-                        Text("Courses")
-                    }
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Back to Courses")
             }
@@ -85,14 +84,16 @@ public struct CourseDetailView: View {
                             .frame(width: 3.5, height: 18)
                             .accessibilityHidden(true)
 
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .center, spacing: 1) {
                             Text(course.code)
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.primary)
+                                .lineLimit(1)
                             Text(course.title)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .truncationMode(.tail)
                         }
                     }
                 }
