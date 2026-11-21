@@ -211,18 +211,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Course Colors & Favorites Editor
-        item(key = "section-courses") {
-            SettingsSection(title = "Courses") {
-                SettingsActionRow(
-                    title = "Course Colors & Favorites",
-                    subtitle = "Customize accent colors and starred courses",
-                    onClick = { showCourseEditor = true }
-                )
-            }
-        }
-
-        // 4. Appearance (System / Light / Dark)
+        // 3. Appearance (System / Light / Dark & Course Appearance)
         item(key = "section-appearance") {
             SettingsSection(title = "Appearance") {
                 Column(
@@ -255,6 +244,12 @@ fun SettingsScreen(
                         }
                     }
                 }
+                SettingsDivider()
+                SettingsActionRow(
+                    title = "Course Appearance",
+                    subtitle = "Customize favorites and course colors",
+                    onClick = { showCourseEditor = true }
+                )
             }
         }
 
@@ -294,9 +289,9 @@ fun SettingsScreen(
                 SettingsDivider()
                 SettingsSwitchRow(
                     title = "Show Completed Tasks",
-                    subtitle = "Include finished activities in To-Do list",
-                    checked = state.persisted.showCompletedInTodo,
-                    onCheckedChange = { state.setShowCompletedInTodo(it) }
+                    subtitle = "Include finished activities in To-Do and Calendar",
+                    checked = state.persisted.showCompletedInPlanner,
+                    onCheckedChange = { state.setShowCompletedInPlanner(it) }
                 )
             }
         }
@@ -734,7 +729,7 @@ private fun CourseColorsAndFavoritesSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -742,7 +737,7 @@ private fun CourseColorsAndFavoritesSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Course Colors & Favorites",
+                    text = "Course Appearance",
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
@@ -750,60 +745,120 @@ private fun CourseColorsAndFavoritesSheet(
                     Icon(Icons.Filled.Close, contentDescription = "Close editor")
                 }
             }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .heightIn(max = 520.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(allCourses, key = { it.id }) { course ->
-                    val currentToken = state.courseColor(course.id)
+                // 1. Favorites Section
+                item(key = "section-favorites-header") {
+                    Text(
+                        text = "FAVORITES",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+
+                items(allCourses, key = { "fav-${it.id}" }) { course ->
                     val isFav = state.isCourseFavorite(course.id)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = course.code,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = course.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = isFav,
+                                onCheckedChange = { state.toggleCourseFavorite(course.id) }
+                            )
+                        }
+                    }
+                }
+
+                // 2. Course Colors Section
+                item(key = "section-colors-header") {
+                    Text(
+                        text = "COURSE COLORS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { heading() }
+                    )
+                }
+
+                items(allCourses, key = { "color-${it.id}" }) { course ->
+                    val currentToken = state.courseColor(course.id)
                     val ink = currentToken.accessibleInk(isDark)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = course.code,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = ink
-                                    )
-                                    Text(
-                                        text = course.title,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = isFav,
-                                    onCheckedChange = { state.toggleCourseFavorite(course.id) }
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(currentToken.toColor())
+                                )
+                                Text(
+                                    text = course.code,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ink
+                                )
+                                Text(
+                                    text = course.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 CourseColorToken.entries.forEach { token ->
                                     val selected = token == currentToken
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(36.dp)
                                             .clip(CircleShape)
                                             .clickable { state.setCourseColor(course.id, token) }
                                             .semantics {
@@ -813,13 +868,13 @@ private fun CourseColorsAndFavoritesSheet(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(30.dp)
+                                                .size(24.dp)
                                                 .clip(CircleShape)
                                                 .background(token.toColor())
                                                 .then(
                                                     if (selected) {
                                                         Modifier.border(
-                                                            2.5.dp,
+                                                            2.dp,
                                                             MaterialTheme.colorScheme.onSurface,
                                                             CircleShape
                                                         )
@@ -834,7 +889,7 @@ private fun CourseColorsAndFavoritesSheet(
                                                     imageVector = Icons.Filled.Check,
                                                     contentDescription = null,
                                                     tint = token.onSolidColor(),
-                                                    modifier = Modifier.size(16.dp)
+                                                    modifier = Modifier.size(14.dp)
                                                 )
                                             }
                                         }

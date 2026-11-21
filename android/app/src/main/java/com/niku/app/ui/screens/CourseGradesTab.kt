@@ -1,5 +1,8 @@
 package com.niku.app.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -40,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -181,6 +185,47 @@ fun CourseGradesTab(
 }
 
 @Composable
+private fun GradeRingChart(
+    percentage: Double,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 62,
+    strokeWidthDp: Float = 6f
+) {
+    val clamped = (percentage / 100.0).coerceIn(0.0, 1.0).toFloat()
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+        label = "gradeRingSweep"
+    )
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+
+    Canvas(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .semantics {
+                contentDescription = "Grade standing ${String.format(Locale.US, "%.1f", percentage)}%"
+            }
+    ) {
+        val stroke = Stroke(width = strokeWidthDp.dp.toPx(), cap = StrokeCap.Round)
+        drawArc(
+            color = trackColor,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            style = stroke
+        )
+        drawArc(
+            color = accentColor,
+            startAngle = -90f,
+            sweepAngle = animatedProgress * 360f,
+            useCenter = false,
+            style = stroke
+        )
+    }
+}
+
+@Composable
 private fun OverallGradeCard(
     course: Course,
     colorToken: CourseColorToken,
@@ -198,42 +243,48 @@ private fun OverallGradeCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Ring visualization
+                GradeRingChart(
+                    percentage = course.currentGradePercent,
+                    accentColor = accent,
+                    sizeDp = 62,
+                    strokeWidthDp = 6f
+                )
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Overall Grade",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "Overall Standing",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "${course.code} • ${course.credits} Credits",
+                        text = "${String.format(Locale.US, "%.1f", course.currentGradePercent)}%",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$gradedCount of ${rows.size} scored • ${course.credits} Credits",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colorToken.softTint(isDark)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+                if (course.letterGrade.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorToken.softTint(isDark)
                     ) {
                         Text(
-                            text = "${String.format(Locale.US, "%.1f", course.currentGradePercent)}%",
+                            text = course.letterGrade,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = accent
-                        )
-                        Text(
-                            text = course.letterGrade,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accent
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
                 }

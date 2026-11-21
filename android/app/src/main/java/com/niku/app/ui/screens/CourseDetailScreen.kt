@@ -100,40 +100,40 @@ fun CourseDetailScreen(
     val isDiscussionActive = state.activeDiscussionThreadId != null || state.activeDiscussionTopicId != null
     val hasCustomSubscreenTopBar = isDiscussionActive
 
+    val headerGradient = androidx.compose.ui.graphics.Brush.verticalGradient(
+        colors = listOf(
+            accent.copy(alpha = if (isDark) 0.22f else 0.14f),
+            accent.copy(alpha = if (isDark) 0.08f else 0.05f),
+            Color.Transparent
+        )
+    )
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             if (!hasCustomSubscreenTopBar) {
-                TopAppBar(
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    navigationIcon = {
-                        IconButton(onClick = { state.closeCourse() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Back to Courses",
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    },
-                    title = {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                        listOf(
-                                            accent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                                            Color.Transparent
-                                        )
-                                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(headerGradient)
+                ) {
+                    TopAppBar(
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent
+                        ),
+                        navigationIcon = {
+                            IconButton(onClick = { state.closeCourse() }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Back to Courses",
+                                    modifier = Modifier.size(28.dp)
                                 )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Column {
+                            }
+                        },
+                        title = {
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
                                 Text(
                                     text = course.code,
                                     style = MaterialTheme.typography.titleMedium,
@@ -149,9 +149,8 @@ fun CourseDetailScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                    },
-                    actions = {
+                        },
+                        actions = {
                         var showCourseMenu by remember { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { showCourseMenu = true }) {
@@ -200,6 +199,7 @@ fun CourseDetailScreen(
                 )
             }
         }
+    }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -274,8 +274,8 @@ private fun CategoryNavigationBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        color = Color.Transparent,
+        tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -307,7 +307,7 @@ private fun CategoryNavigationBar(
                             color = accent
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -315,11 +315,11 @@ private fun CategoryNavigationBar(
                                     imageVector = icon,
                                     contentDescription = null,
                                     tint = onAccent,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = section.label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = onAccent,
                                     maxLines = 1
@@ -338,14 +338,14 @@ private fun CategoryNavigationBar(
                             color = Color.Transparent
                         ) {
                             Box(
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(44.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -354,7 +354,7 @@ private fun CategoryNavigationBar(
             }
             HorizontalDivider(
                 thickness = 0.75.dp,
-                color = MaterialTheme.colorScheme.outlineVariant
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             )
         }
     }

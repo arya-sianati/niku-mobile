@@ -140,10 +140,17 @@ class PlannerAndCalendarTest {
         assertEquals(2, state.deadlineCountForDay(today))
         assertEquals(2, state.tasksForCalendarDay(today).size)
 
-        // Completing one task manually drops numeric deadline count to 1, but task stays visible in tasksForCalendarDay
+        // Completing one task manually drops numeric deadline count to 1.
+        // With showCompletedInPlanner = false (default), completed task is hidden from Calendar tasks
         state.toggleManualTaskCompletion("task-cs4120-today")
         assertEquals(1, state.deadlineCountForDay(today))
+        assertEquals(1, state.tasksForCalendarDay(today).size)
+        assertEquals(1, state.academicTasksForCalendarDay(today).size)
+
+        // When showCompletedInPlanner is enabled, completed tasks are included in Calendar tasks
+        state.setShowCompletedInPlanner(true)
         assertEquals(2, state.tasksForCalendarDay(today).size)
+        assertEquals(2, state.academicTasksForCalendarDay(today).size)
 
         // 7-day week strip always returns 7 consecutive days starting Sunday
         val weekDays = state.weekDaysForOffset(0)

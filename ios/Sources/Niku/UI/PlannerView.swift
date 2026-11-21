@@ -73,9 +73,7 @@ public struct PlannerView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(NikuTheme.cardBackground)
-
-            Divider()
+            .background(.ultraThinMaterial)
 
             if store.persistedState.plannerSelectedSegment == .toDo {
                 toDoContent
@@ -283,7 +281,7 @@ public struct PlannerView: View {
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 6)
-            .background(NikuTheme.cardBackground)
+            .background(Color.clear)
 
             // Horizontal 7-Day Weekly Strip with swipe pagination & deadline counts
             TabView(selection: weekOffsetBinding) {
@@ -301,7 +299,7 @@ public struct PlannerView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 8)
                     .tag(offset)
                 }
             }
@@ -309,9 +307,7 @@ public struct PlannerView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             #endif
             .frame(height: weeklyStripHeight)
-            .background(NikuTheme.cardBackground)
-
-            Divider()
+            .background(Color.clear)
 
             // Collapsible Agenda Sections for Selected Day (Academic Tasks & External Events)
             ScrollView {
@@ -583,13 +579,13 @@ private struct WeeklyStripDayCell: View {
     let day: CalendarDayInfo
     let onSelect: () -> Void
 
-    @ScaledMetric(relativeTo: .subheadline) private var dayCircleSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .subheadline) private var dayCircleSize: CGFloat = 34
 
     var body: some View {
         Button(action: onSelect) {
             VStack(spacing: 4) {
                 Text(day.date.formatted(.dateTime.weekday(.abbreviated)).uppercased())
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(day.isSelected ? CourseColorToken.cobalt.textColor : .secondary)
 
                 ZStack {
@@ -599,31 +595,28 @@ private struct WeeklyStripDayCell: View {
                             .frame(width: dayCircleSize, height: dayCircleSize)
                     } else if day.isToday {
                         Circle()
-                            .strokeBorder(NikuTheme.accentBlue, lineWidth: 1.5)
+                            .strokeBorder(NikuTheme.accentBlue.opacity(0.85), lineWidth: 1.5)
                             .frame(width: dayCircleSize, height: dayCircleSize)
                     }
 
                     Text(day.date.formatted(.dateTime.day()))
-                        .font(.subheadline.weight(day.isSelected || day.isToday ? .bold : .medium))
+                        .font(.system(size: 15, weight: day.isSelected || day.isToday ? .bold : .medium, design: .rounded))
                         .foregroundStyle(
-                            day.isSelected ? Color.white : (day.isPastDate ? Color.secondary : Color.primary)
+                            day.isSelected ? Color.white : (day.isToday ? NikuTheme.accentBlue : (day.isPastDate ? Color.secondary : Color.primary))
                         )
                 }
 
-                // Numeric deadline count per day
+                // Apple Calendar style subtle deadline dot indicator
                 if day.unfinishedDeadlineCount > 0 {
-                    Text("\(day.unfinishedDeadlineCount)")
-                        .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(day.isSelected ? NikuTheme.accentBlue.opacity(0.18) : CourseColorToken.amber.color.opacity(0.18))
-                        .foregroundStyle(day.isSelected ? CourseColorToken.cobalt.textColor : CourseColorToken.amber.textColor)
-                        .clipShape(Capsule())
+                    Circle()
+                        .fill(day.isSelected ? Color.white : (day.isToday ? NikuTheme.accentBlue : CourseColorToken.amber.color))
+                        .frame(width: 5, height: 5)
+                        .padding(.top, 1)
                 } else {
-                    Text("0")
-                        .font(.caption2)
-                        .opacity(0)
-                        .padding(.vertical, 1)
+                    Circle()
+                        .fill(Color.clear)
+                        .frame(width: 5, height: 5)
+                        .padding(.top, 1)
                 }
             }
             .frame(maxWidth: .infinity)

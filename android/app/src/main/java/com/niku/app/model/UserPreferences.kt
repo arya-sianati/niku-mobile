@@ -42,7 +42,7 @@ data class NotificationSettings(
 data class PersistedAppState(
     val plannerLastSegment: PlannerSegment = PlannerSegment.TODO,
     val todoGrouping: TodoGrouping = TodoGrouping.DUE_DATE,
-    val showCompletedInTodo: Boolean = false,
+    val showCompletedInPlanner: Boolean = false,
     val autoHideFinishedClassesToday: Boolean = true,
     val calendarShowWeekends: Boolean = true,
     val appearanceMode: AppearanceMode = AppearanceMode.SYSTEM,
@@ -65,4 +65,6 @@ data class PersistedAppState(
     val readNotificationIds: Set<String> = emptySet(),
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val cacheClearedAtMillis: Long? = null
-)
+) {
+    val showCompletedInTodo: Boolean get() = showCompletedInPlanner
+}

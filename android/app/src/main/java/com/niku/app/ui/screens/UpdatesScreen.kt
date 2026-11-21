@@ -73,82 +73,95 @@ fun UpdatesScreen(
     var showReminderSheet by remember { mutableStateOf(false) }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
+        modifier = modifier.fillMaxSize()
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Updates",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() }
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Phase 1.10: Filter order is strictly ALL | UNREAD (Unread selected on fresh launch)
-        val filterOrder = listOf(UpdatesFilter.ALL, UpdatesFilter.UNREAD)
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            filterOrder.forEachIndexed { index, filter ->
-                SegmentedButton(
-                    selected = state.updatesFilter == filter,
-                    onClick = { state.selectUpdatesFilter(filter) },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = filterOrder.size
-                    )
-                ) {
-                    Text(
-                        if (filter == UpdatesFilter.UNREAD && unreadCount > 0) {
-                            "${filter.label} ($unreadCount)"
-                        } else {
-                            filter.label
-                        }
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (groups.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (state.updatesFilter == UpdatesFilter.UNREAD) {
-                            "No unread updates"
-                        } else {
-                            "No updates yet"
-                        },
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (state.updatesFilter == UpdatesFilter.UNREAD) {
-                        TextButton(onClick = { state.selectUpdatesFilter(UpdatesFilter.ALL) }) {
-                            Text("View All Updates")
+                Text(
+                    text = "Updates",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Phase 1.10: Filter order is strictly ALL | UNREAD (Unread selected on fresh launch)
+                val filterOrder = listOf(UpdatesFilter.ALL, UpdatesFilter.UNREAD)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    filterOrder.forEachIndexed { index, filter ->
+                        SegmentedButton(
+                            selected = state.updatesFilter == filter,
+                            onClick = { state.selectUpdatesFilter(filter) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = filterOrder.size
+                            )
+                        ) {
+                            Text(
+                                if (filter == UpdatesFilter.UNREAD && unreadCount > 0) {
+                                    "${filter.label} ($unreadCount)"
+                                } else {
+                                    filter.label
+                                }
+                            )
                         }
                     }
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(groups, key = { it.contentKey }) { group ->
-                    NotificationGroupCard(
-                        group = group,
-                        isDark = isDark,
-                        nowMillis = now,
-                        state = state,
-                        onOpen = { state.openNotificationGroup(group) }
-                    )
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            if (groups.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (state.updatesFilter == UpdatesFilter.UNREAD) {
+                                "No unread updates"
+                            } else {
+                                "No updates yet"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (state.updatesFilter == UpdatesFilter.UNREAD) {
+                            TextButton(onClick = { state.selectUpdatesFilter(UpdatesFilter.ALL) }) {
+                                Text("View All Updates")
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(groups, key = { it.contentKey }) { group ->
+                        NotificationGroupCard(
+                            group = group,
+                            isDark = isDark,
+                            nowMillis = now,
+                            state = state,
+                            onOpen = { state.openNotificationGroup(group) }
+                        )
+                    }
                 }
             }
         }

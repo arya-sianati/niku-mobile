@@ -57,14 +57,7 @@ public struct SettingsView: View {
                 Text(store.config.connectionDetailText)
             }
 
-            // 3. Course Colors & Favorites
-            Section("Courses") {
-                NavigationLink(value: AppRoute.courseCustomization) {
-                    Label("Course Colors & Favorites", systemImage: "paintpalette")
-                }
-            }
-
-            // 4. Appearance
+            // 3. Appearance
             Section("Appearance") {
                 Picker("Theme", selection: Binding(
                     get: { store.persistedState.appearanceMode },
@@ -75,6 +68,10 @@ public struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                NavigationLink(value: AppRoute.courseCustomization) {
+                    Label("Course Appearance", systemImage: "paintpalette")
+                }
             }
 
             // 5. Planner Preferences
@@ -260,62 +257,71 @@ public struct CourseCustomizationView: View {
 
     public var body: some View {
         List {
-            ForEach(store.terms) { term in
-                Section(term.isCurrent ? "\(term.name) (Current)" : term.name) {
-                    ForEach(store.courses(forTermId: term.id)) { course in
-                        let selectedColor = store.courseColor(for: course.id)
-                        let isFav = store.isCourseFavorite(course.id)
+            // 1. Favorites Section (clear separate controls with course code, title, and native ON/OFF switch)
+            Section("Favorites") {
+                ForEach(store.currentTermCourses) { course in
+                    let isFav = store.isCourseFavorite(course.id)
+                    Toggle(isOn: Binding(
+                        get: { isFav },
+                        set: { _ in store.toggleCourseFavorite(courseId: course.id) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(course.code)
+                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            Text(course.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityLabel("Favorite \(course.code)")
+                }
+            }
 
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                CourseColorDot(color: selectedColor.color, size: 12)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(course.code)
-                                        .font(.subheadline.weight(.bold))
-                                    Text(course.title)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Toggle("Favorite", isOn: Binding(
-                                    get: { isFav },
-                                    set: { _ in store.toggleCourseFavorite(courseId: course.id) }
-                                ))
-                                .labelsHidden()
-                                .accessibilityLabel("Favorite \(course.code)")
-                            }
+            // 2. Course Colors Section (compact color previews without excessive text)
+            Section("Course Colors") {
+                ForEach(store.currentTermCourses) { course in
+                    let selectedColor = store.courseColor(for: course.id)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            CourseColorDot(color: selectedColor.color, size: 10)
+                            Text(course.code)
+                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            Text(course.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(CourseColorToken.allCases) { token in
-                                        Button {
-                                            store.setCourseColor(courseId: course.id, color: token)
-                                        } label: {
-                                            ZStack {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(CourseColorToken.allCases) { token in
+                                    Button {
+                                        store.setCourseColor(courseId: course.id, color: token)
+                                    } label: {
+                                        ZStack {
+                                            Circle()
+                                                .fill(token.color)
+                                                .frame(width: 24, height: 24)
+                                            if token == selectedColor {
                                                 Circle()
-                                                    .fill(token.color)
-                                                    .frame(width: 26, height: 26)
-                                                if token == selectedColor {
-                                                    Circle()
-                                                        .strokeBorder(Color.primary, lineWidth: 2)
-                                                        .frame(width: 32, height: 32)
-                                                }
+                                                    .strokeBorder(Color.primary, lineWidth: 2)
+                                                    .frame(width: 30, height: 30)
                                             }
-                                            .frame(width: 34, height: 34)
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("\(course.code) color \(token.displayName)")
-                                        .accessibilityAddTraits(token == selectedColor ? [.isSelected] : [])
+                                        .frame(width: 32, height: 32)
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("\(course.code) color \(token.displayName)")
+                                    .accessibilityAddTraits(token == selectedColor ? [.isSelected] : [])
                                 }
                             }
                         }
-                        .padding(.vertical, 4)
                     }
+                    .padding(.vertical, 4)
                 }
             }
         }
-        .navigationTitle("Colors & Favorites")
+        .navigationTitle("Course Appearance")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

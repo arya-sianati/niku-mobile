@@ -33,9 +33,7 @@ public struct UpdatesView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(NikuTheme.cardBackground)
-
-            Divider()
+            .background(.ultraThinMaterial)
 
             if groups.isEmpty {
                 Spacer()

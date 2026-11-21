@@ -1,6 +1,13 @@
 package com.niku.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -192,6 +199,34 @@ fun NikuApp(
                                         WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
                                     )
                             ) {
+                                // Dock is placed strictly ABOVE the NavigationBar
+                                if (activeViewer == null && minimizedSessions.isNotEmpty()) {
+                                    AnimatedVisibility(
+                                        visible = activeViewer == null && minimizedSessions.isNotEmpty(),
+                                        enter = if (reducedMotion) fadeIn() else (fadeIn() + slideInVertically { it / 2 }),
+                                        exit = if (reducedMotion) fadeOut() else (fadeOut() + slideOutVertically { it / 2 })
+                                    ) {
+                                        MinimizedViewerBar(
+                                            sessions = minimizedSessions,
+                                            onRestoreTop = {
+                                                minimizedSessions.firstOrNull()?.let { top ->
+                                                    if (top.kind == ViewerKind.DISCUSSION_DRAFT) {
+                                                        state.restoreDiscussionViewerSession(top)
+                                                    } else {
+                                                        state.viewerManager.restore(top.id)
+                                                    }
+                                                }
+                                            },
+                                            onOpenSwitcher = { showViewerSwitcher = true },
+                                            onRequestCloseTop = {
+                                                minimizedSessions.firstOrNull()?.let {
+                                                    state.viewerManager.requestClose(it.id)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
                                 if (!hideBottomNav) {
                                     NavigationBar(
                                         containerColor = MaterialTheme.colorScheme.surface,
@@ -243,26 +278,6 @@ fun NikuApp(
                                         }
                                     }
                                 }
-                                if (activeViewer == null && minimizedSessions.isNotEmpty()) {
-                                    MinimizedViewerBar(
-                                        sessions = minimizedSessions,
-                                        onRestoreTop = {
-                                            minimizedSessions.firstOrNull()?.let { top ->
-                                                if (top.kind == ViewerKind.DISCUSSION_DRAFT) {
-                                                    state.restoreDiscussionViewerSession(top)
-                                                } else {
-                                                    state.viewerManager.restore(top.id)
-                                                }
-                                            }
-                                        },
-                                        onOpenSwitcher = { showViewerSwitcher = true },
-                                        onRequestCloseTop = {
-                                            minimizedSessions.firstOrNull()?.let {
-                                                state.viewerManager.requestClose(it.id)
-                                            }
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
@@ -290,11 +305,37 @@ fun NikuApp(
                 }
             }
 
-            if (activeViewer != null) {
-                ViewerOverlay(
-                    viewer = activeViewer,
-                    state = state
-                )
+            AnimatedVisibility(
+                visible = activeViewer != null,
+                enter = if (reducedMotion) {
+                    fadeIn()
+                } else {
+                    slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn()
+                },
+                exit = if (reducedMotion) {
+                    fadeOut()
+                } else {
+                    slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeOut()
+                }
+            ) {
+                if (activeViewer != null) {
+                    ViewerOverlay(
+                        viewer = activeViewer,
+                        state = state
+                    )
+                }
             }
         }
 

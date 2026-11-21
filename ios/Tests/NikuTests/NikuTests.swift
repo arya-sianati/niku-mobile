@@ -2027,4 +2027,44 @@ struct Phase18Tests {
         let quizNotif = notifs.first { $0.id == "notif-cs4300-quiz3" }
         #expect(quizNotif?.target == .activity(courseId: "cs4300", activityId: "act-cs4300-quiz3"))
     }
+
+    @Test("8. Phase 2A: Shared Show Completed preference in Planner To-Do and Calendar")
+    func phase2APlannerShowCompletedControlsBothViews() async throws {
+        let store = NikuStore()
+        store.selectCalendarDate(store.referenceDate)
+
+        // 1. Initial state: showCompletedInPlanner is false
+        #expect(store.persistedState.showCompletedInPlanner == false)
+
+        let initialCalendarTasks = store.calendarTasksForSelectedDay
+        // At launch with showCompletedInPlanner = false, all returned tasks are unfinished
+        #expect(initialCalendarTasks.allSatisfy { !$0.isCompletedForPlanner })
+        let initialUnfinishedCount = initialCalendarTasks.count
+
+        // 2. Mark the first task completed manually
+        if let firstTask = initialCalendarTasks.first {
+            store.toggleManualCompletion(itemId: firstTask.id)
+            #expect(store.isManuallyCompleted(firstTask.id) == true)
+
+            // When showCompletedInPlanner is false, newly completed task is filtered out of calendar
+            let filteredTasks = store.calendarTasksForSelectedDay
+            #expect(filteredTasks.contains { $0.id == firstTask.id } == false)
+            #expect(filteredTasks.count == initialUnfinishedCount - 1)
+
+            // 3. Enable Show Completed
+            store.setShowCompletedInPlanner(true)
+            #expect(store.persistedState.showCompletedInPlanner == true)
+
+            // Calendar now includes all completed tasks on this day as well
+            let visibleWithCompleted = store.calendarTasksForSelectedDay
+            #expect(visibleWithCompleted.contains { $0.id == firstTask.id } == true)
+            #expect(visibleWithCompleted.count > initialUnfinishedCount)
+
+            // 4. Disable Show Completed again
+            store.setShowCompletedInPlanner(false)
+            let hiddenAgain = store.calendarTasksForSelectedDay
+            #expect(hiddenAgain.contains { $0.id == firstTask.id } == false)
+            #expect(hiddenAgain.count == initialUnfinishedCount - 1)
+        }
+    }
 }

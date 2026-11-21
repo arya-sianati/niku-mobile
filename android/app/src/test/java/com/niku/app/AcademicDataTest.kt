@@ -117,7 +117,7 @@ class AcademicDataTest {
         val original = PersistedAppState(
             plannerLastSegment = PlannerSegment.CALENDAR,
             todoGrouping = TodoGrouping.COURSE,
-            showCompletedInTodo = true,
+            showCompletedInPlanner = true,
             autoHideFinishedClassesToday = false,
             calendarShowWeekends = false,
             appearanceMode = AppearanceMode.DARK,

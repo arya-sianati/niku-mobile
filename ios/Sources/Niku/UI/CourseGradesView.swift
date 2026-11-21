@@ -60,33 +60,43 @@ public struct CourseGradesView: View {
         accentText: Color
     ) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Overall Standing")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(String(format: "%.1f%%", course.currentPercentage))
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundStyle(accentText)
-                    }
-                    Spacer()
-                    Text(course.letterGrade)
-                        .font(.title.weight(.bold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(accent.opacity(0.15))
-                        .foregroundStyle(accentText)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            let gradedCount = rows.filter {
+                if case .graded = $0.status { return true }
+                return false
+            }.count
+
+            HStack(spacing: 16) {
+                GradeRingChart(
+                    percentage: course.currentPercentage,
+                    accentColor: accent,
+                    size: 64,
+                    strokeWidth: 6,
+                    reduceMotion: reduceMotion
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Overall Standing")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(String(format: "%.1f%%", course.currentPercentage))
+                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .foregroundStyle(.primary)
+                    Text("\(gradedCount) of \(rows.count) scored • \(course.credits) Credits")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
-                let gradedCount = rows.filter {
-                    if case .graded = $0.status { return true }
-                    return false
-                }.count
-                Text("\(gradedCount) of \(rows.count) gradable items scored • \(course.credits) Credits")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Spacer()
+
+                if !course.letterGrade.isEmpty {
+                    Text(course.letterGrade)
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(accent.opacity(0.14))
+                        .foregroundStyle(accentText)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
             }
             .padding(.vertical, 6)
         }
@@ -448,6 +458,56 @@ private struct GradableRowCard: View {
                 .background(NikuTheme.subtleFill)
                 .foregroundStyle(.secondary)
                 .clipShape(Capsule())
+        }
+    }
+}
+
+private struct GradeRingChart: View {
+    let percentage: Double
+    let accentColor: Color
+    let size: CGFloat
+    let strokeWidth: CGFloat
+    let reduceMotion: Bool
+
+    @State private var animatedProgress: Double = 0.0
+
+    var body: some View {
+        let clamped = min(max(percentage / 100.0, 0.0), 1.0)
+        ZStack {
+            // Neutral remaining track
+            Circle()
+                .stroke(Color.secondary.opacity(0.18), lineWidth: strokeWidth)
+
+            // Course-color animated progress ring
+            Circle()
+                .trim(from: 0.0, to: reduceMotion ? clamped : animatedProgress)
+                .stroke(
+                    accentColor,
+                    style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(format: "Grade standing %.1f percent", percentage))
+        .onAppear {
+            if reduceMotion {
+                animatedProgress = clamped
+            } else {
+                withAnimation(.easeOut(duration: 0.8)) {
+                    animatedProgress = clamped
+                }
+            }
+        }
+        .onChange(of: percentage) { _, newPercent in
+            let newClamped = min(max(newPercent / 100.0, 0.0), 1.0)
+            if reduceMotion {
+                animatedProgress = newClamped
+            } else {
+                withAnimation(.easeOut(duration: 0.6)) {
+                    animatedProgress = newClamped
+                }
+            }
         }
     }
 }

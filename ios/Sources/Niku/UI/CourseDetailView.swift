@@ -20,45 +20,61 @@ public struct CourseDetailView: View {
         let accentToken = store.courseColor(for: courseId)
         let isFavorite = store.isCourseFavorite(courseId)
 
-        VStack(spacing: 0) {
-            // Category Navigation: Apple Mail-inspired adaptive horizontal bar
-            // Selected: icon + text label. Unselected: compact icons. ONE horizontal bar only.
-            CourseCategoryBar(selectedCategory: $selectedCategory, accentToken: accentToken)
+        ZStack(alignment: .top) {
+            NikuTheme.groupedBackground
+                .ignoresSafeArea()
 
-            Divider()
+            LinearGradient(
+                stops: [
+                    .init(color: accentToken.color.opacity(0.24), location: 0.0),
+                    .init(color: accentToken.color.opacity(0.10), location: 0.5),
+                    .init(color: Color.clear, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 180)
+            .ignoresSafeArea(edges: .top)
 
-            // Active category content
-            Group {
-                if let course {
-                    switch selectedCategory {
-                    case .overview:
-                        CourseOverviewView(
-                            store: store,
-                            course: course,
-                            onOpenGrades: {
-                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                    selectedCategory = .grades
+            VStack(spacing: 0) {
+                // Category Navigation: Apple Mail-inspired adaptive horizontal bar
+                // Selected: icon + text label. Unselected: compact icons. ONE horizontal bar only.
+                CourseCategoryBar(selectedCategory: $selectedCategory, accentToken: accentToken)
+
+                Divider()
+
+                // Active category content
+                Group {
+                    if let course {
+                        switch selectedCategory {
+                        case .overview:
+                            CourseOverviewView(
+                                store: store,
+                                course: course,
+                                onOpenGrades: {
+                                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                        selectedCategory = .grades
+                                    }
                                 }
-                            }
-                        )
-                    case .content:
-                        CourseContentView(store: store, course: course)
-                    case .activities:
-                        CourseActivitiesView(store: store, course: course)
-                    case .grades:
-                        CourseGradesView(store: store, course: course)
-                    case .more:
-                        CourseMoreView(store: store, course: course)
+                            )
+                        case .content:
+                            CourseContentView(store: store, course: course)
+                        case .activities:
+                            CourseActivitiesView(store: store, course: course)
+                        case .grades:
+                            CourseGradesView(store: store, course: course)
+                        case .more:
+                            CourseMoreView(store: store, course: course)
+                        }
+                    } else {
+                        Spacer()
+                        Text("Course not found.")
+                            .foregroundStyle(.secondary)
+                        Spacer()
                     }
-                } else {
-                    Spacer()
-                    Text("Course not found.")
-                        .foregroundStyle(.secondary)
-                    Spacer()
                 }
             }
         }
-        .background(NikuTheme.groupedBackground)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -76,16 +92,8 @@ public struct CourseDetailView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(
-                        LinearGradient(
-                            colors: [accentToken.color.opacity(0.18), accentToken.color.opacity(0.02)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
                 }
 
                 ToolbarItem(placement: .primaryAction) {
@@ -151,19 +159,19 @@ public struct CourseCategoryBar: View {
                     if isSelected {
                         HStack(spacing: 6) {
                             Image(systemName: category.systemImage)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
                             Text(category.title)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
                         }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, 8)
                         .background(accentToken.pillBackgroundColor)
                         .foregroundStyle(Color.white)
                         .clipShape(Capsule())
                     } else {
                         Image(systemName: category.systemImage)
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 38, height: 34)
+                            .font(.system(size: 17, weight: .medium))
+                            .frame(width: 44, height: 38)
                             .background(NikuTheme.subtleFill)
                             .foregroundStyle(Color.secondary)
                             .clipShape(Capsule())
@@ -175,9 +183,9 @@ public struct CourseCategoryBar: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(NikuTheme.cardBackground)
+        .background(Color.clear)
     }
 }
 

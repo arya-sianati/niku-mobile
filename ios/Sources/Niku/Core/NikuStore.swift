@@ -448,9 +448,11 @@ public final class NikuStore {
     }
 
     public var calendarTasksForSelectedDay: [PlannerTaskItem] {
-        CalendarLogic.tasksForDay(
+        let all = allPlannerTasks(includeArchivedTerms: false)
+        let tasks = persistedState.showCompletedInPlanner ? all : all.filter { !$0.isCompletedForPlanner }
+        return CalendarLogic.tasksForDay(
             selectedDate: calendarSelectedDate,
-            tasks: allPlannerTasks(includeArchivedTerms: false),
+            tasks: tasks,
             calendar: calendar
         )
     }

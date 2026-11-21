@@ -1598,8 +1598,12 @@ class NikuStateHolder(
         updatePersisted { copy(todoGrouping = grouping) }
     }
 
+    fun setShowCompletedInPlanner(show: Boolean) {
+        updatePersisted { copy(showCompletedInPlanner = show) }
+    }
+
     fun setShowCompletedInTodo(show: Boolean) {
-        updatePersisted { copy(showCompletedInTodo = show) }
+        setShowCompletedInPlanner(show)
     }
 
     fun setAutoHideFinishedClassesToday(autoHide: Boolean) {
@@ -1786,6 +1790,7 @@ class NikuStateHolder(
     fun tasksForCalendarDay(dayKey: DayKey): List<AcademicTask> {
         return allTasks()
             .filter { DateMath.dayKeyFor(it.dueAtMillis, timeZone) == dayKey }
+            .filter { persisted.showCompletedInPlanner || !isTaskFinishedInPlanner(it) }
             .sortedWith(
                 compareBy<AcademicTask> { isTaskFinishedInPlanner(it) }
                     .thenBy { it.dueAtMillis }

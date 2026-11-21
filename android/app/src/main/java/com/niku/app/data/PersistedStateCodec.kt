@@ -31,7 +31,8 @@ object PersistedStateCodec {
             linkedMapOf(
                 "plannerLastSegment" to JsonString(state.plannerLastSegment.name),
                 "todoGrouping" to JsonString(state.todoGrouping.name),
-                "showCompletedInTodo" to JsonBool(state.showCompletedInTodo),
+                "showCompletedInPlanner" to JsonBool(state.showCompletedInPlanner),
+                "showCompletedInTodo" to JsonBool(state.showCompletedInPlanner),
                 "autoHideFinishedClassesToday" to JsonBool(state.autoHideFinishedClassesToday),
                 "calendarShowWeekends" to JsonBool(state.calendarShowWeekends),
                 "appearanceMode" to JsonString(state.appearanceMode.name),
@@ -60,10 +61,13 @@ object PersistedStateCodec {
 
     fun decode(json: String?): PersistedAppState {
         val obj = JsonCodec.parseObjectOrNull(json) ?: return PersistedAppState()
+        val showCompleted = obj.boolOrNull("showCompletedInPlanner")
+            ?: obj.boolOrNull("showCompletedInTodo")
+            ?: false
         return PersistedAppState(
             plannerLastSegment = enumOrDefault(obj.stringOrNull("plannerLastSegment"), PlannerSegment.TODO),
             todoGrouping = enumOrDefault(obj.stringOrNull("todoGrouping"), TodoGrouping.DUE_DATE),
-            showCompletedInTodo = obj.boolOrNull("showCompletedInTodo") ?: false,
+            showCompletedInPlanner = showCompleted,
             autoHideFinishedClassesToday = obj.boolOrNull("autoHideFinishedClassesToday") ?: true,
             calendarShowWeekends = obj.boolOrNull("calendarShowWeekends") ?: true,
             appearanceMode = enumOrDefault(obj.stringOrNull("appearanceMode"), AppearanceMode.SYSTEM),
