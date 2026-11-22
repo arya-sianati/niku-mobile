@@ -2494,5 +2494,82 @@ struct Phase2b2ViewerLifecycleTests {
         _ = manager.retainedVideoPlayer(for: "video-obs-test", url: url)
         #expect(manager.activeVideoTimeObserversCount == 1, "Duplicate observer must not be leaked")
     }
+
+    @Test("9. iOS ViewerManager never evicts protected sessions when all existing sessions have active quizzes")
+    func testNeverEvictsWhenAllSessionsAreProtected() {
+        let manager = ViewerManager()
+        let quiz1 = sampleResource(id: "quiz-1", kind: .web, isQuiz: true)
+        let quiz2 = sampleResource(id: "quiz-2", kind: .web, isQuiz: true)
+        let web3 = sampleResource(id: "web-3", kind: .web)
+        let web4 = sampleResource(id: "web-4", kind: .web)
+
+        // Open Quiz 1 and mark active form state
+        manager.open(quiz1)
+        let s1 = manager.stack.sessions.first(where: { $0.id == "quiz-1" })!
+        _ = manager.acquireWebView(for: s1) { _ in }
+        manager.updateState(for: "quiz-1") { state in
+            state.hasActiveQuizOrForm = true
+        }
+
+        // Open Quiz 2 and mark active form state
+        manager.open(quiz2)
+        let s2 = manager.stack.sessions.first(where: { $0.id == "quiz-2" })!
+        _ = manager.acquireWebView(for: s2) { _ in }
+        manager.updateState(for: "quiz-2") { state in
+            state.hasActiveQuizOrForm = true
+        }
+
+        #expect(manager.retainedWebViewsCount == 2)
+        #expect(manager.hasRetainedWebView(for: "quiz-1"))
+        #expect(manager.hasRetainedWebView(for: "quiz-2"))
+
+        // Open Web 3 -> Capacity conflict: both existing sessions have active quizzes!
+        // Neither quiz may be silently evicted!
+        manager.open(web3)
+        let s3 = manager.stack.sessions.first(where: { $0.id == "web-3" })!
+        _ = manager.acquireWebView(for: s3) { _ in }
+
+        #expect(manager.retainedWebViewsCount == 3, "Pool safely accommodates temporary capacity conflict to protect student work")
+        #expect(manager.hasRetainedWebView(for: "quiz-1"), "quiz-1 must remain retained")
+        #expect(manager.hasRetainedWebView(for: "quiz-2"), "quiz-2 must remain retained")
+        #expect(manager.hasRetainedWebView(for: "web-3"), "web-3 must be active and usable")
+
+        // Open Web 4 -> web-3 is unprotected, so web-3 is evicted; BOTH quizzes remain protected!
+        manager.open(web4)
+        let s4 = manager.stack.sessions.first(where: { $0.id == "web-4" })!
+        _ = manager.acquireWebView(for: s4) { _ in }
+
+        #expect(manager.retainedWebViewsCount == 3)
+        #expect(manager.hasRetainedWebView(for: "quiz-1"), "quiz-1 must still be retained")
+        #expect(manager.hasRetainedWebView(for: "quiz-2"), "quiz-2 must still be retained")
+        #expect(!manager.hasRetainedWebView(for: "web-3"), "Unprotected web-3 was evicted")
+        #expect(manager.hasRetainedWebView(for: "web-4"), "web-4 is active and usable")
+    }
+
+    @Test("10. iOS ViewerManager protects quiz candidates from premature LRU eviction")
+    func testProtectsQuizCandidateFromEviction() {
+        let manager = ViewerManager()
+        let quizCandidate = sampleResource(id: "quiz-candidate", kind: .web, isQuiz: true)
+        let webDoc = sampleResource(id: "regular-web-doc", kind: .web, isQuiz: false)
+        let webExtra = sampleResource(id: "extra-web-doc", kind: .web, isQuiz: false)
+
+        manager.open(quizCandidate)
+        let s1 = manager.stack.sessions.first(where: { $0.id == "quiz-candidate" })!
+        _ = manager.acquireWebView(for: s1) { _ in }
+
+        manager.open(webDoc)
+        let s2 = manager.stack.sessions.first(where: { $0.id == "regular-web-doc" })!
+        _ = manager.acquireWebView(for: s2) { _ in }
+        #expect(manager.retainedWebViewsCount == 2)
+
+        // Open third web view -> regular-web-doc should be evicted, preserving quiz candidate
+        manager.open(webExtra)
+        let s3 = manager.stack.sessions.first(where: { $0.id == "extra-web-doc" })!
+        _ = manager.acquireWebView(for: s3) { _ in }
+
+        #expect(manager.hasRetainedWebView(for: "quiz-candidate"), "Quiz candidate should be protected")
+        #expect(!manager.hasRetainedWebView(for: "regular-web-doc"), "Unprotected document should be evicted")
+        #expect(manager.hasRetainedWebView(for: "extra-web-doc"))
+    }
     #endif
 }

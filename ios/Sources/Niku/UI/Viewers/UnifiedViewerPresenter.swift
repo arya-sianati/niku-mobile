@@ -325,12 +325,13 @@ public final class ViewerManager {
 
     private func enforceWebViewLimit(excluding sessionId: String) {
         while webViews.count > maximumRetainedWebViews {
-            // Never discard unsaved input from an active form. Such a session
+            // Never discard unsaved input from an active form or quiz candidate. Such a session
             // requires explicit user action before its engine can be torn down.
             guard let victim = webViewRecency.first(where: { id in
                 id != sessionId &&
                 id != stack.activeSessionId &&
-                !(stack.sessions.first(where: { $0.id == id })?.state.hasActiveQuizOrForm ?? false)
+                !(stack.sessions.first(where: { $0.id == id })?.state.hasActiveQuizOrForm ?? false) &&
+                !(stack.sessions.first(where: { $0.id == id })?.resource.isQuizOrFormCandidate ?? false)
             }) else { break }
             releaseWebView(for: victim)
         }

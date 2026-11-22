@@ -223,6 +223,7 @@ fun WebViewerContent(
                         item = item,
                         isDark = isDark,
                         onQuizSubmitted = {
+                            WebViewPool.updateItem(item.copy(hasActiveQuizOrForm = false))
                             onUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
                         }
                     ) { nextState ->
@@ -241,6 +242,7 @@ fun WebViewerContent(
                     pooled
                 },
                 update = { view ->
+                    WebViewPool.updateItem(item)
                     WebViewPool.syncThemeIfLocal(view, item.id, isDark)
                 },
                 modifier = Modifier.fillMaxSize()

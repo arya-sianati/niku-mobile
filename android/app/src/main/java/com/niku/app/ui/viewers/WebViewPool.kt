@@ -33,8 +33,8 @@ object WebViewPool {
     )
 
     private class PooledEntry(
-        val webView: WebView,
-        val itemRef: ViewerItem,
+        val webView: WebView?,
+        var itemRef: ViewerItem,
         var state: WebSessionState,
         var isDark: Boolean = false,
         var isLocalContent: Boolean = false,
@@ -54,7 +54,18 @@ object WebViewPool {
 
     private val entries = LinkedHashMap<String, PooledEntry>(MAX_WEB_SESSIONS, 0.75f, true)
 
+    @Synchronized
+    private fun evictUnprotectedIfOverCapacity() {
+        while (entries.size >= MAX_WEB_SESSIONS) {
+            val victimKey = entries.entries.firstOrNull { (_, entry) ->
+                !entry.itemRef.hasActiveQuizOrForm
+            }?.key ?: break
+            releaseSession(victimKey)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    @Synchronized
     fun obtainWebView(
         context: Context,
         item: ViewerItem,
@@ -65,23 +76,19 @@ object WebViewPool {
         val existing = entries[item.id]
         if (existing != null) {
             // Detach cleanly from any prior AndroidView wrapper before re-attaching
-            (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
+            existing.webView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            existing.itemRef = item
             existing.isDark = isDark
             existing.listener = onStateChanged
             existing.onQuizSubmitted = onQuizSubmitted
-            existing.webView.post {
-                syncThemeIfLocal(existing.webView, item.id, isDark)
+            existing.webView?.post {
+                existing.webView?.let { syncThemeIfLocal(it, item.id, isDark) }
                 existing.listener?.invoke(existing.state)
             }
-            return existing.webView
+            return existing.webView ?: WebView(context.applicationContext)
         }
 
-        while (entries.size >= MAX_WEB_SESSIONS) {
-            val victimKey = entries.entries.firstOrNull { (_, entry) ->
-                !entry.itemRef.hasActiveQuizOrForm
-            }?.key ?: entries.keys.firstOrNull() ?: break
-            releaseSession(victimKey)
-        }
+        evictUnprotectedIfOverCapacity()
 
         val initialState = WebSessionState(
             progressPercent = 100,
@@ -233,7 +240,7 @@ object WebViewPool {
         entry.listener?.invoke(entry.state)
         val localHtml = entry.localHtmlContent
         if (entry.isLocalContent && !localHtml.isNullOrBlank()) {
-            entry.webView.loadDataWithBaseURL(
+            entry.webView?.loadDataWithBaseURL(
                 DEMO_BASE_URL,
                 localHtml,
                 "text/html",
@@ -245,7 +252,7 @@ object WebViewPool {
             if ((targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) &&
                 !targetUrl.contains("ucmo.brightspace.demo")
             ) {
-                entry.webView.loadUrl(targetUrl)
+                entry.webView?.loadUrl(targetUrl)
             } else {
                 loadOfflineFallback(sessionId)
             }
@@ -259,7 +266,7 @@ object WebViewPool {
         entry.localHtmlContent = fallbackHtml
         entry.state = entry.state.copy(offlineErrorMessage = null, isLoading = false, progressPercent = 100)
         entry.listener?.invoke(entry.state)
-        entry.webView.loadDataWithBaseURL(
+        entry.webView?.loadDataWithBaseURL(
             DEMO_BASE_URL,
             fallbackHtml,
             "text/html",
@@ -319,13 +326,16 @@ object WebViewPool {
         .replace("\"", "&quot;")
         .replace("'", "&#39;")
 
+    @Synchronized
     fun releaseSession(sessionId: String) {
         val removed = entries.remove(sessionId) ?: return
         removed.listener = null
-        (removed.webView.parent as? ViewGroup)?.removeView(removed.webView)
-        runCatching {
-            removed.webView.stopLoading()
-            removed.webView.destroy()
+        removed.webView?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            runCatching {
+                wv.stopLoading()
+                wv.destroy()
+            }
         }
     }
 
@@ -338,12 +348,56 @@ object WebViewPool {
             }
     }
 
+    @Synchronized
     fun clearAll() {
         val keys = entries.keys.toList()
         keys.forEach(::releaseSession)
     }
 
-    val activeSessionCount: Int get() = entries.size
+    val activeSessionCount: Int
+        @Synchronized get() = entries.size
 
+    @Synchronized
     fun hasSession(sessionId: String): Boolean = entries.containsKey(sessionId)
+
+    @Synchronized
+    fun isSessionProtected(sessionId: String): Boolean =
+        entries[sessionId]?.itemRef?.hasActiveQuizOrForm == true
+
+    @Synchronized
+    fun retainedSessionIds(): List<String> = entries.keys.toList()
+
+    @Synchronized
+    fun updateItem(item: ViewerItem) {
+        val entry = entries[item.id] ?: return
+        entry.itemRef = item
+    }
+
+    /**
+     * Testing hook to verify eviction ordering and active quiz protection on JVM host
+     * without instantiating platform Android WebView widgets.
+     */
+    @Synchronized
+    internal fun registerSessionForTesting(item: ViewerItem) {
+        val existing = entries[item.id]
+        if (existing != null) {
+            existing.itemRef = item
+            return
+        }
+
+        evictUnprotectedIfOverCapacity()
+
+        val initialState = WebSessionState(
+            progressPercent = 100,
+            isLoading = false,
+            currentUrl = item.webCurrentUrl ?: item.sourceReference,
+            pageTitle = item.webTitle ?: item.title
+        )
+
+        entries[item.id] = PooledEntry(
+            webView = null,
+            itemRef = item,
+            state = initialState
+        )
+    }
 }

@@ -50,8 +50,6 @@ class ViewerSessionManager(
         var current = sessions
         if (maxSessions < Int.MAX_VALUE && current.size >= maxSessions) {
             val evictCandidate = current.lastOrNull { it.id != activeViewerId && !it.hasActiveQuizOrForm }
-                ?: current.lastOrNull { it.id != activeViewerId }
-                ?: current.lastOrNull()
             if (evictCandidate != null) {
                 current = current.filterNot { it.id == evictCandidate.id }
                 onSessionRemoved(evictCandidate.id)

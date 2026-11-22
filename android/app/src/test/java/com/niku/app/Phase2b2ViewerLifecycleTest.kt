@@ -238,7 +238,135 @@ class Phase2b2ViewerLifecycleTest {
     }
 
     @Test
-    fun testAndroidWebViewPoolBoundedAtTwoWithQuizProtection() {
+    fun testAndroidWebViewPool_unprotectedLRUEviction() {
+        WebViewPool.clearAll()
         assertEquals(2, WebViewPool.MAX_WEB_SESSIONS)
+
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false))
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(2, WebViewPool.activeSessionCount)
+        assertEquals(listOf("web-1", "web-2"), WebViewPool.retainedSessionIds())
+
+        // Adding 3rd unprotected session evicts LRU (web-1)
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(2, WebViewPool.activeSessionCount)
+        assertFalse(WebViewPool.hasSession("web-1"))
+        assertTrue(WebViewPool.hasSession("web-2"))
+        assertTrue(WebViewPool.hasSession("web-3"))
+        assertEquals(listOf("web-2", "web-3"), WebViewPool.retainedSessionIds())
+    }
+
+    @Test
+    fun testAndroidWebViewPool_neverEvictsProtectedActiveQuizWhenCapacityExceeded() {
+        WebViewPool.clearAll()
+
+        // Open 2 sessions, BOTH with active quizzes / forms
+        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true))
+        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true))
+        assertEquals(2, WebViewPool.activeSessionCount)
+        assertTrue(WebViewPool.isSessionProtected("quiz-1"))
+        assertTrue(WebViewPool.isSessionProtected("quiz-2"))
+
+        // Open 3rd session (unprotected): eviction must NOT silently destroy either active quiz!
+        // Pool safely handles capacity conflict by expanding retention rather than losing unsaved answers.
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(3, WebViewPool.activeSessionCount)
+        assertTrue("quiz-1 must remain retained and protected", WebViewPool.hasSession("quiz-1"))
+        assertTrue("quiz-2 must remain retained and protected", WebViewPool.hasSession("quiz-2"))
+        assertTrue("web-3 must be retained and usable", WebViewPool.hasSession("web-3"))
+        assertEquals(listOf("quiz-1", "quiz-2", "web-3"), WebViewPool.retainedSessionIds())
+
+        // Open 4th session (unprotected): only the unprotected web-3 is evicted; BOTH quizzes remain untouched!
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-4", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(3, WebViewPool.activeSessionCount)
+        assertTrue("quiz-1 must remain retained", WebViewPool.hasSession("quiz-1"))
+        assertTrue("quiz-2 must remain retained", WebViewPool.hasSession("quiz-2"))
+        assertFalse("web-3 was unprotected and should be evicted", WebViewPool.hasSession("web-3"))
+        assertTrue("web-4 must be retained", WebViewPool.hasSession("web-4"))
+        assertEquals(listOf("quiz-1", "quiz-2", "web-4"), WebViewPool.retainedSessionIds())
+    }
+
+    @Test
+    fun testAndroidWebViewPool_mixedSessionsEvictsUnprotectedOnly() {
+        WebViewPool.clearAll()
+
+        // 1 protected quiz + 1 regular web view
+        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true))
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(2, WebViewPool.activeSessionCount)
+
+        // Adding 3rd session: web-2 (unprotected) must be evicted instead of quiz-1!
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(2, WebViewPool.activeSessionCount)
+        assertTrue("Protected quiz must NOT be evicted", WebViewPool.hasSession("quiz-1"))
+        assertFalse("Unprotected web-2 must be evicted", WebViewPool.hasSession("web-2"))
+        assertTrue("New session web-3 must be active", WebViewPool.hasSession("web-3"))
+        assertEquals(listOf("quiz-1", "web-3"), WebViewPool.retainedSessionIds())
+    }
+
+    @Test
+    fun testAndroidWebViewPool_reAccessPromotesLRURecency() {
+        WebViewPool.clearAll()
+
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false))
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false))
+
+        // Re-access web-1 to promote it in LRU order
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false))
+
+        // Adding web-3 should evict web-2 (the oldest accessed) rather than web-1
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(2, WebViewPool.activeSessionCount)
+        assertTrue("web-1 was promoted and must be kept", WebViewPool.hasSession("web-1"))
+        assertFalse("web-2 was least-recently-used and must be evicted", WebViewPool.hasSession("web-2"))
+        assertTrue("web-3 must be present", WebViewPool.hasSession("web-3"))
+    }
+
+    @Test
+    fun testAndroidWebViewPool_clearingProtectionEnablesSubsequentEviction() {
+        WebViewPool.clearAll()
+
+        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true))
+        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true))
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
+        assertEquals(3, WebViewPool.activeSessionCount)
+
+        // Quiz 1 submitted: clear active quiz protection
+        WebViewPool.updateItem(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = false))
+        assertFalse(WebViewPool.isSessionProtected("quiz-1"))
+
+        // Next session addition can now evict the formerly-protected quiz-1
+        WebViewPool.registerSessionForTesting(sampleViewerItem("web-4", ViewerKind.WEB, activeQuiz = false))
+        assertFalse("quiz-1 should now be evicted since its protection was cleared", WebViewPool.hasSession("quiz-1"))
+        assertTrue("quiz-2 remains protected", WebViewPool.hasSession("quiz-2"))
+        assertTrue(WebViewPool.hasSession("web-4"))
+    }
+
+    @Test
+    fun testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz() {
+        val removed = mutableListOf<String>()
+        val manager = ViewerSessionManager(
+            maxSessions = 2,
+            onSessionRemoved = { removed.add(it) }
+        )
+
+        val q1 = sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true)
+        val q2 = sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true)
+        val doc3 = sampleViewerItem("doc-3", ViewerKind.DOCUMENT, activeQuiz = false)
+
+        manager.open(q1)
+        manager.minimizeActive()
+        manager.open(q2)
+        manager.minimizeActive()
+
+        // Open 3rd session when capacity is 2 and all existing sessions are protected quizzes
+        manager.open(doc3)
+
+        // Bounded session manager must NOT silently evict either protected quiz!
+        assertEquals(3, manager.sessions.size)
+        assertTrue(removed.isEmpty())
+        assertTrue(manager.sessions.any { it.id == "quiz-1" })
+        assertTrue(manager.sessions.any { it.id == "quiz-2" })
+        assertTrue(manager.sessions.any { it.id == "doc-3" })
     }
 }
