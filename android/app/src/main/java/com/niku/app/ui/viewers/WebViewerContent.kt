@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +104,8 @@ fun WebViewerContent(
     }
 
     val context = LocalContext.current
+    val currentItem by rememberUpdatedState(item)
+    val currentOnUpdateItem by rememberUpdatedState(onUpdateItem)
     var webState by remember(item.id) { mutableStateOf(WebViewPool.WebSessionState()) }
     var attachedWebView by remember(item.id) { mutableStateOf<WebView?>(null) }
     val currentUrl = webState.currentUrl ?: item.webCurrentUrl ?: item.sourceReference
@@ -220,15 +223,15 @@ fun WebViewerContent(
                 factory = { ctx ->
                     val pooled = WebViewPool.obtainWebView(
                         context = ctx,
-                        item = item,
+                        item = currentItem,
                         isDark = isDark,
                         onQuizSubmitted = {
-                            WebViewPool.updateItem(item.copy(hasActiveQuizOrForm = false))
-                            onUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
+                            WebViewPool.markQuizSubmitted(currentItem.id)
+                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
                         }
                     ) { nextState ->
                         webState = nextState
-                        onUpdateItem { current ->
+                        currentOnUpdateItem { current ->
                             current.copy(
                                 webCurrentUrl = nextState.currentUrl,
                                 webTitle = nextState.pageTitle,
@@ -242,8 +245,8 @@ fun WebViewerContent(
                     pooled
                 },
                 update = { view ->
-                    WebViewPool.updateItem(item)
-                    WebViewPool.syncThemeIfLocal(view, item.id, isDark)
+                    WebViewPool.updateItem(currentItem)
+                    WebViewPool.syncThemeIfLocal(view, currentItem.id, isDark)
                 },
                 modifier = Modifier.fillMaxSize()
             )

@@ -9,6 +9,7 @@ import com.niku.app.model.ViewerKind
 import com.niku.app.state.ViewerSessionManager
 import com.niku.app.ui.viewers.BoundedPdfPageCache
 import com.niku.app.ui.viewers.WebViewPool
+import com.niku.app.ui.viewers.WebViewSessionTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -53,7 +54,8 @@ class Phase2b2ViewerLifecycleTest {
     private fun sampleViewerItem(
         id: String,
         kind: ViewerKind = ViewerKind.PDF,
-        activeQuiz: Boolean = false
+        activeQuiz: Boolean = false,
+        quizPayload: String? = null
     ): ViewerItem {
         return ViewerItem(
             id = id,
@@ -63,6 +65,7 @@ class Phase2b2ViewerLifecycleTest {
             courseColorToken = CourseColorToken.COBALT,
             sourceReference = "https://ucmo.brightspace.demo/$id",
             pdfPages = listOf("Page 1", "Page 2", "Page 3"),
+            quizHtmlPayload = quizPayload,
             hasActiveQuizOrForm = activeQuiz
         )
     }
@@ -238,108 +241,170 @@ class Phase2b2ViewerLifecycleTest {
     }
 
     @Test
-    fun testAndroidWebViewPool_unprotectedLRUEviction() {
-        WebViewPool.clearAll()
-        assertEquals(2, WebViewPool.MAX_WEB_SESSIONS)
+    fun testSessionTracker_unprotectedLRUEviction() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
 
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false))
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(2, WebViewPool.activeSessionCount)
-        assertEquals(listOf("web-1", "web-2"), WebViewPool.retainedSessionIds())
+        val w1 = sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false)
+        val w2 = sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false)
+        assertNull(tracker.onSessionRequested(w1))
+        assertNull(tracker.onSessionRequested(w2))
+        assertEquals(2, tracker.activeSessionCount)
+        assertEquals(listOf("web-1", "web-2"), tracker.retainedSessionIds())
 
         // Adding 3rd unprotected session evicts LRU (web-1)
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(2, WebViewPool.activeSessionCount)
-        assertFalse(WebViewPool.hasSession("web-1"))
-        assertTrue(WebViewPool.hasSession("web-2"))
-        assertTrue(WebViewPool.hasSession("web-3"))
-        assertEquals(listOf("web-2", "web-3"), WebViewPool.retainedSessionIds())
+        val w3 = sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false)
+        val evicted = tracker.onSessionRequested(w3)
+        assertEquals("web-1", evicted)
+        assertEquals(2, tracker.activeSessionCount)
+        assertFalse(tracker.hasSession("web-1"))
+        assertTrue(tracker.hasSession("web-2"))
+        assertTrue(tracker.hasSession("web-3"))
+        assertEquals(listOf("web-2", "web-3"), tracker.retainedSessionIds())
     }
 
     @Test
-    fun testAndroidWebViewPool_neverEvictsProtectedActiveQuizWhenCapacityExceeded() {
-        WebViewPool.clearAll()
+    fun testSessionTracker_neverEvictsProtectedActiveQuizWhenCapacityExceeded() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
 
         // Open 2 sessions, BOTH with active quizzes / forms
-        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true))
-        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true))
-        assertEquals(2, WebViewPool.activeSessionCount)
-        assertTrue(WebViewPool.isSessionProtected("quiz-1"))
-        assertTrue(WebViewPool.isSessionProtected("quiz-2"))
+        val q1 = sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true)
+        val q2 = sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true)
+        assertNull(tracker.onSessionRequested(q1))
+        assertNull(tracker.onSessionRequested(q2))
+        assertEquals(2, tracker.activeSessionCount)
+        assertTrue(tracker.isSessionProtected("quiz-1"))
+        assertTrue(tracker.isSessionProtected("quiz-2"))
 
         // Open 3rd session (unprotected): eviction must NOT silently destroy either active quiz!
-        // Pool safely handles capacity conflict by expanding retention rather than losing unsaved answers.
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(3, WebViewPool.activeSessionCount)
-        assertTrue("quiz-1 must remain retained and protected", WebViewPool.hasSession("quiz-1"))
-        assertTrue("quiz-2 must remain retained and protected", WebViewPool.hasSession("quiz-2"))
-        assertTrue("web-3 must be retained and usable", WebViewPool.hasSession("web-3"))
-        assertEquals(listOf("quiz-1", "quiz-2", "web-3"), WebViewPool.retainedSessionIds())
+        // Tracker safely handles capacity conflict by expanding retention rather than losing unsaved answers.
+        val w3 = sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false)
+        val evictedFor3 = tracker.onSessionRequested(w3)
+        assertNull("Zero protected sessions should be evicted", evictedFor3)
+        assertEquals(3, tracker.activeSessionCount)
+        assertTrue("quiz-1 must remain retained and protected", tracker.hasSession("quiz-1"))
+        assertTrue("quiz-2 must remain retained and protected", tracker.hasSession("quiz-2"))
+        assertTrue("web-3 must be retained and usable", tracker.hasSession("web-3"))
+        assertEquals(listOf("quiz-1", "quiz-2", "web-3"), tracker.retainedSessionIds())
 
         // Open 4th session (unprotected): only the unprotected web-3 is evicted; BOTH quizzes remain untouched!
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-4", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(3, WebViewPool.activeSessionCount)
-        assertTrue("quiz-1 must remain retained", WebViewPool.hasSession("quiz-1"))
-        assertTrue("quiz-2 must remain retained", WebViewPool.hasSession("quiz-2"))
-        assertFalse("web-3 was unprotected and should be evicted", WebViewPool.hasSession("web-3"))
-        assertTrue("web-4 must be retained", WebViewPool.hasSession("web-4"))
-        assertEquals(listOf("quiz-1", "quiz-2", "web-4"), WebViewPool.retainedSessionIds())
+        val w4 = sampleViewerItem("web-4", ViewerKind.WEB, activeQuiz = false)
+        val evictedFor4 = tracker.onSessionRequested(w4)
+        assertEquals("web-3 was unprotected and should be evicted", "web-3", evictedFor4)
+        assertEquals(3, tracker.activeSessionCount)
+        assertTrue("quiz-1 must remain retained", tracker.hasSession("quiz-1"))
+        assertTrue("quiz-2 must remain retained", tracker.hasSession("quiz-2"))
+        assertFalse("web-3 should be gone", tracker.hasSession("web-3"))
+        assertTrue("web-4 must be retained", tracker.hasSession("web-4"))
+        assertEquals(listOf("quiz-1", "quiz-2", "web-4"), tracker.retainedSessionIds())
     }
 
     @Test
-    fun testAndroidWebViewPool_mixedSessionsEvictsUnprotectedOnly() {
-        WebViewPool.clearAll()
+    fun testSessionTracker_mixedSessionsEvictsUnprotectedOnly() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
 
         // 1 protected quiz + 1 regular web view
-        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true))
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(2, WebViewPool.activeSessionCount)
+        val q1 = sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true)
+        val w2 = sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false)
+        assertNull(tracker.onSessionRequested(q1))
+        assertNull(tracker.onSessionRequested(w2))
+        assertEquals(2, tracker.activeSessionCount)
 
         // Adding 3rd session: web-2 (unprotected) must be evicted instead of quiz-1!
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(2, WebViewPool.activeSessionCount)
-        assertTrue("Protected quiz must NOT be evicted", WebViewPool.hasSession("quiz-1"))
-        assertFalse("Unprotected web-2 must be evicted", WebViewPool.hasSession("web-2"))
-        assertTrue("New session web-3 must be active", WebViewPool.hasSession("web-3"))
-        assertEquals(listOf("quiz-1", "web-3"), WebViewPool.retainedSessionIds())
+        val w3 = sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false)
+        val evicted = tracker.onSessionRequested(w3)
+        assertEquals("web-2", evicted)
+        assertEquals(2, tracker.activeSessionCount)
+        assertTrue("Protected quiz must NOT be evicted", tracker.hasSession("quiz-1"))
+        assertFalse("Unprotected web-2 must be evicted", tracker.hasSession("web-2"))
+        assertTrue("New session web-3 must be active", tracker.hasSession("web-3"))
+        assertEquals(listOf("quiz-1", "web-3"), tracker.retainedSessionIds())
     }
 
     @Test
-    fun testAndroidWebViewPool_reAccessPromotesLRURecency() {
-        WebViewPool.clearAll()
+    fun testSessionTracker_reAccessPromotesLRURecency() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
 
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false))
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false))
+        val w1 = sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false)
+        val w2 = sampleViewerItem("web-2", ViewerKind.WEB, activeQuiz = false)
+        tracker.onSessionRequested(w1)
+        tracker.onSessionRequested(w2)
 
         // Re-access web-1 to promote it in LRU order
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-1", ViewerKind.WEB, activeQuiz = false))
+        tracker.onSessionRequested(w1)
 
         // Adding web-3 should evict web-2 (the oldest accessed) rather than web-1
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(2, WebViewPool.activeSessionCount)
-        assertTrue("web-1 was promoted and must be kept", WebViewPool.hasSession("web-1"))
-        assertFalse("web-2 was least-recently-used and must be evicted", WebViewPool.hasSession("web-2"))
-        assertTrue("web-3 must be present", WebViewPool.hasSession("web-3"))
+        val w3 = sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false)
+        val evicted = tracker.onSessionRequested(w3)
+        assertEquals("web-2", evicted)
+        assertEquals(2, tracker.activeSessionCount)
+        assertTrue("web-1 was promoted and must be kept", tracker.hasSession("web-1"))
+        assertFalse("web-2 was least-recently-used and must be evicted", tracker.hasSession("web-2"))
+        assertTrue("web-3 must be present", tracker.hasSession("web-3"))
     }
 
     @Test
-    fun testAndroidWebViewPool_clearingProtectionEnablesSubsequentEviction() {
-        WebViewPool.clearAll()
+    fun testSessionTracker_candidateAssessmentProtectedUntilSafetyStateEstablished() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
 
-        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true))
-        WebViewPool.registerSessionForTesting(sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true))
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false))
-        assertEquals(3, WebViewPool.activeSessionCount)
+        // Candidate assessment: has quiz HTML payload but student hasn't entered answers yet (hasActiveQuizOrForm = false)
+        val candidateQuiz = sampleViewerItem(
+            id = "quiz-candidate",
+            kind = ViewerKind.WEB,
+            activeQuiz = false,
+            quizPayload = "<html><body>Quiz Question 1</body></html>"
+        )
+        val regularWeb = sampleViewerItem("web-doc", ViewerKind.WEB, activeQuiz = false)
 
-        // Quiz 1 submitted: clear active quiz protection
-        WebViewPool.updateItem(sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = false))
-        assertFalse(WebViewPool.isSessionProtected("quiz-1"))
+        tracker.onSessionRequested(candidateQuiz)
+        tracker.onSessionRequested(regularWeb)
+        assertEquals(2, tracker.activeSessionCount)
+        assertTrue("Candidate assessment must be protected from eviction", tracker.isSessionProtected("quiz-candidate"))
+        assertFalse("Regular web doc is unprotected", tracker.isSessionProtected("web-doc"))
 
-        // Next session addition can now evict the formerly-protected quiz-1
-        WebViewPool.registerSessionForTesting(sampleViewerItem("web-4", ViewerKind.WEB, activeQuiz = false))
-        assertFalse("quiz-1 should now be evicted since its protection was cleared", WebViewPool.hasSession("quiz-1"))
-        assertTrue("quiz-2 remains protected", WebViewPool.hasSession("quiz-2"))
-        assertTrue(WebViewPool.hasSession("web-4"))
+        // Add 3rd session -> regular-doc must be evicted; candidate quiz must be preserved!
+        val extraWeb = sampleViewerItem("web-extra", ViewerKind.WEB, activeQuiz = false)
+        val evicted = tracker.onSessionRequested(extraWeb)
+        assertEquals("web-doc", evicted)
+        assertTrue("quiz-candidate was preserved", tracker.hasSession("quiz-candidate"))
+        assertFalse("web-doc was evicted", tracker.hasSession("web-doc"))
+        assertTrue(tracker.hasSession("web-extra"))
+    }
+
+    @Test
+    fun testSessionTracker_staleRecompositionCannotReenableSubmittedQuizProtection() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
+
+        // 1. Active quiz becomes protected
+        val quiz1 = sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true, quizPayload = "<html>Quiz</html>")
+        val quiz2 = sampleViewerItem("quiz-2", ViewerKind.WEB, activeQuiz = true, quizPayload = "<html>Quiz 2</html>")
+        tracker.onSessionRequested(quiz1)
+        tracker.onSessionRequested(quiz2)
+        assertEquals(2, tracker.activeSessionCount)
+        assertTrue(tracker.isSessionProtected("quiz-1"))
+        assertTrue(tracker.isSessionProtected("quiz-2"))
+
+        // 2. Quiz 1 is submitted
+        tracker.markQuizSubmitted("quiz-1")
+        assertTrue(tracker.isQuizSubmitted("quiz-1"))
+        assertFalse("Protection must clear once submitted", tracker.isSessionProtected("quiz-1"))
+        assertEquals(false, tracker.getItem("quiz-1")?.hasActiveQuizOrForm)
+
+        // 3. Stale Compose recomposition passes stale ViewerItem with hasActiveQuizOrForm = true
+        val staleRecompositionItem = sampleViewerItem("quiz-1", ViewerKind.WEB, activeQuiz = true, quizPayload = "<html>Quiz</html>")
+        tracker.updateItem(staleRecompositionItem)
+
+        // 4. Verification: Stale recomposition CANNOT re-enable protection!
+        assertFalse("Stale recomposition must NOT re-enable quiz protection", tracker.isSessionProtected("quiz-1"))
+        assertEquals(false, tracker.getItem("quiz-1")?.hasActiveQuizOrForm)
+
+        // 5. Subsequent session addition now cleanly evicts the formerly-protected quiz-1 down to capacity
+        val web3 = sampleViewerItem("web-3", ViewerKind.WEB, activeQuiz = false)
+        val evicted = tracker.onSessionRequested(web3)
+        assertEquals("quiz-1", evicted)
+        assertFalse("quiz-1 was evicted", tracker.hasSession("quiz-1"))
+        assertTrue("quiz-2 remains protected", tracker.hasSession("quiz-2"))
+        assertTrue(tracker.hasSession("web-3"))
+        assertEquals(2, tracker.activeSessionCount)
     }
 
     @Test

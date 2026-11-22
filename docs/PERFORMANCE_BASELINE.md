@@ -683,28 +683,19 @@ To maintain scientific accuracy, performance claims are explicitly partitioned b
 
 ### C. Critical Safety Audit & Cross-Platform Corrections
 
-Following an independent safety review of commit `ae228ff`, a critical lifecycle bug was audited and corrected:
+Following an independent safety review of commit `ae228ff` and integration review of commit `84ea29b`, critical lifecycle bugs were audited and hardened:
 
-1. **Critical Android `WebViewPool` Fallback Eviction Bug:**
-   - **Vulnerability:** In `WebViewPool.obtainWebView()`, the eviction selector was:
-     ```kotlin
-     val victimKey = entries.entries.firstOrNull { (_, entry) ->
-         !entry.itemRef.hasActiveQuizOrForm
-     }?.key ?: entries.keys.firstOrNull() ?: break
-     ```
-     When all existing sessions had active quizzes or forms (`hasActiveQuizOrForm = true`), `firstOrNull` returned `null`, triggering the fallback `?: entries.keys.firstOrNull()`. This silently destroyed the oldest active quiz WebView, destroying unsaved assessment answers.
-   - **Correction:** The fallback was eliminated:
-     ```kotlin
-     while (entries.size >= MAX_WEB_SESSIONS) {
-         val victimKey = entries.entries.firstOrNull { (_, entry) ->
-             !entry.itemRef.hasActiveQuizOrForm
-         }?.key ?: break
-         releaseSession(victimKey)
-     }
-     ```
-     If all existing sessions are protected, the loop immediately breaks.
-   - **Safe Capacity Expansion:** The pool safely allows temporary retention to exceed two instances when necessary, ensuring active assessment work is never destroyed to satisfy a cache limit. Newly opened sessions remain fully usable.
-   - **State Sync & Protection Clearing:** `WebViewPool.updateItem()` was added and wired to `WebViewerContent`'s update and submit handlers. When an assessment is submitted, its protection is cleared, enabling normal LRU eviction on subsequent opens.
+1. **Critical Android `WebViewPool` Resource Ownership & Eviction Hardening:**
+   - **Vulnerability:** In earlier revisions, `WebViewPool.obtainWebView()` had a fallback eviction selector that destroyed active quizzes, and allowed test-only entries with `webView = null` to cause fallback untracked `WebView` instantiation.
+   - **Correction:** 
+     - Isolated pure-Kotlin LRU eviction policy into `WebViewSessionTracker`.
+     - `PooledEntry.webView` is strictly non-null `val webView: WebView`. Every production WebView has a single, strictly defined owner (`WebViewPool`).
+     - There is zero untracked fallback instantiation. If all sessions are protected assessments, capacity safely expands rather than destroying active work.
+   - **Quiz Protection State Synchronization:**
+     - `WebViewSessionTracker` maintains an authoritative `submittedQuizIds` set. Once a student submits an assessment, protection is permanently cleared for that session.
+     - Stale Compose captures, recompositions, or delayed JavaScript/navigation callbacks cannot re-enable quiz protection after submission.
+     - Candidate assessments (`quizHtmlPayload != null`) are protected until their safety state is reliably established.
+     - `rememberUpdatedState` in `WebViewerContent.kt` prevents stale lambda captures across recompositions.
 
 2. **Android `ViewerSessionManager` Eviction Guard:**
    - Similarly eliminated fallback eviction in `ViewerSessionManager.open()` so that even if `maxSessions` is bounded, active quizzes and unsent discussion drafts are never silently evicted.
@@ -728,8 +719,8 @@ Following an independent safety review of commit `ae228ff`, a critical lifecycle
 #### 2. Android Implementation (`PdfViewerContent.kt`, `WebViewPool.kt`, `ViewerSessionManager.kt`)
 - **Thread-Safe Bounded PDF Page Cache:** `BoundedPdfPageCache` encapsulates a `mutableStateMapOf<Int, ImageBitmap>()` with an internal `recency` list synchronized on `this`. Capacity is strictly capped at `maxPages = 4`.
 - **Bitmap Reference Safety:** Eviction removes the `ImageBitmap` reference from the cache collection without calling `Bitmap.recycle()`. This prevents invalidating native pixels currently referenced by visible Compose composables while allowing garbage collection to reclaim scrolled-away pages safely.
-- **Bounded Android WebView Pool:** `WebViewPool.MAX_WEB_SESSIONS = 2`. During eviction, unprotected entries are evicted in LRU order. If all entries are protected quizzes, eviction halts immediately and pool capacity safely expands to prevent data destruction.
-- **Dynamic State Synchronization:** `updateItem()` allows immediate reflection of assessment completion, restoring regular eviction thresholds seamlessly.
+- **Pure-Kotlin Policy Tracker & Bounded WebView Pool:** `WebViewSessionTracker` manages LRU recency, candidate protection, and submission watermarks without Android framework dependencies. `WebViewPool.MAX_WEB_SESSIONS = 2` strictly manages the lifecycle of non-null `WebView` instances.
+- **Stale Recomposition & Race Invariance:** Authoritative submission state ensures that stale recompositions and delayed callbacks cannot re-arm quiz protection or corrupt session state.
 
 ---
 
@@ -737,19 +728,20 @@ Following an independent safety review of commit `ae228ff`, a critical lifecycle
 
 #### 1. Android Test Suite
 - **Command:** `./gradlew testDebugUnitTest`
-- **Result:** **83 tests completed, 0 failures** (13 dedicated Phase 2B.2.2 tests in `Phase2b2ViewerLifecycleTest.kt`).
+- **Result:** **84 tests completed, 0 failures** (14 dedicated Phase 2B.2.2 tests in `Phase2b2ViewerLifecycleTest.kt`).
   1. `testCacheCapacityAndEvictionOrdering`: Verified bounded max 4 pages and LRU eviction ordering.
   2. `testBitmapReferenceSafety`: Verified safe reference eviction without `Bitmap.recycle()` canvas invalidation.
   3. `testLongDocumentTraversalContinuity`: Verified continuous traversal over 50-page document maintaining strictly 4 cached pages.
   4. `testRapidScrollingAndSessionSwitchingConcurrency`: Verified 20 concurrent coroutines executing puts and gets safely without race conditions.
   5. `testSessionPositionRestorationAcrossCycles`: Verified PDF page, zoom, and scroll offset restoration across minimize/restore cycles.
   6. `testVideoPositionRestorationAcrossCycles`: Verified video position preservation across minimize/restore cycles.
-  7. `testAndroidWebViewPool_unprotectedLRUEviction`: Verified LRU eviction of unprotected web sessions capped at 2.
-  8. `testAndroidWebViewPool_neverEvictsProtectedActiveQuizWhenCapacityExceeded`: Verified zero eviction of active quizzes when all sessions are protected; capacity safely accommodates 3 sessions.
-  9. `testAndroidWebViewPool_mixedSessionsEvictsUnprotectedOnly`: Verified that when capacity is reached, only unprotected sessions are evicted, preserving active quizzes.
-  10. `testAndroidWebViewPool_reAccessPromotesLRURecency`: Verified that accessing an existing session promotes its LRU recency.
-  11. `testAndroidWebViewPool_clearingProtectionEnablesSubsequentEviction`: Verified that submitting a quiz clears protection and re-enables LRU eviction on subsequent additions.
-  12. `testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz`: Verified `ViewerSessionManager` never evicts protected quizzes even when capacity is bounded.
+  7. `testSessionTracker_unprotectedLRUEviction`: Verified LRU eviction of unprotected web sessions capped at 2.
+  8. `testSessionTracker_neverEvictsProtectedActiveQuizWhenCapacityExceeded`: Verified zero eviction of active quizzes when all sessions are protected; capacity safely accommodates 3 sessions.
+  9. `testSessionTracker_mixedSessionsEvictsUnprotectedOnly`: Verified that when capacity is reached, only unprotected sessions are evicted, preserving active quizzes.
+  10. `testSessionTracker_reAccessPromotesLRURecency`: Verified that accessing an existing session promotes its LRU recency.
+  11. `testSessionTracker_candidateAssessmentProtectedUntilSafetyStateEstablished`: Verified candidate assessments are protected from premature LRU eviction.
+  12. `testSessionTracker_staleRecompositionCannotReenableSubmittedQuizProtection`: Verified submitting a quiz clears protection and prevents stale recompositions or callbacks from re-arming it.
+  13. `testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz`: Verified `ViewerSessionManager` never evicts protected quizzes even when capacity is bounded.
 - **Build & Packaging:** `./gradlew assembleDebug` passed cleanly. APK exported to:  
   `/mnt/d/Android/niku-apks/niku-phase2b2-2.apk`.
 
