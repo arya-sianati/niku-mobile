@@ -23,6 +23,30 @@ public final class ViewerManager {
     private let maximumRetainedWebViews = 2
     private var webViewRecency: [String] = []
 
+    public var retainedWebViewsCount: Int {
+        webViews.count
+    }
+
+    public var retainedAVPlayersCount: Int {
+        avPlayers.count
+    }
+
+    public var activeVideoTimeObserversCount: Int {
+        videoTimeObservers.count
+    }
+
+    public func hasRetainedWebView(for sessionId: String) -> Bool {
+        webViews[sessionId] != nil
+    }
+
+    public func hasRetainedVideoPlayer(for sessionId: String) -> Bool {
+        avPlayers[sessionId] != nil
+    }
+
+    public func hasVideoTimeObserver(for sessionId: String) -> Bool {
+        videoTimeObservers[sessionId] != nil
+    }
+
     public init(
         store: NikuStore? = nil,
         cacheDirectoryURL: URL = DiskCacheManager.defaultViewerCacheDirectoryURL()
@@ -69,21 +93,22 @@ public final class ViewerManager {
         // merely to satisfy a memory target.
         if let active = stack.activeSession, active.resource.kind == .web {
             markWebViewRecentlyUsed(active.id)
+            webViews[active.id]?.stopLoading()
         }
-        if let active = stack.activeSession, active.resource.kind == .video, let player = avPlayers[active.id] {
-            let seconds = player.currentTime().seconds
-            if seconds.isFinite && seconds >= 0 {
-                stack.updateState(for: active.id) { state in
-                    state.videoPlaybackSeconds = seconds
+        if let active = stack.activeSession, active.resource.kind == .video {
+            if let player = avPlayers[active.id] {
+                let seconds = player.currentTime().seconds
+                if seconds.isFinite && seconds >= 0 {
+                    stack.updateState(for: active.id) { state in
+                        state.videoPlaybackSeconds = seconds
+                    }
                 }
+                player.pause()
             }
-            player.pause()
             releaseInactiveVideo(for: active.id)
         }
         stack.minimizeActive(at: Date())
-        if let active = stack.sessions.last(where: { $0.resource.kind == .web }) {
-            enforceWebViewLimit(excluding: active.id)
-        }
+        enforceWebViewLimit(excluding: "")
     }
 
     public var onRestoreDiscussionDraft: ((DiscussionDraftItem) -> Void)?
@@ -189,6 +214,9 @@ public final class ViewerManager {
         let player = AVPlayer(url: url)
         avPlayers[sessionId] = player
 
+        if let oldObserver = videoTimeObservers.removeValue(forKey: sessionId) {
+            oldObserver.player.removeTimeObserver(oldObserver.token)
+        }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         let observer = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             let secs = time.seconds
@@ -317,11 +345,19 @@ public final class ViewerManager {
                     state.webCurrentURLString = currentURL
                 }
             }
+            let scrollY = Double(webView.scrollView.contentOffset.y)
+            if scrollY > 0 {
+                stack.updateState(for: sessionId) { state in
+                    state.documentScrollOffset = scrollY
+                }
+            }
             webView.stopLoading()
             webView.navigationDelegate = nil
             webView.configuration.userContentController.removeScriptMessageHandler(forName: "nikuFormState")
         }
-        webCoordinators.removeValue(forKey: sessionId)
+        if let coordinator = webCoordinators.removeValue(forKey: sessionId) {
+            coordinator.cleanup()
+        }
     }
 
     func releaseVideoIfInactive(sessionId: String) {
@@ -421,6 +457,12 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
         ]
     }
 
+    func cleanup() {
+        observations.removeAll()
+        webView?.navigationDelegate = nil
+        webView = nil
+    }
+
     func emitCurrentSnapshot() {
         onSnapshotChange(snapshot)
     }
@@ -440,6 +482,11 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
             manager?.updateState(for: sessionId) { state in
                 state.webCurrentURLString = urlString
             }
+        }
+        if let session = manager?.stack.sessions.first(where: { $0.id == sessionId }),
+           session.state.documentScrollOffset > 0 {
+            let offset = session.state.documentScrollOffset
+            webView.evaluateJavaScript("window.scrollTo(0, \(offset));") { _, _ in }
         }
         emitCurrentSnapshot()
     }

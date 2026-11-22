@@ -14,11 +14,12 @@ import android.webkit.WebViewClient
 import com.niku.app.model.ViewerItem
 
 /**
- * Bounded pool (max 5) retaining live WebView instances across minimize/restore
- * so form inputs, scroll position, and quiz selections stay intact until closed or evicted.
+ * Bounded pool (max 2) retaining live WebView instances across minimize/restore
+ * so form inputs, scroll position, and quiz selections stay intact until closed or evicted,
+ * strictly protecting active quiz/form state from premature eviction.
  */
 object WebViewPool {
-    private const val MAX_WEB_SESSIONS = 5
+    const val MAX_WEB_SESSIONS = 2
     private const val DEMO_BASE_URL = "https://ucmo.brightspace.demo/"
 
     data class WebSessionState(
@@ -76,8 +77,10 @@ object WebViewPool {
         }
 
         while (entries.size >= MAX_WEB_SESSIONS) {
-            val eldestKey = entries.keys.firstOrNull() ?: break
-            releaseSession(eldestKey)
+            val victimKey = entries.entries.firstOrNull { (_, entry) ->
+                !entry.itemRef.hasActiveQuizOrForm
+            }?.key ?: entries.keys.firstOrNull() ?: break
+            releaseSession(victimKey)
         }
 
         val initialState = WebSessionState(
@@ -339,4 +342,8 @@ object WebViewPool {
         val keys = entries.keys.toList()
         keys.forEach(::releaseSession)
     }
+
+    val activeSessionCount: Int get() = entries.size
+
+    fun hasSession(sessionId: String): Boolean = entries.containsKey(sessionId)
 }

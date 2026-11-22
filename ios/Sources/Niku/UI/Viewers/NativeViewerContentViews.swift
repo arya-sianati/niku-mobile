@@ -603,6 +603,7 @@ struct NativeVideoViewer: View {
                 player.removeTimeObserver(token)
                 timeObserverToken = nil
             }
+            viewerManager.releaseVideoIfInactive(sessionId: session.id)
         }
     }
 

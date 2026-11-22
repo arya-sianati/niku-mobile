@@ -2290,3 +2290,209 @@ struct DiscussionDraftPersistenceTests {
         #expect(typingMs < 10.0)
     }
 }
+
+@Suite("Phase 2B.2.2: Viewer Lifecycle Hygiene & Process Bounding")
+@MainActor
+struct Phase2b2ViewerLifecycleTests {
+    private func sampleResource(
+        id: String,
+        kind: ViewerKind = .pdf,
+        isQuiz: Bool = false,
+        requiresLockDown: Bool = false
+    ) -> ViewerResource {
+        ViewerResource(
+            id: id,
+            title: "Resource \(id)",
+            subtitle: "CS 4120 • Sample",
+            kind: kind,
+            courseId: "cs4120",
+            courseColor: .cobalt,
+            urlString: "https://brightspace.ucm.demo/\(id)",
+            summary: "Summary \(id)",
+            bodyNotes: "Notes \(id)",
+            requiresLockDownBrowser: requiresLockDown,
+            isQuizOrFormCandidate: isQuiz
+        )
+    }
+
+    @Test("1. Unlimited logical viewer sessions without engine process leaks")
+    func testUnlimitedLogicalSessions() {
+        var stack = ViewerStackState()
+        let t0 = Date()
+        for i in 1...15 {
+            let res = sampleResource(id: "doc-\(i)", kind: .document)
+            _ = stack.open(res, at: t0.addingTimeInterval(Double(i)))
+        }
+        #expect(stack.sessions.count == 15)
+        #expect(stack.activeSessionId == "doc-15")
+        #expect(stack.minimizedSessions.count == 14)
+    }
+
+    @Test("2. Video playback timestamp accurately preserved across minimize, switch, and restore")
+    func testVideoPlaybackTimestampPreservation() {
+        var stack = ViewerStackState()
+        let t0 = Date()
+        let video = sampleResource(id: "video-lecture-1", kind: .video)
+        _ = stack.open(video, at: t0)
+
+        // Play for 42.5 seconds
+        stack.updateState(for: "video-lecture-1") { state in
+            state.videoPlaybackSeconds = 42.5
+        }
+        #expect(stack.activeSession?.state.videoPlaybackSeconds == 42.5)
+        #expect(stack.activeSession?.state.videoPositionMs == 42500)
+
+        // Minimize video
+        stack.minimizeActive(at: t0.addingTimeInterval(10))
+        #expect(stack.activeSession == nil)
+        #expect(stack.mostRecentMinimizedSession?.state.videoPlaybackSeconds == 42.5)
+
+        // Open another session, then restore video
+        let pdf = sampleResource(id: "pdf-slides-1", kind: .pdf)
+        _ = stack.open(pdf, at: t0.addingTimeInterval(20))
+        stack.restore(sessionId: "video-lecture-1", at: t0.addingTimeInterval(30))
+        #expect(stack.activeSession?.id == "video-lecture-1")
+        #expect(stack.activeSession?.state.videoPlaybackSeconds == 42.5)
+    }
+
+    @Test("3. PDF page index and scroll position preserved across session switching")
+    func testPdfReadingPositionPreservation() {
+        var stack = ViewerStackState()
+        let t0 = Date()
+        let pdf = sampleResource(id: "pdf-handout", kind: .pdf)
+        _ = stack.open(pdf, at: t0)
+
+        stack.updateState(for: "pdf-handout") { state in
+            state.pdfPageIndex = 6
+            state.pdfTotalPages = 20
+            state.documentScrollOffset = 520.0
+        }
+        stack.minimizeActive(at: t0.addingTimeInterval(10))
+
+        #expect(stack.mostRecentMinimizedSession?.state.pdfPageIndex == 6)
+        #expect(stack.mostRecentMinimizedSession?.state.documentScrollOffset == 520.0)
+        #expect(stack.mostRecentMinimizedSession?.state.progressSummary(for: .pdf) == "Page 7 of 20")
+    }
+
+    @Test("4. Active form and assessment protection prevents accidental close")
+    func testActiveFormProtectionPreventsAccidentalClose() {
+        var stack = ViewerStackState()
+        let t0 = Date()
+        let quiz = sampleResource(id: "midterm-quiz", kind: .web, isQuiz: true)
+        _ = stack.open(quiz, at: t0)
+
+        // Set active form flag indicating dirty unsaved answers
+        stack.updateState(for: "midterm-quiz") { state in
+            state.hasActiveQuizOrForm = true
+        }
+
+        let disposition = stack.requestClose(sessionId: "midterm-quiz")
+        switch disposition {
+        case .requiresConfirmation(let session, let message):
+            #expect(session.id == "midterm-quiz")
+            #expect(message.contains("Assessment in Progress") || message.contains("quiz"))
+        case .closed:
+            #expect(Bool(false), "Active quiz should require confirmation before closing")
+        }
+    }
+
+    #if os(iOS)
+    @Test("5. iOS ViewerManager eager AVPlayer teardown on minimize and restore")
+    func testAVPlayerTeardownOnMinimize() {
+        let manager = ViewerManager()
+        let video = sampleResource(id: "video-1", kind: .video)
+        manager.open(video)
+        #expect(manager.stack.activeSessionId == "video-1")
+
+        let url = URL(string: "https://brightspace.ucm.demo/sample.mp4")!
+        _ = manager.retainedVideoPlayer(for: "video-1", url: url)
+        #expect(manager.hasRetainedVideoPlayer(for: "video-1"))
+        #expect(manager.retainedAVPlayersCount == 1)
+        #expect(manager.activeVideoTimeObserversCount == 1)
+
+        // Minimize active video -> AVPlayer and observers must be eagerly torn down!
+        manager.minimizeActive()
+        #expect(manager.stack.activeSessionId == nil)
+        #expect(manager.retainedAVPlayersCount == 0)
+        #expect(manager.activeVideoTimeObserversCount == 0)
+        #expect(!manager.hasRetainedVideoPlayer(for: "video-1"))
+    }
+
+    @Test("6. iOS ViewerManager bounded WKWebView pool (max 2) with LRU eviction")
+    func testBoundedWebKitRetentionAndLRUEviction() {
+        let manager = ViewerManager()
+        let web1 = sampleResource(id: "web-1", kind: .web)
+        let web2 = sampleResource(id: "web-2", kind: .web)
+        let web3 = sampleResource(id: "web-3", kind: .web)
+
+        // Open Web 1 and acquire web view
+        manager.open(web1)
+        let session1 = manager.stack.sessions.first(where: { $0.id == "web-1" })!
+        _ = manager.acquireWebView(for: session1) { _ in }
+        #expect(manager.retainedWebViewsCount == 1)
+        #expect(manager.hasRetainedWebView(for: "web-1"))
+
+        // Open Web 2 and acquire web view
+        manager.open(web2)
+        let session2 = manager.stack.sessions.first(where: { $0.id == "web-2" })!
+        _ = manager.acquireWebView(for: session2) { _ in }
+        #expect(manager.retainedWebViewsCount == 2)
+        #expect(manager.hasRetainedWebView(for: "web-2"))
+
+        // Open Web 3 -> Count would become 3, so oldest (web-1) must be evicted!
+        manager.open(web3)
+        let session3 = manager.stack.sessions.first(where: { $0.id == "web-3" })!
+        _ = manager.acquireWebView(for: session3) { _ in }
+        #expect(manager.retainedWebViewsCount == 2)
+        #expect(manager.hasRetainedWebView(for: "web-3"))
+        #expect(manager.hasRetainedWebView(for: "web-2"))
+        #expect(!manager.hasRetainedWebView(for: "web-1"), "Oldest web view (web-1) should have been evicted")
+    }
+
+    @Test("7. iOS ViewerManager protects active forms from WKWebView eviction")
+    func testProtectActiveFormsFromEviction() {
+        let manager = ViewerManager()
+        let web1 = sampleResource(id: "quiz-form", kind: .web, isQuiz: true)
+        let web2 = sampleResource(id: "web-doc", kind: .web)
+        let web3 = sampleResource(id: "web-extra", kind: .web)
+
+        // Open Web 1 (Quiz) and mark active form state
+        manager.open(web1)
+        let session1 = manager.stack.sessions.first(where: { $0.id == "quiz-form" })!
+        _ = manager.acquireWebView(for: session1) { _ in }
+        manager.updateState(for: "quiz-form") { state in
+            state.hasActiveQuizOrForm = true
+        }
+
+        // Open Web 2
+        manager.open(web2)
+        let session2 = manager.stack.sessions.first(where: { $0.id == "web-doc" })!
+        _ = manager.acquireWebView(for: session2) { _ in }
+        #expect(manager.retainedWebViewsCount == 2)
+
+        // Open Web 3 -> Although web1 is older than web2, web1 has an active quiz,
+        // so web2 must be evicted instead of web1!
+        manager.open(web3)
+        let session3 = manager.stack.sessions.first(where: { $0.id == "web-extra" })!
+        _ = manager.acquireWebView(for: session3) { _ in }
+        #expect(manager.hasRetainedWebView(for: "quiz-form"), "Active quiz web view must be preserved!")
+        #expect(manager.hasRetainedWebView(for: "web-extra"))
+        #expect(!manager.hasRetainedWebView(for: "web-doc"), "Unsaved-free web view should have been evicted instead")
+    }
+
+    @Test("8. iOS ViewerManager duplicate player acquisition clears old time observer")
+    func testDuplicatePlayerAcquisitionObserverClearing() {
+        let manager = ViewerManager()
+        let video = sampleResource(id: "video-obs-test", kind: .video)
+        manager.open(video)
+
+        let url = URL(string: "https://brightspace.ucm.demo/sample2.mp4")!
+        _ = manager.retainedVideoPlayer(for: "video-obs-test", url: url)
+        #expect(manager.activeVideoTimeObserversCount == 1)
+
+        // Acquire again for same session
+        _ = manager.retainedVideoPlayer(for: "video-obs-test", url: url)
+        #expect(manager.activeVideoTimeObserversCount == 1, "Duplicate observer must not be leaked")
+    }
+    #endif
+}

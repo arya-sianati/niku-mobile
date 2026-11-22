@@ -87,18 +87,18 @@ import kotlin.math.roundToInt
 // Evict cached references, not Bitmap.recycle(): a LazyColumn item may still
 // display an evicted bitmap until its next composition. Recycling here would
 // invalidate the pixels currently owned by Compose.
-private class BoundedPdfPageCache(private val maxPages: Int = 4) {
+internal class BoundedPdfPageCache(val maxPages: Int = 4) {
     private val pages = mutableStateMapOf<Int, ImageBitmap>()
     private val recency = mutableListOf<Int>()
 
-    operator fun get(index: Int): ImageBitmap? {
+    operator fun get(index: Int): ImageBitmap? = synchronized(this) {
         val image = pages[index] ?: return null
         recency.remove(index)
         recency.add(index)
         return image
     }
 
-    fun put(index: Int, image: ImageBitmap) {
+    fun put(index: Int, image: ImageBitmap) = synchronized(this) {
         pages[index] = image
         recency.remove(index)
         recency.add(index)
@@ -108,7 +108,21 @@ private class BoundedPdfPageCache(private val maxPages: Int = 4) {
         }
     }
 
-    val size: Int get() = pages.size
+    fun contains(index: Int): Boolean = synchronized(this) {
+        pages.containsKey(index)
+    }
+
+    fun cachedPages(): List<Int> = synchronized(this) {
+        recency.toList()
+    }
+
+    fun clear() = synchronized(this) {
+        pages.clear()
+        recency.clear()
+    }
+
+    val size: Int
+        get() = synchronized(this) { pages.size }
 }
 
 private class PdfHandle(
