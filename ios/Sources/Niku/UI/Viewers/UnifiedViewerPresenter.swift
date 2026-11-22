@@ -65,6 +65,11 @@ public final class ViewerManager {
         guard stack.activeSession?.resource.requiresLockDownBrowser != true else {
             return
         }
+        // An active form has unsaved DOM state. Do not discard its WebKit engine
+        // merely to satisfy a memory target.
+        if let active = stack.activeSession, active.resource.kind == .web {
+            markWebViewRecentlyUsed(active.id)
+        }
         if let active = stack.activeSession, active.resource.kind == .video, let player = avPlayers[active.id] {
             let seconds = player.currentTime().seconds
             if seconds.isFinite && seconds >= 0 {
@@ -76,6 +81,9 @@ public final class ViewerManager {
             releaseInactiveVideo(for: active.id)
         }
         stack.minimizeActive(at: Date())
+        if let active = stack.sessions.last(where: { $0.resource.kind == .web }) {
+            enforceWebViewLimit(excluding: active.id)
+        }
     }
 
     public var onRestoreDiscussionDraft: ((DiscussionDraftItem) -> Void)?
