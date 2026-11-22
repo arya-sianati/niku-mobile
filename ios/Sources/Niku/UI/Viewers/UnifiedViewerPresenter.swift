@@ -324,6 +324,11 @@ public final class ViewerManager {
         webCoordinators.removeValue(forKey: sessionId)
     }
 
+    func releaseVideoIfInactive(sessionId: String) {
+        guard stack.activeSessionId != sessionId else { return }
+        releaseInactiveVideo(for: sessionId)
+    }
+
     private func releaseInactiveVideo(for sessionId: String) {
         if let observer = videoTimeObservers.removeValue(forKey: sessionId) {
             observer.player.pause()
