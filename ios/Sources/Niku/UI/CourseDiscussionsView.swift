@@ -799,6 +799,7 @@ public struct DiscussionThreadView: View {
             if store.activeDiscussionThreadId == threadId {
                 store.activeDiscussionThreadId = nil
             }
+            store.flushPendingDrafts()
         }
         .alert("Discard Draft?", isPresented: $showingDiscardConfirmation) {
             Button("Discard Draft", role: .destructive) {
@@ -974,6 +975,7 @@ public struct DiscussionThreadView: View {
 
     private func setReplyTarget(_ target: DiscussionPost?) {
         store.saveDiscussionDraft(forKey: currentDraftKey, draft: replyText)
+        store.flushPendingDrafts()
 
         replyingToPost = target
 
@@ -1346,6 +1348,7 @@ public struct NewDiscussionThreadSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
+                        store.flushPendingDrafts()
                         dismiss()
                     }
                 }
@@ -1368,6 +1371,9 @@ public struct NewDiscussionThreadSheet: View {
                 if let saved = store.discussionDraft(forKey: draftKey) {
                     bodyText = saved
                 }
+            }
+            .onDisappear {
+                store.flushPendingDrafts()
             }
         }
     }

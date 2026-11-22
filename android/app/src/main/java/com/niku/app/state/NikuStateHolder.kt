@@ -59,9 +59,18 @@ import com.niku.app.util.Clock
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
 import com.niku.app.util.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 enum class AppTab(val label: String) {
     HOME("Home"),
@@ -145,8 +154,61 @@ class NikuStateHolder(
     private val persistenceStore: PersistenceStore,
     private val clock: Clock = SystemClock,
     val timeZone: TimeZone = DateMath.defaultTimeZone(),
+    val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     onViewerSessionRemoved: (String) -> Unit = {}
 ) {
+    // --- Discussion Draft Debounced Persistence & Ordered Writing ---
+    private var draftDebounceJob: Job? = null
+    private val writeGeneration = AtomicLong(0L)
+    @Volatile private var lastPersistedGeneration = 0L
+    private val persistenceLock = Any()
+
+    var draftDebounceDelayMillis: Long = 300L
+
+    val encodeCount = AtomicInteger(0)
+    val persistenceWriteCount = AtomicInteger(0)
+
+    fun hasPendingDraftPersist(): Boolean = writeGeneration.get() > lastPersistedGeneration
+
+    fun scheduleDebouncedDraftPersist(delayMillis: Long = draftDebounceDelayMillis) {
+        synchronized(persistenceLock) {
+            val currentToken = writeGeneration.incrementAndGet()
+            draftDebounceJob?.cancel()
+            draftDebounceJob = coroutineScope.launch {
+                delay(delayMillis)
+                val stateSnapshot = persisted
+                val encoded = withContext(Dispatchers.Default) {
+                    encodeCount.incrementAndGet()
+                    PersistedStateCodec.encode(stateSnapshot)
+                }
+                synchronized(persistenceLock) {
+                    if (currentToken >= writeGeneration.get()) {
+                        persistenceWriteCount.incrementAndGet()
+                        persistenceStore.writeString(PersistedStateCodec.STORAGE_KEY, encoded)
+                        lastPersistedGeneration = currentToken
+                    }
+                }
+            }
+        }
+    }
+
+    fun flushPendingDrafts() {
+        synchronized(persistenceLock) {
+            draftDebounceJob?.cancel()
+            draftDebounceJob = null
+            if (writeGeneration.get() > lastPersistedGeneration) {
+                val token = writeGeneration.incrementAndGet()
+                val stateSnapshot = persisted
+                encodeCount.incrementAndGet()
+                val encoded = PersistedStateCodec.encode(stateSnapshot)
+                persistenceWriteCount.incrementAndGet()
+                persistenceStore.writeString(PersistedStateCodec.STORAGE_KEY, encoded)
+                lastPersistedGeneration = token
+            }
+        }
+    }
+
+    fun flushPendingPersist() = flushPendingDrafts()
     private val launchMillis: Long = clock.nowMillis()
     val launchToday: DayKey = DateMath.dayKeyFor(launchMillis, timeZone)
     val calendarWeekAnchorStart: DayKey = DateMath.weekStartSunday(launchToday, timeZone)
@@ -262,6 +324,9 @@ class NikuStateHolder(
     // --- Navigation ---
 
     fun selectTab(tab: AppTab) {
+        if (tab != selectedTab) {
+            flushPendingDrafts()
+        }
         selectedTab = tab
         if (tab == AppTab.PLANNER) triggerSyncIfStale("OPEN_PLANNER")
         if (tab == AppTab.UPDATES) triggerSyncIfStale("OPEN_UPDATES")
@@ -308,6 +373,7 @@ class NikuStateHolder(
     }
 
     fun closeCourse() {
+        flushPendingDrafts()
         selectedCourseId = null
         showingCourseInfo = false
         showingAnnouncementsSheet = false
@@ -356,6 +422,7 @@ class NikuStateHolder(
             return true
         }
         if (activeMoreToolKind == CourseMoreToolKind.DISCUSSIONS) {
+            flushPendingDrafts()
             if (activeDiscussionThreadId != null) {
                 activeDiscussionThreadId = null
                 activeDiscussionReplyTargetId = null
@@ -394,6 +461,7 @@ class NikuStateHolder(
     }
 
     fun closeMoreTool() {
+        flushPendingDrafts()
         activeMoreToolKind = null
         activeDiscussionTopicId = null
         activeDiscussionThreadId = null
@@ -402,6 +470,9 @@ class NikuStateHolder(
     }
 
     fun openCourseDiscussions(courseId: String, topicId: String? = null, threadId: String? = null) {
+        if (selectedCourseId != courseId || activeDiscussionTopicId != topicId || activeDiscussionThreadId != threadId) {
+            flushPendingDrafts()
+        }
         openCourse(courseId, CourseSection.MORE)
         openMoreTool(CourseMoreToolKind.DISCUSSIONS)
         activeDiscussionTopicId = topicId
@@ -409,19 +480,27 @@ class NikuStateHolder(
     }
 
     fun selectDiscussionTopic(topicId: String?) {
+        if (activeDiscussionTopicId != topicId) {
+            flushPendingDrafts()
+        }
         activeDiscussionTopicId = topicId
         activeDiscussionThreadId = null
     }
 
     fun selectDiscussionThread(threadId: String?) {
+        if (activeDiscussionThreadId != threadId) {
+            flushPendingDrafts()
+        }
         activeDiscussionThreadId = threadId
     }
 
     fun closeDiscussionThread() {
+        flushPendingDrafts()
         activeDiscussionThreadId = null
     }
 
     fun closeDiscussionTopic() {
+        flushPendingDrafts()
         activeDiscussionTopicId = null
         activeDiscussionThreadId = null
     }
@@ -1338,11 +1417,11 @@ class NikuStateHolder(
         )
         val updated = persisted.userPostReplies + newReply
         val draftKey = if (parentReplyId != null) "reply:$threadId:$parentReplyId" else "thread:$threadId"
-        val updatedDrafts = persisted.discussionDrafts - draftKey
         val thread = discussionThreadById(threadId)
         val courseId = thread?.courseId ?: ""
         val topicId = thread?.topicId ?: ""
         val stableKey = DiscussionDraft.buildKey(institution.id, courseId, topicId, threadId, parentReplyId)
+        val updatedDrafts = persisted.discussionDrafts - draftKey - stableKey
         val updatedRecords = persisted.discussionDraftRecords - stableKey - draftKey
         updatePersisted { copy(userPostReplies = updated, discussionDrafts = updatedDrafts, discussionDraftRecords = updatedRecords) }
         viewerManager.removeDiscussionDraft(stableKey)
@@ -1395,7 +1474,7 @@ class NikuStateHolder(
         } else {
             persisted.discussionDrafts + (key to draft.text) + (legacyKey to draft.text)
         }
-        updatePersisted { copy(discussionDraftRecords = updatedRecords, discussionDrafts = updatedLegacy) }
+        persisted = persisted.copy(discussionDraftRecords = updatedRecords, discussionDrafts = updatedLegacy)
 
         if (draft.text.isBlank()) {
             viewerManager.removeDiscussionDraft(key)
@@ -1421,6 +1500,7 @@ class NikuStateHolder(
             )
             viewerManager.registerDiscussionDraft(item)
         }
+        scheduleDebouncedDraftPersist()
     }
 
     fun discardDiscussionDraft(key: String) {
@@ -1460,6 +1540,7 @@ class NikuStateHolder(
     }
 
     fun restoreDiscussionDraft(draft: DiscussionDraft) {
+        flushPendingDrafts()
         selectedTab = AppTab.COURSES
         openCourseDiscussions(draft.courseId, topicId = draft.topicId, threadId = draft.threadId)
         activeDiscussionReplyTargetId = draft.replyTargetId
@@ -1468,6 +1549,7 @@ class NikuStateHolder(
     }
 
     fun restoreDiscussionViewerSession(session: ViewerItem) {
+        flushPendingDrafts()
         if (session.kind != ViewerKind.DISCUSSION_DRAFT) return
         val courseId = session.courseId ?: return
         selectedTab = AppTab.COURSES
@@ -1486,7 +1568,8 @@ class NikuStateHolder(
         } else {
             persisted.discussionDrafts + (key to draft)
         }
-        updatePersisted { copy(discussionDrafts = updated) }
+        persisted = persisted.copy(discussionDrafts = updated)
+        scheduleDebouncedDraftPersist()
     }
 
     fun discussionDraft(key: String): String {
@@ -1945,8 +2028,17 @@ class NikuStateHolder(
     }
 
     private inline fun updatePersisted(transform: PersistedAppState.() -> PersistedAppState) {
-        val next = persisted.transform()
-        persisted = next
-        persistenceStore.writeString(PersistedStateCodec.STORAGE_KEY, PersistedStateCodec.encode(next))
+        synchronized(persistenceLock) {
+            draftDebounceJob?.cancel()
+            draftDebounceJob = null
+            val next = persisted.transform()
+            persisted = next
+            val token = writeGeneration.incrementAndGet()
+            encodeCount.incrementAndGet()
+            val encoded = PersistedStateCodec.encode(next)
+            persistenceWriteCount.incrementAndGet()
+            persistenceStore.writeString(PersistedStateCodec.STORAGE_KEY, encoded)
+            lastPersistedGeneration = token
+        }
     }
 }

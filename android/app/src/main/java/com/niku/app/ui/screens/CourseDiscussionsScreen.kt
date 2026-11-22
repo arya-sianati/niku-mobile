@@ -733,6 +733,7 @@ private fun DiscussionThreadDetailView(
             if (state.viewerManager.activeDiscussionDraftId == stableKey) {
                 state.viewerManager.activeDiscussionDraftId = null
             }
+            state.flushPendingDrafts()
         }
     }
 

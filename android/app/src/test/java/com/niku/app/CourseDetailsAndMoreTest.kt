@@ -467,6 +467,7 @@ class CourseDetailsAndMoreTest {
         assertEquals("Draft reply to specific post", state.discussionDraft(replyTargetDraftKey))
 
         // Ensure persistence across state reload
+        state.flushPendingDrafts()
         val reloaded = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
         assertEquals("Draft reply to thread", reloaded.discussionDraft(threadDraftKey))
         assertEquals("Draft reply to specific post", reloaded.discussionDraft(replyTargetDraftKey))

@@ -420,8 +420,8 @@ public final class ApplicationSupportPersistenceBackend: PersistenceBackend, @un
             try data.write(to: fileURL(forKey: key), options: .atomic)
         } catch {
             // Fall back to UserDefaults if Application Support write fails
+            defaults.set(data, forKey: "niku.\(key)")
         }
-        defaults.set(data, forKey: "niku.\(key)")
     }
 
     public func removeData(forKey key: String) {
@@ -429,6 +429,42 @@ public final class ApplicationSupportPersistenceBackend: PersistenceBackend, @un
         defer { lock.unlock() }
         try? FileManager.default.removeItem(at: fileURL(forKey: key))
         defaults.removeObject(forKey: "niku.\(key)")
+    }
+}
+
+/// Actor responsible for serializing and persisting application state off the main thread.
+/// Guarantees write ordering via monotonic sequence numbers: older jobs can never overwrite newer state.
+public actor PersistenceCoordinator {
+    private let persistence: any PersistenceBackend
+    private var lastPersistedSequence: UInt64 = 0
+
+    public init(persistence: any PersistenceBackend) {
+        self.persistence = persistence
+    }
+
+    /// Persists state asynchronously if the sequence is newer than or equal to the last persisted sequence.
+    public func persist(state: NikuPersistedState, sequence: UInt64) {
+        guard sequence >= lastPersistedSequence else {
+            #if DEBUG
+            print("[PersistenceCoordinator] Dropping stale write seq=\(sequence) < lastPersisted=\(lastPersistedSequence)")
+            #endif
+            return
+        }
+        lastPersistedSequence = sequence
+        if let data = try? StateSerializer.encode(state) {
+            persistence.saveData(data, forKey: StateSerializer.stateKey)
+        }
+    }
+
+    /// Advances the monotonic sequence watermark (used by immediate/synchronous flushes to invalidate prior async jobs).
+    public func advanceSequence(to sequence: UInt64) {
+        if sequence > lastPersistedSequence {
+            lastPersistedSequence = sequence
+        }
+    }
+
+    public func currentSequence() -> UInt64 {
+        lastPersistedSequence
     }
 }
 

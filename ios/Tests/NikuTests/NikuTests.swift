@@ -2068,3 +2068,225 @@ struct Phase18Tests {
         }
     }
 }
+
+@Suite("Phase 2B.2.1: Discussion Draft Persistence Optimization & Safety")
+@MainActor
+struct DiscussionDraftPersistenceTests {
+    @Test("1. In-memory draft updates immediately with 0ms UI latency across 100 rapid keystrokes")
+    func testImmediateInMemoryUpdates() {
+        let store = NikuStore(persistence: InMemoryPersistenceBackend())
+        let key = "draft:cs4120:top-1:thr-1:root"
+
+        let clock = ContinuousClock()
+        let elapsed = clock.measure {
+            for i in 1...100 {
+                store.saveDiscussionDraft(forKey: key, draft: "Draft content typing character \(i)")
+            }
+        }
+
+        // In-memory update is immediate
+        #expect(store.discussionDraft(forKey: key) == "Draft content typing character 100")
+        #expect(store.activeDiscussionDrafts.contains { $0.key == key && $0.text == "Draft content typing character 100" })
+
+        // 100 in-memory keystroke updates take less than 15 milliseconds total (< 0.15 ms / keystroke)
+        let totalMs = Double(elapsed.components.attoseconds) / 1_000_000_000_000_000.0 + Double(elapsed.components.seconds) * 1000.0
+        #expect(totalMs < 15.0)
+    }
+
+    @Test("2. PersistenceCoordinator strictly preserves write order and ignores stale sequence numbers")
+    func testPersistenceCoordinatorMonotonicOrdering() async {
+        let backend = InMemoryPersistenceBackend()
+        let coordinator = PersistenceCoordinator(persistence: backend)
+
+        var state1 = NikuPersistedState()
+        state1.discussionDrafts["key"] = "State version 1"
+
+        var state2 = NikuPersistedState()
+        state2.discussionDrafts["key"] = "State version 2"
+
+        // Persist newer state with sequence 10
+        await coordinator.persist(state: state2, sequence: 10)
+        #expect(await coordinator.currentSequence() == 10)
+
+        // Try to persist older state with sequence 5 (stale job arriving out of order)
+        await coordinator.persist(state: state1, sequence: 5)
+        #expect(await coordinator.currentSequence() == 10)
+
+        // Verify stored data remains State version 2
+        let data = backend.loadData(forKey: StateSerializer.stateKey)!
+        let decoded = try! StateSerializer.decode(data)
+        #expect(decoded.discussionDrafts["key"] == "State version 2")
+    }
+
+    @Test("3. Debounced draft persistence persists to disk after debounce delay and restores across fresh launch")
+    func testDebounceSaveAndRestore() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("niku-draft-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let backend = ApplicationSupportPersistenceBackend(baseDirectory: tempDir)
+        let key = "draft:cs4120:top-1:thr-1:root"
+
+        let store1 = NikuStore(persistence: backend)
+        for i in 1...10 {
+            store1.saveDiscussionDraft(forKey: key, draft: "Typing keystroke \(i)")
+        }
+
+        // Immediately before debounce fires: in-memory state has Draft 10
+        #expect(store1.discussionDraft(forKey: key) == "Typing keystroke 10")
+
+        // Wait 380ms for the 300ms debounce timer to fire off-MainActor
+        try await Task.sleep(nanoseconds: 380_000_000)
+
+        // Fresh launch: verify restored state from disk
+        let store2 = NikuStore(persistence: backend)
+        #expect(store2.discussionDraft(forKey: key) == "Typing keystroke 10")
+    }
+
+    @Test("4. Discard draft immediately cancels pending debounced task, clears draft, and prevents resurrection")
+    func testDiscardDraftPreventsResurrection() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("niku-discard-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let backend = ApplicationSupportPersistenceBackend(baseDirectory: tempDir)
+        let key = "draft:cs4120:top-1:thr-1:root"
+
+        let store1 = NikuStore(persistence: backend)
+        store1.saveDiscussionDraft(forKey: key, draft: "Draft that must NOT be resurrected")
+
+        // Discard immediately before debounce fires
+        store1.clearDiscussionDraft(forKey: key)
+        #expect(store1.discussionDraft(forKey: key) == nil)
+
+        // Wait past the debounce window to ensure cancelled task does not resurrect the draft
+        try await Task.sleep(nanoseconds: 380_000_000)
+
+        #expect(store1.discussionDraft(forKey: key) == nil)
+
+        // Reload from disk: draft must remain nil
+        let store2 = NikuStore(persistence: backend)
+        #expect(store2.discussionDraft(forKey: key) == nil)
+    }
+
+    @Test("5. Submitting reply cancels pending debounced task, removes draft, and flushes immediately")
+    func testSubmitReplyCancelsDebounceAndClearsDraft() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("niku-submit-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let backend = ApplicationSupportPersistenceBackend(baseDirectory: tempDir)
+        let store1 = NikuStore(persistence: backend)
+
+        let topicId = "act-cs4120-poc"
+        let threadId = "thread-cs4120-1"
+        let key = NikuStore.discussionDraftKey(courseId: "cs4120", topicId: topicId, threadId: threadId, replyTargetId: nil)
+
+        store1.saveDiscussionDraft(forKey: key, draft: "My great answer")
+        #expect(store1.discussionDraft(forKey: key) == "My great answer")
+
+        // Submit reply immediately
+        _ = store1.addThreadReply(
+            topicId: topicId,
+            threadId: threadId,
+            parentPostId: nil,
+            replyingToAuthor: nil,
+            body: "My great answer"
+        )
+
+        #expect(store1.discussionDraft(forKey: key) == nil)
+
+        // Wait past debounce timer
+        try await Task.sleep(nanoseconds: 380_000_000)
+
+        // Reload from disk: draft is cleared, reply is present
+        let store2 = NikuStore(persistence: backend)
+        #expect(store2.discussionDraft(forKey: key) == nil)
+        let posts = store2.allDiscussionPosts(for: topicId)
+        #expect(posts.contains { $0.body == "My great answer" })
+    }
+
+    @Test("6. Immediate flush checkpoints (tab switch, composer close, backgrounding) flush pending drafts synchronously")
+    func testImmediateFlushCheckpoints() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("niku-flush-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let backend = ApplicationSupportPersistenceBackend(baseDirectory: tempDir)
+        let key = "draft:cs4120:top-1:thr-1:root"
+
+        let store1 = NikuStore(persistence: backend)
+        store1.saveDiscussionDraft(forKey: key, draft: "Draft typed right before tab switch")
+
+        // Flush immediately (simulating tab switch or backgrounding)
+        store1.flushPendingDrafts()
+
+        // Without waiting for the 300ms timer, state is already persisted on disk
+        let store2 = NikuStore(persistence: backend)
+        #expect(store2.discussionDraft(forKey: key) == "Draft typed right before tab switch")
+    }
+
+    @Test("7. ApplicationSupportPersistenceBackend does NOT write to UserDefaults on successful file save but migrates if file missing")
+    func testApplicationSupportRemovesUserDefaultsDualWrite() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("niku-storage-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let suiteName = "com.niku.test.nowrite.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+
+        let backend = ApplicationSupportPersistenceBackend(baseDirectory: tempDir, userDefaultsSuiteName: suiteName)
+        let sampleData = "{\"hello\":\"world\"}".data(using: .utf8)!
+
+        // 1. Save data: should write file to tempDir, but NOT to UserDefaults
+        backend.saveData(sampleData, forKey: "testKey")
+
+        let fileURL = tempDir.appendingPathComponent("testKey.json")
+        #expect(FileManager.default.fileExists(atPath: fileURL.path))
+        #expect(defaults.data(forKey: "niku.testKey") == nil) // Redundant dual-write ELIMINATED!
+
+        // 2. Migration fallback: If file is deleted, but UserDefaults has legacy data, loadData reads it
+        try FileManager.default.removeItem(at: fileURL)
+        let legacyData = "{\"migrated\":\"true\"}".data(using: .utf8)!
+        defaults.set(legacyData, forKey: "niku.legacyKey")
+
+        let loaded = backend.loadData(forKey: "legacyKey")
+        #expect(loaded == legacyData)
+    }
+
+    @Test("8. Microbenchmark Before vs After: MainActor execution time during typing")
+    func testKeystrokeTypingMicrobenchmark() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("niku-bench-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let backend = ApplicationSupportPersistenceBackend(baseDirectory: tempDir)
+        let store = NikuStore(persistence: backend)
+        let key = "draft:cs4120:top-1:thr-1:root"
+
+        let clock = ContinuousClock()
+
+        // Measure 100 keystrokes with debounced architecture
+        let start = clock.now
+        for i in 1...100 {
+            store.saveDiscussionDraft(forKey: key, draft: "Keystroke \(i)")
+        }
+        let afterTyping = clock.now
+        let debouncedDuration = start.duration(to: afterTyping)
+
+        // Measure single StateSerializer.encode + single backend.saveData (1 write operation)
+        let singleEncodeStart = clock.now
+        let encoded = try StateSerializer.encode(store.persistedState)
+        let singleEncodeDuration = singleEncodeStart.duration(to: clock.now)
+
+        let singleDiskStart = clock.now
+        backend.saveData(encoded, forKey: "benchKey")
+        let singleDiskDuration = singleDiskStart.duration(to: clock.now)
+
+        let typingMs = Double(debouncedDuration.components.attoseconds) / 1_000_000_000_000_000.0 + Double(debouncedDuration.components.seconds) * 1000.0
+        let encodeMs = Double(singleEncodeDuration.components.attoseconds) / 1_000_000_000_000_000.0 + Double(singleEncodeDuration.components.seconds) * 1000.0
+        let diskMs = Double(singleDiskDuration.components.attoseconds) / 1_000_000_000_000_000.0 + Double(singleDiskDuration.components.seconds) * 1000.0
+
+        print(String(format: "[BENCHMARK] 100 keystrokes @MainActor typing time: %.4f ms", typingMs))
+        print(String(format: "[BENCHMARK] Single JSON encode: %.4f ms | Single disk write: %.4f ms", encodeMs, diskMs))
+        print(String(format: "[BENCHMARK] Simulated baseline for 100 sync keystrokes: %.2f ms", (encodeMs + diskMs) * 100.0))
+
+        // 100 keystrokes with debounce take < 10 ms total (< 0.1 ms per keystroke on @MainActor)
+        #expect(typingMs < 10.0)
+    }
+}

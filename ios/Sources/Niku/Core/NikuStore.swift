@@ -1,11 +1,21 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor
 @Observable
 public final class NikuStore {
     public private(set) var snapshot: AcademicSnapshot
     public private(set) var persistedState: NikuPersistedState
+
+    public let persistenceCoordinator: PersistenceCoordinator
+    private var writeSequenceNumber: UInt64 = 0
+    private var debouncedDraftTask: Task<Void, Never>? = nil
+    #if canImport(UIKit)
+    private var backgroundObserver: (any NSObjectProtocol)? = nil
+    #endif
 
     /// In-session only: persists across tabs during a session, RESETS to Today on fresh launch.
     public var calendarSelectedDate: Date
@@ -44,6 +54,7 @@ public final class NikuStore {
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
+        self.persistenceCoordinator = PersistenceCoordinator(persistence: persistence)
         self.diskCacheDirectoryURL = diskCacheDirectoryURL
         self.referenceDate = referenceDate
         self.calendar = calendar
@@ -101,6 +112,18 @@ public final class NikuStore {
         }
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
+
+        #if canImport(UIKit)
+        self.backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.flushPendingDrafts()
+            }
+        }
+        #endif
     }
 
     public func refresh(at newReferenceDate: Date = Date()) async {
@@ -589,17 +612,74 @@ public final class NikuStore {
     }
 
     public func saveDiscussionDraft(forKey key: String, draft: String) {
-        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
             persistedState.discussionDrafts.removeValue(forKey: key)
         } else {
             persistedState.discussionDrafts[key] = draft
         }
-        persist()
+
+        writeSequenceNumber &+= 1
+        let seq = writeSequenceNumber
+        let snapshot = persistedState
+
+        debouncedDraftTask?.cancel()
+
+        debouncedDraftTask = Task.detached(priority: .utility) { [weak self, persistenceCoordinator] in
+            do {
+                try await Task.sleep(nanoseconds: 300_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await persistenceCoordinator.persist(state: snapshot, sequence: seq)
+            await MainActor.run { [weak self] in
+                if self?.writeSequenceNumber == seq {
+                    self?.debouncedDraftTask = nil
+                }
+            }
+        }
     }
 
     public func clearDiscussionDraft(forKey key: String) {
+        debouncedDraftTask?.cancel()
+        debouncedDraftTask = nil
         persistedState.discussionDrafts.removeValue(forKey: key)
-        persist()
+        persistImmediate()
+    }
+
+    public func flushPendingDrafts() {
+        guard debouncedDraftTask != nil else { return }
+        persistImmediate()
+    }
+
+    public func flushPendingDraftsAsync() async {
+        guard debouncedDraftTask != nil else { return }
+        debouncedDraftTask?.cancel()
+        debouncedDraftTask = nil
+
+        writeSequenceNumber &+= 1
+        let seq = writeSequenceNumber
+        let snapshot = persistedState
+
+        await persistenceCoordinator.persist(state: snapshot, sequence: seq)
+    }
+
+    public func persistImmediate() {
+        debouncedDraftTask?.cancel()
+        debouncedDraftTask = nil
+
+        writeSequenceNumber &+= 1
+        let seq = writeSequenceNumber
+        let snapshot = persistedState
+
+        Task { [persistenceCoordinator] in
+            await persistenceCoordinator.advanceSequence(to: seq)
+        }
+
+        if let data = try? StateSerializer.encode(snapshot) {
+            persistence.saveData(data, forKey: StateSerializer.stateKey)
+        }
     }
 
     public func addDiscussionThread(topicId: String, title: String, body: String) -> DiscussionThread {
@@ -1570,8 +1650,6 @@ public final class NikuStore {
     }
 
     private func persist() {
-        if let data = try? StateSerializer.encode(persistedState) {
-            persistence.saveData(data, forKey: StateSerializer.stateKey)
-        }
+        persistImmediate()
     }
 }

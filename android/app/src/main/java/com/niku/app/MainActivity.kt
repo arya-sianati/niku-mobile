@@ -12,7 +12,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.SharedPreferencesPersistenceStore
 import com.niku.app.model.AppearanceMode
@@ -25,20 +28,29 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
     val state = NikuStateHolder(
         dataProvider = DemoAcademicRepository(),
         persistenceStore = SharedPreferencesPersistenceStore(application),
+        coroutineScope = viewModelScope,
         onViewerSessionRemoved = { sessionId -> WebViewPool.releaseSession(sessionId) }
     )
 
     override fun onCleared() {
         super.onCleared()
+        state.flushPendingDrafts()
         WebViewPool.clearAll()
     }
 }
 
 class MainActivity : ComponentActivity() {
+    private lateinit var viewModel: NikuActivityViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        viewModel = ViewModelProvider(this)[NikuActivityViewModel::class.java]
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                viewModel.state.flushPendingDrafts()
+            }
+        })
         enableEdgeToEdge()
-        val viewModel = ViewModelProvider(this)[NikuActivityViewModel::class.java]
         setContent {
             val reducedMotion = remember { isReducedMotionEnabled(applicationContext) }
             val systemDark = isSystemInDarkTheme()
@@ -73,6 +85,20 @@ class MainActivity : ComponentActivity() {
                 state = viewModel.state,
                 reducedMotion = reducedMotion
             )
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::viewModel.isInitialized) {
+            viewModel.state.flushPendingDrafts()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::viewModel.isInitialized) {
+            viewModel.state.flushPendingDrafts()
         }
     }
 }

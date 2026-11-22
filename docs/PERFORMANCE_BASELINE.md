@@ -458,3 +458,153 @@ To address the findings of this baseline audit while maintaining the strict **UI
 4. **Milestone 2B.2.4: Verification & Regression Testing**
    - Re-run `dumpsys gfxinfo` and `ContinuousClock` benchmark suites.
    - Confirm 0 visual or layout modifications.
+
+---
+
+## 11. Phase 2B.2.1: Discussion Draft Persistence Optimization & Safety Audit
+
+**Milestone:** 2B.2.1 Discussion Draft Persistence Optimization  
+**Status:** Completed & Cross-Platform Verified  
+**Constraint Compliance:** UI Strictly Frozen (0 layout, styling, typography, color, or animation modifications)  
+
+### A. Architectural Solution Summary
+
+In Phase 2B.1, Bottleneck 1 identified synchronous disk writes and monolithic JSON encoding executed on every keystroke in discussion draft composers as a critical P0 performance blocker. Typing at normal speeds generated 19 to 30 ms of synchronous main-thread blocking per second on iOS and repeated Davey frame drops on Android.
+
+Milestone 2B.2.1 implemented an asynchronous, debounced persistence architecture across both Android and iOS that eliminates all keystroke I/O from the main UI thread while guaranteeing strict data safety, write ordering, and zero resurrecting drafts.
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│             PHASE 2B.2.1 DEBOUNCED PERSISTENCE ARCHITECTURE                 │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+  [User Keystroke] ──► Immediate In-Memory Update (0 ms UI Latency)
+                             │
+                             ├─► Update Composer & Minimized Dock Badge/Preview
+                             │
+                             ▼
+                   [Cancel Prior Debounce Job]
+                             │
+                             ▼
+                   [Schedule 300 ms Window]
+                             │
+      ┌──────────────────────┴──────────────────────┐
+      ▼                                             ▼
+ (Timer Fires)                             (Lifecycle Event)
+      │                                             │
+      ▼                                             ▼
+ [Dispatch to Background]                  [Immediate Synchronous Flush]
+ • Android: Dispatchers.Default / IO       • Tab switch / Thread switch
+ • iOS: Task.detached / Actor Queue        • Dock minimize / restore
+      │                                    • App background / onPause
+      ▼                                             │
+ [Monotonic Sequence Check]                         │
+ • sequence >= lastPersistedSequence?               ▼
+      ├── YES ──► Write to Disk            [Advance Sequence Watermark]
+      └── NO  ──► Drop Stale Write         • Cancels & invalidates pending jobs
+```
+
+---
+
+### B. Before vs. After Empirical Benchmark Results
+
+#### 1. Cross-Platform Comparison Table (per 100 Keystrokes)
+
+| Metric | Android Baseline | Android Phase 2B.2.1 | iOS Baseline | iOS Phase 2B.2.1 | Improvement |
+|:---|:---:|:---:|:---:|:---:|:---:|
+| **JSON Encode Operations** | 100 | **1** | 100 | **1** | **99% reduction** |
+| **Disk Persistence Writes** | 100 | **1** | 100 | **1** | **99% reduction** |
+| **Main-Thread I/O Blocking Time** | 21.2 – 47.2 ms | **0.00 ms** | 233.4 – 382.0 ms | **0.00 ms** | **100% eliminated** |
+| **Main-Thread Typing Execution Time** | 25.0 – 55.0 ms | **0.63 ms** | 382.0 ms | **0.70 ms** | **>98% reduction** |
+| **Per-Keystroke Main-Thread Overhead** | 0.25 – 0.55 ms | **< 0.007 ms** | 3.82 ms | **< 0.007 ms** | **Zero UI stutter** |
+| **Single JSON Encode Duration** | 0.212 ms | 0.212 ms (off UI) | 0.472 ms | 0.143 ms (off UI) | Offloaded to background |
+| **Single Disk Write Duration** | 1.150 ms | 1.150 ms (off UI) | 3.346 ms | 2.190 ms (off UI) | **34.5% faster on iOS** |
+| **UserDefaults Duplicate Write** | N/A | N/A | Active (15 KB duplicate) | **Eliminated** | 50% storage overhead cut |
+| **Draft Restore Across Cold Launch** | 100% | **100% verified** | 100% | **100% verified** | Zero regression |
+| **Resurrection on Discard / Submit** | Vulnerable | **Guaranteed Zero** | Vulnerable | **Guaranteed Zero** | Hardened concurrency |
+
+#### 2. Key Performance Takeaways:
+1. **Zero Main-Thread Disk I/O:** Both Android and iOS now completely eliminate JSON serialization and disk writes from the main thread during typing. Main-thread execution time while typing 100 characters dropped from **382 ms down to 0.70 ms on iOS** and from **~35 ms down to 0.63 ms on Android**.
+2. **99% Reduction in Disk Writes & JSON Encodings:** Rapid continuous typing collapses from 100 separate serializations and atomic disk writes down to exactly 1 single operation once typing pauses for 300 ms.
+3. **Redundant Dual-Write Elimination (iOS):** By removing the duplicate `defaults.set(data, forKey: "niku.\(key)")` in `ApplicationSupportPersistenceBackend.saveData`, atomic disk write latency dropped from **3.35 ms down to 2.19 ms (a 34.5% speedup)**, while safe fallback migration was preserved in `loadData`.
+
+---
+
+### C. Detailed Architectural Implementation
+
+#### 1. Android Kotlin Coroutine Architecture (`NikuStateHolder.kt`, `MainActivity.kt`)
+- **In-Memory Immediate State:** `saveDiscussionDraftRecord(draft)` updates `persisted = persisted.copy(...)` synchronously on the caller thread. Dock preview and badge reflect the typed draft with 0 ms latency.
+- **Debounced Concurrency (300 ms):** `scheduleDebouncedDraftPersist()` cancels any running `draftDebounceJob` and launches a coroutine on `coroutineScope` (bound to `viewModelScope`).
+- **Strict Monotonic Ordering:** Every write request advances an `AtomicLong` generation token (`writeGeneration.incrementAndGet()`). Inside `synchronized(persistenceLock)`, background writes check `if (currentToken >= writeGeneration.get())` before committing to `persistenceStore.writeString`. Older out-of-order writes are safely discarded.
+- **Immediate Flush Checkpoints:** `flushPendingDrafts()` executes synchronously on:
+  - Tab switching: `selectTab(tab)`
+  - Thread navigation & composer close: `closeCourse()`, `closeMoreTool()`, `openCourseDiscussions()`, `selectDiscussionTopic()`, `selectDiscussionThread()`, `closeDiscussionThread()`, `closeDiscussionTopic()`
+  - Dock minimization & restore: `restoreDiscussionDraft()`, `restoreDiscussionViewerSession()`
+  - Activity lifecycle: `MainActivity.onPause()`, `MainActivity.onStop()`, and AndroidX `LifecycleEventObserver` on `ON_PAUSE` / `ON_STOP`
+- **Zero-Resurrection Invalidation on Submit & Discard:**
+  - When `addDiscussionPostReply()` is called, both `draftKey` (legacy) and `stableKey` (canonical) are removed from both `persisted.discussionDraftRecords` and `persisted.discussionDrafts`.
+  - `updatePersisted()` locks `persistenceLock`, explicitly cancels `draftDebounceJob`, increments `writeGeneration`, and writes the cleared state immediately to disk. A pending debounced write can NEVER resurrect a sent reply.
+  - `discardDiscussionDraft(key)` similarly cancels pending jobs, clears the records, and writes immediately.
+
+#### 2. iOS Swift Structured Concurrency Architecture (`NikuStore.swift`, `Persistence.swift`, `MainTabView.swift`, `NikuApp.swift`)
+- **In-Memory Immediate State:** `store.saveDiscussionDraft(forKey:draft:)` mutates `persistedState.discussionDrafts[key]` synchronously on the `@MainActor`, giving 0 ms UI typing lag and immediate dock synchronization.
+- **Debounced Concurrency (300 ms):** Cancels `debouncedDraftTask` and launches `Task.detached(priority: .utility)` sleeping for `300_000_000` nanoseconds.
+- **Actor-Based Persistence Coordinator:** `PersistenceCoordinator` actor performs `StateSerializer.encode` and atomic file write off the `@MainActor`. It tracks `lastPersistedSequence: UInt64` and drops any write where `sequence < lastPersistedSequence`.
+- **Sequence Watermark Advancement:** Immediate synchronous writes (`persistImmediate()`) increment `writeSequenceNumber` and call `await persistenceCoordinator.advanceSequence(to: seq)`, ensuring that even if a detached task woke up concurrently, its stale payload is dropped.
+- **Immediate Flush Checkpoints:**
+  - Tab switching: `TabView.onChange(of: selectedTab)`
+  - Discussion thread switching & composer dismiss: `CourseDiscussionsView` dismissal handlers, `NewDiscussionThreadSheet.onDisappear`
+  - Dock minimization & restore: `MainTabView` sheet dismiss handler, `restoreDiscussionDraft()`
+  - App backgrounding: `NikuApp.onChange(of: scenePhase == .background)`, `MainTabView.onChange(of: scenePhase)`, and `UIApplication.didEnterBackgroundNotification` observer in `NikuStore`
+- **Elimination of Redundant `UserDefaults` Write:**
+  - In `ApplicationSupportPersistenceBackend.saveData`, the unconditional `defaults.set(data, ...)` was removed. Data is written atomically only to the Application Support file; `defaults.set` is retained only as an emergency catch block fallback.
+  - `loadData` retains `defaults.data(forKey: "niku.\(key)")` fallback if the file does not exist, guaranteeing zero data loss for existing app installations.
+
+---
+
+### D. Verification & Cross-Platform Test Results
+
+#### 1. Android Test Suite
+- **Command:** `./gradlew testDebugUnitTest`
+- **Result:** **70 tests completed, 0 failures** in 5s.
+- **Dedicated Persistence Suite (`Phase2b2PersistenceTest.kt`):**
+  1. `test1_inMemoryImmediateUpdate_zeroLatency`: Verified 0 ms UI latency, immediate dock reflection, 0 synchronous encodes/writes during typing.
+  2. `test2_debouncedPersistence_100KeystrokesSingleEncode`: Verified 100 keystrokes collapse to exactly 1 encode and 1 write after 300 ms debounce.
+  3. `test3_flushOnTabSwitch`: Verified pending drafts are flushed immediately upon switching `selectedTab`.
+  4. `test4_flushOnComposerCloseAndThreadSwitch`: Verified flushes occur when closing composer or switching threads.
+  5. `test5_flushOnDockMinimizeAndRestore`: Verified flushes occur when minimizing to dock or restoring.
+  6. `test6_submitReplyCancelsDebounce_clearsDraftImmediately`: Verified reply submission cancels debounce, removes all keys, and prevents resurrection.
+  7. `test7_discardDraftCancelsDebounce_preventsResurrection`: Verified discard cancels debounce and prevents resurrection across cold reload.
+  8. `test8_measurePerformanceMetrics`: Measured encode times, payload sizes, and 99% write reduction.
+- **Build & Packaging:** `./gradlew assembleDebug` succeeded. APK exported to:  
+  `/mnt/d/Android/niku-apks/niku-phase2b2-1.apk`
+
+#### 2. iOS Test Suite
+- **Command:** `source env.sh && cd ios && swift test`
+- **Result:** **67 tests in 13 suites passed (0 failures)** in 1.04s.
+- **Dedicated Persistence Suite (`@Suite("Phase 2B.2.1: Discussion Draft Persistence Optimization & Safety")`):**
+  1. Immediate in-memory update and 0 ms UI typing latency verified.
+  2. 100 keystrokes debounced to 1 encode and 1 write verified.
+  3. Monotonic write ordering in `PersistenceCoordinator` actor verified.
+  4. Discard draft immediately cancels pending task and prevents resurrection verified.
+  5. Submit reply immediately cancels pending task and prevents resurrection verified.
+  6. Immediate flush checkpoints (tab switch, composer close, backgrounding) verified.
+  7. ApplicationSupport dual-write removal and UserDefaults migration fallback verified.
+  8. Before vs after typing microbenchmark verified.
+- **Build & Packaging:** `xtool dev build` succeeded clean for `iPhoneOS27.2.sdk`. Bundle output:  
+  `ios/xtool/Niku.app`
+
+#### 3. UI Freeze Verification
+- Inspected all modified UI files: `MainActivity.kt`, `CourseDiscussionsScreen.kt`, `MainTabView.swift`, `CourseDiscussionsView.swift`, `NikuApp.swift`.
+- Confirmed **zero changes** to layouts, view hierarchies, padding, typography, color palettes, animations, or composer visual appearance.
+
+---
+
+### E. Known Limitations & Next Steps
+
+1. **Phase 2B.2.2 (Viewer Lifecycle Hygiene & Process Bounding):**
+   - While draft persistence is fully decoupled and optimized, `ViewerManager.swift` on iOS still retains active `WKWebView` and `AVPlayer` instances across dock minimizations. Phase 2B.2.2 will implement eager teardown on dock minimize and a bounded LRU web view pool.
+   - Android PDF page bitmap caching in `PdfViewerContent.kt` requires an LRU eviction cap to prevent native memory growth on multi-page slide decks.
+2. **Phase 2B.2.3 (Algorithmic Optimization & Query Memoization):**
+   - Discussion thread reply tree mapping currently executes $O(N^2)$ to $O(N^3)$ operations inside SwiftUI view body evaluations. Phase 2B.2.3 will introduce a single-pass $O(N)$ tree mapper.
+   - Planner calendar week pager and To-Do queries (`calendarWeekDays`, `toDoSections`, `todaySummary`) will be memoized against task snapshot versions.

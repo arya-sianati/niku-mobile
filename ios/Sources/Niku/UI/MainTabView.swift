@@ -4,6 +4,7 @@ import SwiftUI
 public struct MainTabView: View {
     @State private var store: NikuStore
     @State private var selectedTab: AppTab = .home
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @State private var viewerManager: ViewerManager
     #endif
@@ -74,6 +75,9 @@ public struct MainTabView: View {
                 .tag(AppTab.settings)
             }
             .applyTabBarMinimizeBehaviorNever()
+            .onChange(of: selectedTab) { _, _ in
+                store.flushPendingDrafts()
+            }
 
             // 2. Minimized viewer dock & discussion reply draft dock
             // Floats as a native capsule cleanly above the native tab bar
@@ -102,6 +106,7 @@ public struct MainTabView: View {
                 set: { newSession in
                     if newSession == nil && viewerManager.stack.activeSession != nil {
                         viewerManager.minimizeActive()
+                        store.flushPendingDrafts()
                     }
                 }
             )
@@ -136,10 +141,21 @@ public struct MainTabView: View {
             viewerManager.syncDiscussionDrafts(from: store)
         }
         #endif
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                store.flushPendingDrafts()
+            }
+        }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            store.flushPendingDrafts()
+        }
+        #endif
     }
 
     #if os(iOS)
     private func restoreDiscussionDraft(_ draft: DiscussionDraftItem) {
+        store.flushPendingDrafts()
         selectedTab = .courses
         coursesPath = NavigationPath()
         coursesPath.append(AppRoute.course(courseId: draft.courseId, initialCategory: .more))
