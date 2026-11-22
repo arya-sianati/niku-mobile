@@ -679,6 +679,12 @@ struct NativeVideoViewer: View {
                 )
                 store.refreshDiskCacheSize()
             }
+            // A suspended media preparation can finish after the viewer was
+            // minimized or replaced. Never revive a hidden decoder.
+            guard !Task.isCancelled, viewerManager.stack.activeSessionId == session.id else {
+                isLoading = false
+                return
+            }
             let acquiredPlayer = viewerManager.retainedVideoPlayer(for: session.id, url: url)
 
             // Check if player item failed
@@ -716,6 +722,15 @@ struct NativeVideoViewer: View {
                 }
             }
 
+            guard !Task.isCancelled, viewerManager.stack.activeSessionId == session.id else {
+                if let token = self.timeObserverToken {
+                    acquiredPlayer.removeTimeObserver(token)
+                    self.timeObserverToken = nil
+                }
+                viewerManager.releaseVideoIfInactive(sessionId: session.id)
+                isLoading = false
+                return
+            }
             self.player = acquiredPlayer
             self.isLoading = false
             acquiredPlayer.play()
