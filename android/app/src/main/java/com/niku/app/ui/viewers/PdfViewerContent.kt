@@ -84,6 +84,33 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
+// Evict cached references, not Bitmap.recycle(): a LazyColumn item may still
+// display an evicted bitmap until its next composition. Recycling here would
+// invalidate the pixels currently owned by Compose.
+private class BoundedPdfPageCache(private val maxPages: Int = 4) {
+    private val pages = mutableStateMapOf<Int, ImageBitmap>()
+    private val recency = mutableListOf<Int>()
+
+    operator fun get(index: Int): ImageBitmap? {
+        val image = pages[index] ?: return null
+        recency.remove(index)
+        recency.add(index)
+        return image
+    }
+
+    fun put(index: Int, image: ImageBitmap) {
+        pages[index] = image
+        recency.remove(index)
+        recency.add(index)
+        while (recency.size > maxPages) {
+            val oldest = recency.removeAt(0)
+            pages.remove(oldest)
+        }
+    }
+
+    val size: Int get() = pages.size
+}
+
 private class PdfHandle(
     private val pfd: ParcelFileDescriptor,
     private val renderer: PdfRenderer
@@ -211,7 +238,7 @@ fun PdfViewerContent(
     }
 
     // Page bitmap cache
-    val pageBitmapCache = remember(pdfHandle) { mutableStateMapOf<Int, ImageBitmap>() }
+    val pageBitmapCache = remember(pdfHandle) { BoundedPdfPageCache(maxPages = 4) }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Compact top toolbar hiding on scroll down and revealing on scroll up / tap
@@ -403,7 +430,7 @@ private fun ContinuousPdfPage(
     pageIndex: Int,
     pageCount: Int,
     viewportWidthPx: Float,
-    cache: MutableMap<Int, ImageBitmap>,
+    cache: BoundedPdfPageCache,
     density: Density
 ) {
     var pageBitmap by remember(handle, pageIndex) { mutableStateOf(cache[pageIndex]) }
@@ -417,7 +444,7 @@ private fun ContinuousPdfPage(
         }
         val bmp = result.getOrNull()
         if (bmp != null) {
-            cache[pageIndex] = bmp
+            cache.put(pageIndex, bmp)
             pageBitmap = bmp
         }
         isLoading = false
