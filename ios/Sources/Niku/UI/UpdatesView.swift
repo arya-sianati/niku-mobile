@@ -24,38 +24,43 @@ public struct UpdatesView: View {
         )
         let groups = store.notificationGroups
 
-        Group {
+        VStack(spacing: 0) {
+            Picker("Filter Updates", selection: filterBinding) {
+                ForEach(UpdatesFilter.allCases) { filter in
+                    Text(filter.displayName).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial)
+
             if groups.isEmpty {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        Image(systemName: "bell.slash")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text(store.updatesFilter == .unread ? "No Unread Updates" : "No Updates")
-                            .font(.headline)
-                        Text(store.updatesFilter == .unread
-                             ? "Switch to All to review previously opened notifications."
-                             : "Course announcements, grades, and content changes will appear here.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        if store.updatesFilter == .unread {
-                            Button("View All Updates") {
-                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                    store.setUpdatesFilter(.all)
-                                }
+                Spacer()
+                VStack(spacing: 12) {
+                    Image(systemName: "bell.slash")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(store.updatesFilter == .unread ? "No Unread Updates" : "No Updates")
+                        .font(.headline)
+                    Text(store.updatesFilter == .unread
+                         ? "Switch to All to review previously opened notifications."
+                         : "Course announcements, grades, and content changes will appear here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    if store.updatesFilter == .unread {
+                        Button("View All Updates") {
+                            withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                store.setUpdatesFilter(.all)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .padding(.top, 4)
                         }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, 4)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(24)
-                    .padding(.top, 36)
                 }
-                .refreshable {
-                    await store.synchronize(force: true)
-                }
+                .padding(24)
+                Spacer()
             } else {
                 List {
                     ForEach(groups) { group in
@@ -95,22 +100,11 @@ public struct UpdatesView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                Picker("Filter Updates", selection: filterBinding) {
-                    ForEach(UpdatesFilter.allCases) { filter in
-                        Text(filter.displayName).tag(filter)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-            }
-            .background(.ultraThinMaterial)
-        }
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Updates")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
     private func navigate(to target: NotificationTarget) {
