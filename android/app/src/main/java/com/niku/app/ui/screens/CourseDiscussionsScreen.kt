@@ -1335,16 +1335,51 @@ private data class ReplyTarget(
 )
 
 object DiscussionTreeBuilder {
+    private data class CacheEntry(
+        val repliesCount: Int,
+        val fingerprint: Long,
+        val collapsedIds: Set<String>,
+        val tree: List<ReplyNode>
+    )
+
+    private val cache = HashMap<String, CacheEntry>()
+    private val lock = Any()
+
+    fun clearCache() {
+        synchronized(lock) {
+            cache.clear()
+        }
+    }
+
+    private fun computeFingerprint(replies: List<DiscussionPostReply>): Long {
+        var h = 1125899906842597L
+        for (r in replies) {
+            h = 31L * h + r.id.hashCode()
+            h = 31L * h + (r.parentReplyId?.hashCode() ?: 0)
+        }
+        return h
+    }
+
     /**
      * Builds an ordered, flattened hierarchy of discussion reply nodes in O(N) time.
      * Preserves reply order, caps visual depth at 3, handles orphaned nodes safely at depth 0,
-     * and breaks malformed parent-child cycles without recursion overflow.
+     * and breaks malformed parent-child cycles without recursion using explicit heap-allocated stacks.
      */
     fun buildReplyTree(
         replies: List<DiscussionPostReply>,
-        collapsedIds: Set<String> = emptySet()
+        collapsedIds: Set<String> = emptySet(),
+        rootKey: String = ""
     ): List<ReplyNode> {
         if (replies.isEmpty()) return emptyList()
+
+        synchronized(lock) {
+            val entry = cache[rootKey]
+            if (entry != null && entry.repliesCount == replies.size && entry.collapsedIds == collapsedIds) {
+                if (entry.fingerprint == computeFingerprint(replies)) {
+                    return entry.tree
+                }
+            }
+        }
 
         val allIds = HashSet<String>(replies.size)
         val replyById = HashMap<String, DiscussionPostReply>(replies.size)
@@ -1368,76 +1403,141 @@ object DiscussionTreeBuilder {
             }
         }
 
-        // Memoized single-pass descendant counts with cycle guard
+        // Iterative descendant counting using an explicit post-order stack
         val descendantCounts = HashMap<String, Int>(replies.size)
-        val visiting = HashSet<String>()
 
-        fun computeDescendants(id: String): Int {
-            descendantCounts[id]?.let { return it }
-            if (id in visiting) return 0 // Cycle detected; break recursion
-            visiting.add(id)
-            var count = 0
-            val children = childrenMap[id]
-            if (children != null) {
-                for (child in children) {
-                    count += 1 + computeDescendants(child.id)
-                }
-            }
-            visiting.remove(id)
-            descendantCounts[id] = count
-            return count
-        }
+        class DescendantFrame(
+            val id: String,
+            var nextChildIndex: Int = 0,
+            var accumulatedDescendants: Int = 0
+        )
+
+        val stack = ArrayList<DescendantFrame>()
+        val inStack = HashSet<String>()
 
         for (reply in replies) {
-            computeDescendants(reply.id)
-        }
+            if (descendantCounts.containsKey(reply.id)) continue
 
-        // Identify all nodes reachable from root candidates (to distinguish collapsed subtrees from disconnected cycles)
-        val reachableFromRoots = HashSet<String>(replies.size)
-        fun markReachable(id: String) {
-            if (reachableFromRoots.add(id)) {
-                childrenMap[id]?.forEach { markReachable(it.id) }
+            stack.add(DescendantFrame(reply.id))
+            inStack.add(reply.id)
+
+            while (stack.isNotEmpty()) {
+                val lastIndex = stack.size - 1
+                val frame = stack[lastIndex]
+                val children = childrenMap[frame.id]
+
+                if (children != null && frame.nextChildIndex < children.size) {
+                    val child = children[frame.nextChildIndex]
+                    frame.nextChildIndex++
+                    val childId = child.id
+
+                    if (childId in inStack) {
+                        frame.accumulatedDescendants += 1
+                    } else {
+                        val cached = descendantCounts[childId]
+                        if (cached != null) {
+                            frame.accumulatedDescendants += 1 + cached
+                        } else {
+                            inStack.add(childId)
+                            stack.add(DescendantFrame(childId))
+                        }
+                    }
+                } else {
+                    val finished = stack.removeAt(stack.size - 1)
+                    inStack.remove(finished.id)
+                    descendantCounts[finished.id] = finished.accumulatedDescendants
+
+                    if (stack.isNotEmpty()) {
+                        stack[stack.size - 1].accumulatedDescendants += 1 + finished.accumulatedDescendants
+                    }
+                }
             }
         }
+
+        // Iterative reachability pass from root candidates
+        val reachableFromRoots = HashSet<String>(replies.size)
+        val reachableStack = ArrayList<String>()
+
         for (root in rootCandidates) {
-            markReachable(root.id)
+            if (reachableFromRoots.add(root.id)) {
+                reachableStack.add(root.id)
+            }
         }
 
-        // Flatten with depth capping at 3 and cycle guard
+        while (reachableStack.isNotEmpty()) {
+            val currentId = reachableStack.removeAt(reachableStack.size - 1)
+            val children = childrenMap[currentId]
+            if (children != null) {
+                for (child in children) {
+                    if (reachableFromRoots.add(child.id)) {
+                        reachableStack.add(child.id)
+                    }
+                }
+            }
+        }
+
+        // Iterative preorder flattening with depth capping at 3 and cycle guard
         val result = ArrayList<ReplyNode>(replies.size)
-        val visited = HashSet<String>()
+        val visited = HashSet<String>(replies.size)
 
-        fun traverse(reply: DiscussionPostReply, depth: Int) {
-            if (reply.id in visited) return
-            visited.add(reply.id)
+        class TraversalItem(
+            val reply: DiscussionPostReply,
+            val depth: Int
+        )
 
-            val clampedDepth = depth.coerceAtMost(3)
-            val directChildren = childrenMap[reply.id] ?: emptyList()
-            val totalDescendants = descendantCounts[reply.id] ?: 0
+        val traversalStack = ArrayList<TraversalItem>()
 
-            result.add(ReplyNode(
-                reply = reply,
-                depth = clampedDepth,
-                childCount = directChildren.size,
-                totalDescendants = totalDescendants
-            ))
+        fun processTraversalStack() {
+            while (traversalStack.isNotEmpty()) {
+                val current = traversalStack.removeAt(traversalStack.size - 1)
+                if (current.reply.id in visited) continue
+                visited.add(current.reply.id)
 
-            if (reply.id !in collapsedIds) {
-                for (child in directChildren) {
-                    traverse(child, depth + 1)
+                val clampedDepth = current.depth.coerceAtMost(3)
+                val directChildren = childrenMap[current.reply.id] ?: emptyList()
+                val totalDescendants = descendantCounts[current.reply.id] ?: 0
+
+                result.add(ReplyNode(
+                    reply = current.reply,
+                    depth = clampedDepth,
+                    childCount = directChildren.size,
+                    totalDescendants = totalDescendants
+                ))
+
+                if (current.reply.id !in collapsedIds) {
+                    for (i in directChildren.indices.reversed()) {
+                        val child = directChildren[i]
+                        if (child.id !in visited) {
+                            traversalStack.add(TraversalItem(child, current.depth + 1))
+                        }
+                    }
                 }
             }
         }
 
         for (root in rootCandidates) {
-            traverse(root, 0)
+            if (root.id !in visited) {
+                traversalStack.add(TraversalItem(root, 0))
+                processTraversalStack()
+            }
         }
 
         // Cycle fallback: only replies in detached, rootless cycles
         for (reply in replies) {
             if (reply.id !in reachableFromRoots && reply.id !in visited) {
-                traverse(reply, 0)
+                traversalStack.add(TraversalItem(reply, 0))
+                processTraversalStack()
             }
+        }
+
+        synchronized(lock) {
+            if (cache.size >= 16) cache.clear()
+            cache[rootKey] = CacheEntry(
+                repliesCount = replies.size,
+                fingerprint = computeFingerprint(replies),
+                collapsedIds = collapsedIds,
+                tree = result
+            )
         }
 
         return result

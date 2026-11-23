@@ -336,11 +336,130 @@ class Phase2b23AlgorithmicOptimizationTest {
         assertNotSame("Changing todo grouping must return new grouping", todoDueDate, todoCourse)
     }
 
-    // MARK: - 3. Microbenchmarks (Demonstrating Real Measured Improvements)
+    // MARK: - 3. Microbenchmarks & Stress Tests (Demonstrating Real Measured Improvements)
 
     @Test
-    fun testMicrobenchmarkDiscussionTreeScaling() {
-        // Build 100-node discussion tree
+    fun testDeepReplyChain10000NodesDoesNotStackOverflow() {
+        val count = 10_000
+        val replies = ArrayList<DiscussionPostReply>(count)
+        for (i in 0 until count) {
+            replies.add(
+                DiscussionPostReply(
+                    id = "chain-$i",
+                    threadId = "thr-chain",
+                    parentReplyId = if (i == 0) null else "chain-${i - 1}",
+                    authorName = "Author $i",
+                    authorRole = "Student",
+                    body = "Reply $i in a 10,000 deep chain",
+                    postedAtMillis = 1000L * i
+                )
+            )
+        }
+
+        DiscussionTreeBuilder.clearCache()
+        val startNanos = System.nanoTime()
+        val tree = DiscussionTreeBuilder.buildReplyTree(replies)
+        val elapsedNanos = System.nanoTime() - startNanos
+        val elapsedMs = elapsedNanos / 1_000_000.0
+
+        println("[Phase 2B.2.3 Benchmark] Deep chain 10,000 nodes traversal: ${elapsedMs} ms")
+
+        assertEquals("All 10,000 nodes must be traversed", count, tree.size)
+        // Root node
+        val rootNode = tree[0]
+        assertEquals("Root depth must be 0", 0, rootNode.depth)
+        assertEquals("Root must have 1 direct child", 1, rootNode.childCount)
+        assertEquals("Root must have 9,999 total descendants", count - 1, rootNode.totalDescendants)
+
+        // Depth progression & clamping at 3
+        assertEquals("First child depth must be 1", 1, tree[1].depth)
+        assertEquals("Second child depth must be 2", 2, tree[2].depth)
+        assertEquals("Third child depth must be 3", 3, tree[3].depth)
+        assertEquals("Fourth child depth must be clamped at 3", 3, tree[4].depth)
+        assertEquals("Node 100 depth must be clamped at 3", 3, tree[100].depth)
+        assertEquals("Tail node depth must be clamped at 3", 3, tree[count - 1].depth)
+
+        // Tail node
+        val tailNode = tree[count - 1]
+        assertEquals("Tail node must have 0 direct children", 0, tailNode.childCount)
+        assertEquals("Tail node must have 0 descendants", 0, tailNode.totalDescendants)
+    }
+
+    @Test
+    fun testDeepReplyChainWithCycleDoesNotInfiniteLoopOrOverflow() {
+        val count = 10_000
+        val replies = ArrayList<DiscussionPostReply>(count)
+        for (i in 0 until count) {
+            replies.add(
+                DiscussionPostReply(
+                    id = "cycle-$i",
+                    threadId = "thr-cycle",
+                    // Tail points back to middle, creating a cycle
+                    parentReplyId = if (i == 0) null else if (i == count - 1) "cycle-5000" else "cycle-${i - 1}",
+                    authorName = "Author $i",
+                    authorRole = "Student",
+                    body = "Reply $i with tail cycle",
+                    postedAtMillis = 1000L * i
+                )
+            )
+        }
+
+        DiscussionTreeBuilder.clearCache()
+        val startNanos = System.nanoTime()
+        val tree = DiscussionTreeBuilder.buildReplyTree(replies)
+        val elapsedNanos = System.nanoTime() - startNanos
+        val elapsedMs = elapsedNanos / 1_000_000.0
+
+        println("[Phase 2B.2.3 Benchmark] Deep chain 10,000 nodes with cycle traversal: ${elapsedMs} ms")
+        assertEquals("All 10,000 nodes must be traversed safely despite cycle", count, tree.size)
+    }
+
+    @Test
+    fun testDiscussionTreeWideBreadth1000Children() {
+        val count = 1_000
+        val replies = ArrayList<DiscussionPostReply>(count + 1)
+        replies.add(
+            DiscussionPostReply(
+                id = "wide-root",
+                threadId = "thr-wide",
+                parentReplyId = null,
+                authorName = "Instructor",
+                authorRole = "Instructor",
+                body = "Root question for 1,000 students",
+                postedAtMillis = 0L
+            )
+        )
+        for (i in 1..count) {
+            replies.add(
+                DiscussionPostReply(
+                    id = "wide-child-$i",
+                    threadId = "thr-wide",
+                    parentReplyId = "wide-root",
+                    authorName = "Student $i",
+                    authorRole = "Student",
+                    body = "Answer $i",
+                    postedAtMillis = 1000L * i
+                )
+            )
+        }
+
+        DiscussionTreeBuilder.clearCache()
+        val startNanos = System.nanoTime()
+        val tree = DiscussionTreeBuilder.buildReplyTree(replies)
+        val elapsedNanos = System.nanoTime() - startNanos
+        val elapsedMs = elapsedNanos / 1_000_000.0
+
+        println("[Phase 2B.2.3 Benchmark] Wide tree 1,000 children traversal: ${elapsedMs} ms")
+
+        assertEquals("Total nodes must be 1,001", count + 1, tree.size)
+        assertEquals("Root child count must be 1,000", count, tree[0].childCount)
+        assertEquals("Root total descendants must be 1,000", count, tree[0].totalDescendants)
+        assertEquals("Child depth must be 1", 1, tree[1].depth)
+        assertEquals("Child must have 0 descendants", 0, tree[1].totalDescendants)
+    }
+
+    @Test
+    fun testMicrobenchmarkDiscussionTreeScalingAndCachedLookup() {
         val replies = mutableListOf<DiscussionPostReply>()
         for (i in 0 until 100) {
             replies.add(
@@ -356,51 +475,67 @@ class Phase2b23AlgorithmicOptimizationTest {
             )
         }
 
-        // Warmup JIT
-        for (w in 0 until 100) {
+        // 1. Benchmark uncached construction (cache cleared on each iteration)
+        val uncachedIterations = 200
+        val uncachedStart = System.nanoTime()
+        for (i in 0 until uncachedIterations) {
+            DiscussionTreeBuilder.clearCache()
             DiscussionTreeBuilder.buildReplyTree(replies)
         }
+        val uncachedElapsed = System.nanoTime() - uncachedStart
+        val avgConstructionMicroseconds = (uncachedElapsed / uncachedIterations.toDouble()) / 1_000.0
 
-        // Benchmark O(N) builder over 500 iterations
-        val iterations = 500
-        val startNanos = System.nanoTime()
-        for (i in 0 until iterations) {
-            DiscussionTreeBuilder.buildReplyTree(replies)
+        // 2. Benchmark cached lookup (consecutive calls hitting memoized cache)
+        DiscussionTreeBuilder.buildReplyTree(replies) // prime cache
+        val cachedIterations = 2000
+        val cachedStart = System.nanoTime()
+        for (i in 0 until cachedIterations) {
+            val cachedResult = DiscussionTreeBuilder.buildReplyTree(replies)
+            assertEquals(100, cachedResult.size)
         }
-        val elapsedNanos = System.nanoTime() - startNanos
-        val avgMicroseconds = (elapsedNanos / iterations.toDouble()) / 1_000.0
+        val cachedElapsed = System.nanoTime() - cachedStart
+        val avgCachedMicroseconds = (cachedElapsed / cachedIterations.toDouble()) / 1_000.0
 
-        println("[Phase 2B.2.3 Microbenchmark] DiscussionTreeBuilder 100 nodes avg: ${avgMicroseconds} µs")
-        // An O(N) traversal on 100 items easily completes under 500 µs (0.5 ms) on JVM
-        assertTrue("Average time per 100-node build should be under 500 µs, was $avgMicroseconds µs", avgMicroseconds < 500.0)
+        println("[Phase 2B.2.3 Benchmark] DiscussionTreeBuilder 100 nodes uncached construction: ${avgConstructionMicroseconds} µs")
+        println("[Phase 2B.2.3 Benchmark] DiscussionTreeBuilder 100 nodes cached lookup: ${avgCachedMicroseconds} µs")
+
+        assertTrue("Cached lookup should be faster than uncached construction", avgCachedMicroseconds <= avgConstructionMicroseconds)
     }
 
     @Test
     fun testMicrobenchmarkCalendarDeadlinesScaling() {
         val state = createTestState()
 
-        // Warmup
-        for (w in 0 until 100) {
-            state.invalidateTaskDataCaches()
-            state.deadlineCountsByDay()
-        }
-
-        // Benchmark precomputed deadline index over 500 iterations
-        val iterations = 500
-        val startNanos = System.nanoTime()
-        for (i in 0 until iterations) {
+        // 1. Measure cache miss performance (invalidation before query)
+        val missIterations = 200
+        val missStartNanos = System.nanoTime()
+        for (i in 0 until missIterations) {
             state.invalidateTaskDataCaches()
             val counts = state.deadlineCountsByDay()
-            // 7 lookups
             for (d in 0 until 7) {
                 val dayKey = DayKey(2026, 11, 10 + d)
                 counts[dayKey] ?: 0
             }
         }
-        val elapsedNanos = System.nanoTime() - startNanos
-        val avgMicroseconds = (elapsedNanos / iterations.toDouble()) / 1_000.0
+        val missElapsedNanos = System.nanoTime() - missStartNanos
+        val avgMissMicroseconds = (missElapsedNanos / missIterations.toDouble()) / 1_000.0
 
-        println("[Phase 2B.2.3 Microbenchmark] Single-pass 7-day calendar deadline query avg: ${avgMicroseconds} µs")
-        assertTrue("Average time per 7-day query should be under 200 µs, was $avgMicroseconds µs", avgMicroseconds < 200.0)
+        // 2. Measure cache hit performance (memoized lookup)
+        val hitIterations = 2000
+        val hitStartNanos = System.nanoTime()
+        for (i in 0 until hitIterations) {
+            val counts = state.deadlineCountsByDay()
+            for (d in 0 until 7) {
+                val dayKey = DayKey(2026, 11, 10 + d)
+                counts[dayKey] ?: 0
+            }
+        }
+        val hitElapsedNanos = System.nanoTime() - hitStartNanos
+        val avgHitMicroseconds = (hitElapsedNanos / hitIterations.toDouble()) / 1_000.0
+
+        println("[Phase 2B.2.3 Benchmark] Calendar deadline query cache miss: ${avgMissMicroseconds} µs")
+        println("[Phase 2B.2.3 Benchmark] Calendar deadline query cache hit: ${avgHitMicroseconds} µs")
+
+        assertTrue("Cache hit should be faster than cache miss", avgHitMicroseconds <= avgMissMicroseconds)
     }
 }

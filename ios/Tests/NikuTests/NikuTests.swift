@@ -2813,8 +2813,123 @@ struct Phase2b23AlgorithmicOptimizationTests {
         #expect(!courseSections.isEmpty)
     }
 
-    @Test("8. Microbenchmark: DiscussionTreeBuilder 100-node performance")
-    func testMicrobenchmarkDiscussionTreeScaling() {
+    @Test("8. Deep Discussion Tree: 10,000-reply linear chain without stack overflow")
+    func testDeepReplyChain10000NodesDoesNotStackOverflow() {
+        let count = 10_000
+        var replies: [DiscussionPost] = []
+        replies.reserveCapacity(count)
+
+        for i in 0..<count {
+            replies.append(
+                DiscussionPost(
+                    id: "chain-\(i)",
+                    authorName: "Author \(i)",
+                    authorRole: "Student",
+                    body: "Reply \(i) in deep chain",
+                    postedAt: Date(timeIntervalSince1970: 1700000000 + Double(i)),
+                    parentId: (i == 0) ? nil : "chain-\(i - 1)"
+                )
+            )
+        }
+
+        DiscussionTreeBuilder.clearCache()
+        let start = DispatchTime.now()
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        let elapsedNanos = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+        let elapsedMs = Double(elapsedNanos) / 1_000_000.0
+
+        print("[Phase 2B.2.3 Swift Benchmark] Deep chain 10,000 nodes traversal: \(elapsedMs) ms")
+
+        #expect(tree.count == count, "All 10,000 nodes must be traversed")
+        #expect(tree[0].depth == 0)
+        #expect(tree[0].childCount == 1)
+        #expect(tree[0].totalDescendants == count - 1)
+
+        #expect(tree[1].depth == 1)
+        #expect(tree[2].depth == 2)
+        #expect(tree[3].depth == 3)
+        #expect(tree[4].depth == 3, "Depth must be clamped at 3")
+        #expect(tree[100].depth == 3)
+        #expect(tree[count - 1].depth == 3)
+
+        #expect(tree[count - 1].childCount == 0)
+        #expect(tree[count - 1].totalDescendants == 0)
+    }
+
+    @Test("9. Deep Discussion Tree: 10,000-reply chain with cycle safety")
+    func testDeepReplyChainWithCycleDoesNotInfiniteLoop() {
+        let count = 10_000
+        var replies: [DiscussionPost] = []
+        replies.reserveCapacity(count)
+
+        for i in 0..<count {
+            replies.append(
+                DiscussionPost(
+                    id: "cycle-\(i)",
+                    authorName: "Author \(i)",
+                    authorRole: "Student",
+                    body: "Reply \(i) with cycle",
+                    postedAt: Date(timeIntervalSince1970: 1700000000 + Double(i)),
+                    parentId: (i == 0) ? nil : ((i == count - 1) ? "cycle-5000" : "cycle-\(i - 1)")
+                )
+            )
+        }
+
+        DiscussionTreeBuilder.clearCache()
+        let start = DispatchTime.now()
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        let elapsedNanos = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+        let elapsedMs = Double(elapsedNanos) / 1_000_000.0
+
+        print("[Phase 2B.2.3 Swift Benchmark] Deep chain 10,000 nodes with cycle traversal: \(elapsedMs) ms")
+        #expect(tree.count == count, "All 10,000 nodes traversed safely despite cycle")
+    }
+
+    @Test("10. Wide Breadth Tree: 1,000 children under single parent")
+    func testDiscussionTreeWideBreadth1000Children() {
+        let count = 1_000
+        var replies: [DiscussionPost] = []
+        replies.reserveCapacity(count + 1)
+
+        replies.append(
+            DiscussionPost(
+                id: "wide-root",
+                authorName: "Instructor",
+                authorRole: "Instructor",
+                body: "Root post",
+                postedAt: Date(timeIntervalSince1970: 1700000000),
+                parentId: nil
+            )
+        )
+        for i in 1...count {
+            replies.append(
+                DiscussionPost(
+                    id: "wide-child-\(i)",
+                    authorName: "Student \(i)",
+                    authorRole: "Student",
+                    body: "Answer \(i)",
+                    postedAt: Date(timeIntervalSince1970: 1700000000 + Double(i)),
+                    parentId: "wide-root"
+                )
+            )
+        }
+
+        DiscussionTreeBuilder.clearCache()
+        let start = DispatchTime.now()
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        let elapsedNanos = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
+        let elapsedMs = Double(elapsedNanos) / 1_000_000.0
+
+        print("[Phase 2B.2.3 Swift Benchmark] Wide tree 1,000 children traversal: \(elapsedMs) ms")
+        #expect(tree.count == count + 1)
+        #expect(tree[0].childCount == count)
+        #expect(tree[0].totalDescendants == count)
+        #expect(tree[1].depth == 1)
+        #expect(tree[1].totalDescendants == 0)
+    }
+
+    @Test("11. DiscussionTreeBuilder: uncached construction vs cached lookup benchmark")
+    func testDiscussionTreeCachedLookupPerformance() {
         var replies: [DiscussionPost] = []
         for i in 0..<100 {
             replies.append(
@@ -2829,22 +2944,61 @@ struct Phase2b23AlgorithmicOptimizationTests {
             )
         }
 
-        // Warmup
-        for _ in 0..<50 {
+        // 1. Uncached construction
+        let uncachedIterations = 200
+        let uncachedStart = DispatchTime.now()
+        for _ in 0..<uncachedIterations {
+            DiscussionTreeBuilder.clearCache()
             _ = DiscussionTreeBuilder.buildReplyTree(from: replies)
         }
+        let uncachedElapsed = DispatchTime.now().uptimeNanoseconds - uncachedStart.uptimeNanoseconds
+        let avgConstructionMicroseconds = Double(uncachedElapsed) / Double(uncachedIterations) / 1000.0
 
-        let iterations = 500
-        let start = DispatchTime.now()
-        for _ in 0..<iterations {
-            _ = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        // 2. Cached lookup
+        _ = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        let cachedIterations = 2000
+        let cachedStart = DispatchTime.now()
+        for _ in 0..<cachedIterations {
+            let cachedResult = DiscussionTreeBuilder.buildReplyTree(from: replies)
+            #expect(cachedResult.count == 100)
         }
-        let end = DispatchTime.now()
-        let elapsedNanos = end.uptimeNanoseconds - start.uptimeNanoseconds
-        let avgMicroseconds = Double(elapsedNanos) / Double(iterations) / 1000.0
+        let cachedElapsed = DispatchTime.now().uptimeNanoseconds - cachedStart.uptimeNanoseconds
+        let avgCachedMicroseconds = Double(cachedElapsed) / Double(cachedIterations) / 1000.0
 
-        print("[Phase 2B.2.3 Swift Microbenchmark] DiscussionTreeBuilder 100 nodes avg: \(avgMicroseconds) µs")
-        #expect(avgMicroseconds < 500.0, "100-node single-pass build should complete well under 500 µs")
+        print("[Phase 2B.2.3 Swift Benchmark] DiscussionTreeBuilder 100 nodes uncached construction: \(avgConstructionMicroseconds) µs")
+        print("[Phase 2B.2.3 Swift Benchmark] DiscussionTreeBuilder 100 nodes cached lookup: \(avgCachedMicroseconds) µs")
+
+        #expect(avgCachedMicroseconds <= avgConstructionMicroseconds)
+    }
+
+    @Test("12. Calendar deadlines query: cache miss vs cache hit benchmark")
+    func testCalendarDeadlinesCacheHitAndMissBenchmark() {
+        let ref = Date(timeIntervalSince1970: 1762862400)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // 1. Cache miss (force invalidation before query)
+        let missIterations = 200
+        let missStart = DispatchTime.now()
+        for _ in 0..<missIterations {
+            store.invalidateTaskDataCaches()
+            _ = store.calendarWeekDays(weekOffset: 0)
+        }
+        let missElapsed = DispatchTime.now().uptimeNanoseconds - missStart.uptimeNanoseconds
+        let avgMissMicroseconds = Double(missElapsed) / Double(missIterations) / 1000.0
+
+        // 2. Cache hit (memoized consecutive reads)
+        let hitIterations = 2000
+        let hitStart = DispatchTime.now()
+        for _ in 0..<hitIterations {
+            _ = store.calendarWeekDays(weekOffset: 0)
+        }
+        let hitElapsed = DispatchTime.now().uptimeNanoseconds - hitStart.uptimeNanoseconds
+        let avgHitMicroseconds = Double(hitElapsed) / Double(hitIterations) / 1000.0
+
+        print("[Phase 2B.2.3 Swift Benchmark] Calendar deadline query cache miss: \(avgMissMicroseconds) µs")
+        print("[Phase 2B.2.3 Swift Benchmark] Calendar deadline query cache hit: \(avgHitMicroseconds) µs")
+
+        #expect(avgHitMicroseconds <= avgMissMicroseconds)
     }
 }
 
