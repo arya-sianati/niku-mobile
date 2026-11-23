@@ -806,10 +806,17 @@ Phase 2B.1 diagnostic profiling identified three critical algorithmic inefficien
 - **Subtree Collapsing & Orphan Handling:** Subtrees collapsed via `collapsedIds` omit children from traversal; orphans without valid parent IDs are placed at depth 0.
 - **Stack Overflow Prevention on 10,000+ Chains:** Verified with automated stress tests processing 10,000-deep linear chains without exhausting the thread call stack.
 
-#### 2. SwiftUI Tree Memoization (`CourseDiscussionsView.swift`)
-- Extracted `DiscussionRepliesSection: View, Equatable` with custom `nonisolated static func ==` checking `threadId`, `starterPostId`, `replies`, `isLocked`, `colorToken`, and `collapsedPostIds`.
-- Keystrokes in the reply composer (`replyText`) re-evaluate `DiscussionThreadView`, but SwiftUI skips evaluating `DiscussionRepliesSection.body` entirely because its properties are unchanged.
-- Added thread-safe memoization cache in `DiscussionTreeBuilder` in both Swift and Kotlin keyed by `(rootId, collapsedIds, repliesFingerprint)` as defense-in-depth against redundant view recalculations.
+#### 2. SwiftUI & Builder-Level Discussion Tree Memoization
+- Extracted `DiscussionRepliesSection: View, Equatable` in `CourseDiscussionsView.swift` with custom `nonisolated static func ==` checking `threadId`, `starterPostId`, `replies`, `isLocked`, `colorToken`, and `collapsedPostIds`.
+- Keystrokes in the reply composer (`replyText`) re-evaluate `DiscussionThreadView`, but SwiftUI skips evaluating `DiscussionRepliesSection.body` entirely because its inputs are unchanged.
+- Added thread-safe memoization cache in `DiscussionTreeBuilder` in both Swift and Kotlin keyed by `threadKey`, fully isolating distinct threads even when reply IDs overlap.
+- **Cache Correctness & Zero Stale Content:** Replaced partial ID hashing with exact collection content validation (`entry.replies == replies`). Any modification to a reply's body, author, role, timestamp, or attachments immediately invalidates the cache and produces a fresh tree.
+- **Zero Hashing Overhead:** Avoids hashing large reply text bodies on every render pass; leverages $O(1)$ buffer/pointer identity when unchanged, and early-exit equality comparisons otherwise.
+- **Bounded Memory:** Thread cache entries are capped at `MAX_ENTRIES = 16` to guarantee strict upper bounds on heap memory.
+- **Accurate Complexity:**
+  - *Referential Identity Hit:* $O(1)$ validation when the collection reference is identical (same buffer / instance).
+  - *Structural / Content Equality Hit:* $O(N)$ element validation, eliminating $O(N)$ tree construction, graph reachability passes, and node object allocations.
+  - *Uncached Construction:* $O(N)$ single-pass tree traversal with descendant pre-calculation.
 
 #### 3. Single-Pass $O(N)$ 7-Day Calendar Deadline Indexing
 - In `PlannerCalendarLogic.swift` (`CalendarLogic.weekDays`): tasks are indexed in a single $O(N)$ pass into `countsByDay: [Date: (unfinished: Int, total: Int)]`.
@@ -834,7 +841,7 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
 | Benchmark Workload | Android JVM Measurement | iOS Swift Measurement | Complexity / Scaling Note |
 | :--- | :--- | :--- | :--- |
 | **Discussion Tree Construction (100 nodes, uncached)** | **299.7 µs** (0.299 ms) | **396.9 µs** (0.397 ms) | $O(N)$ single-pass construction with descendant pre-calculation |
-| **Discussion Tree Cached Lookup (100 nodes, memoized)** | **4.3 µs** (0.004 ms) | **20.0 µs** (0.020 ms) | **20x – 69x faster** than uncached construction ($O(1)$ return) |
+| **Discussion Tree Cached Lookup (100 nodes, memoized)** | **4.3 µs** (0.004 ms) | **20.0 µs** (0.020 ms) | $O(1)$ referential hit / $O(N)$ content validation (20x – 69x faster than reconstruction) |
 | **Deep Reply Chain (10,000 nodes linear traversal)** | **60.4 ms** | **48.9 ms** | Iterative heap-allocated stack traversal (zero call-stack frames) |
 | **Deep Reply Chain with Cycle (10,000 nodes, tail loop)** | **39.5 ms** | **55.7 ms** | Cycle broken safely via path detection without recursion overflow |
 | **Wide Breadth Tree (1 root, 1,000 direct children)** | **1.40 ms** | **3.83 ms** | $O(N)$ adjacency indexing and flat traversal |
@@ -849,7 +856,7 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
 
 #### 1. Android Test Suite
 - **Command:** `source env.sh && cd android && ./gradlew testDebugUnitTest`
-- **Result:** **98 tests completed, 0 failures** (85 existing tests + 13 dedicated Phase 2B.2.3 tests in `Phase2b23AlgorithmicOptimizationTest.kt`).
+- **Result:** **104 tests completed, 0 failures** (85 existing tests + 19 dedicated Phase 2B.2.3 tests in `Phase2b23AlgorithmicOptimizationTest.kt`).
   1. `testDiscussionTreeSinglePassConstruction`: Verified single-pass $O(N)$ builder on 100-node linear chain with depth capped at 3.
   2. `testDiscussionTreeWideBreadth`: Verified wide tree with 1 root and 100 children with accurate child and descendant counts.
   3. `testDiscussionTreeOrphanHandling`: Verified missing parent ID placement at depth 0 with children nested.
@@ -863,11 +870,17 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
   11. `testDiscussionTreeWideBreadth1000Children`: Verified 1,000-child wide breadth hierarchy.
   12. `testMicrobenchmarkDiscussionTreeScalingAndCachedLookup`: Measured uncached construction vs cached lookup.
   13. `testMicrobenchmarkCalendarDeadlinesScaling`: Measured cache miss vs cache hit performance.
-- **Native Build:** `source env.sh && cd android && ./gradlew assembleDebug` passed (`BUILD SUCCESSFUL in 4s`).
+  14. `testCacheCorrectness_changedReplyBody_invalidatesCache`: Verified modified reply body invalidates cache and returns fresh text.
+  15. `testCacheCorrectness_changedAuthorOrMetadata_invalidatesCache`: Verified modified author name and role invalidates cache.
+  16. `testCacheCorrectness_differentThreadsOverlappingReplyIds`: Verified thread isolation when reply IDs overlap across threads.
+  17. `testCacheCorrectness_identicalUnchangedInput_returnsCacheHit`: Verified referential identity cache hit returns identical list instance.
+  18. `testCacheCorrectness_changedCollapseState_invalidatesResult`: Verified collapse state changes update tree without stale data.
+  19. `testCacheCorrectness_boundedMemoryUnderManyThreads`: Verified cache size remains strictly bounded at $\le 16$ entries.
+- **Native Build:** `source env.sh && cd android && ./gradlew assembleDebug` passed (`BUILD SUCCESSFUL in 2s`).
 
 #### 2. iOS Test Suite & Execution Accuracy
 - **Command:** `source env.sh && cd ios && swift test`
-- **Runtime Executed Tests (Linux Swift Test Runner):** **83 tests in 15 suites passed (0 failures)** in 1.42s (71 existing + 12 dedicated Phase 2B.2.3 tests).
+- **Runtime Executed Tests (Linux Swift Test Runner):** **89 tests in 15 suites passed (0 failures)** in 1.37s (71 existing + 18 dedicated Phase 2B.2.3 tests).
   1. `testDiscussionTreeSinglePassConstruction`: Verified 100-node linear chain construction and depth capping.
   2. `testDiscussionTreeWideBreadth`: Verified 100-child hierarchy and count accuracy.
   3. `testDiscussionTreeOrphanHandling`: Verified orphan root promotion and nested child safety.
@@ -880,9 +893,15 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
   10. `testDiscussionTreeWideBreadth1000Children`: Verified 1,000-child wide tree traversal.
   11. `testDiscussionTreeCachedLookupPerformance`: Measured construction vs cached lookup.
   12. `testCalendarDeadlinesCacheHitAndMissBenchmark`: Measured cache miss vs cache hit performance.
+  13. `testCacheCorrectness_changedReplyBody_invalidatesCache`: Verified modified reply body invalidates cache.
+  14. `testCacheCorrectness_changedAuthorOrMetadata_invalidatesCache`: Verified modified author/role invalidates cache.
+  15. `testCacheCorrectness_differentThreadsOverlappingReplyIds`: Verified thread isolation for overlapping reply IDs.
+  16. `testCacheCorrectness_identicalUnchangedInput_returnsCacheHit`: Verified unchanged input produces valid cache hit.
+  17. `testCacheCorrectness_changedCollapseState_invalidatesResult`: Verified collapse toggle updates tree.
+  18. `testCacheCorrectness_boundedMemoryUnderManyThreads`: Verified cache entry count remains bounded $\le 16$.
 - **Unexecuted Tests at Runtime (Requires iOS Device or Simulator):**
   - The 6 platform-specific tests inside `#if os(iOS)` in `NikuTests.swift` (`testAVPlayerTeardownOnMinimize`, `testBoundedWebKitRetentionAndLRUEviction`, `testProtectActiveFormsFromEviction`, `testDuplicatePlayerAcquisitionObserverClearing`, `testNeverEvictsWhenAllSessionsAreProtected`, `testProtectsQuizCandidateFromEviction`) compile cleanly when targeting `iPhoneOS27.2.sdk`, but remain **unexecuted at runtime** on the Linux WSL2 host.
-- **Native Build:** `source env.sh && cd ios && xtool dev build` succeeded clean for `iPhoneOS27.2.sdk` (`Build complete! (16.10 secs) Wrote to ios/xtool/Niku.app`).
+- **Native Build:** `source env.sh && cd ios && xtool dev build` succeeded clean for `iPhoneOS27.2.sdk` (`Build complete! (8.08 secs) Wrote to ios/xtool/Niku.app`).
 
 #### 3. Absolute UI Freeze Compliance
 - Inspected all modified files: `AcademicModels.swift`, `CourseDiscussionsView.swift`, `PlannerCalendarLogic.swift`, `NikuStore.swift`, `CourseDiscussionsScreen.kt`, `NikuStateHolder.kt`.

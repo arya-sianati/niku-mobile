@@ -541,40 +541,65 @@ public enum DiscussionTreeBuilder {
     private final class CacheBox: @unchecked Sendable {
         private let lock = NSLock()
         private var entries: [String: CacheEntry] = [:]
+        private let maxEntries = 16
 
         private struct CacheEntry {
-            let repliesCount: Int
-            let fingerprint: Int
+            let threadKey: String
+            let rootId: String?
             let collapsedIds: Set<String>
+            let replies: [DiscussionPost]
             let tree: [DiscussionReplyNode]
         }
 
-        func get(rootId: String?, replies: [DiscussionPost], collapsedIds: Set<String>) -> [DiscussionReplyNode]? {
+        func get(
+            threadKey: String,
+            rootId: String?,
+            replies: [DiscussionPost],
+            collapsedIds: Set<String>
+        ) -> [DiscussionReplyNode]? {
             lock.lock()
             defer { lock.unlock() }
-            let key = rootId ?? ""
-            guard let entry = entries[key],
-                  entry.repliesCount == replies.count,
-                  entry.collapsedIds == collapsedIds else {
+
+            guard let entry = entries[threadKey] else {
                 return nil
             }
-            if entry.fingerprint == computeFingerprint(replies) {
+
+            guard entry.rootId == rootId,
+                  entry.collapsedIds == collapsedIds,
+                  entry.replies.count == replies.count else {
+                return nil
+            }
+
+            // Exact content equality: in Swift, [DiscussionPost] == [DiscussionPost]
+            // checks buffer pointer identity in O(1) first, falling back to element-by-element
+            // equality. This guarantees zero stale reply content (body, author, timestamp, attachments)
+            // without unnecessarily computing cryptographic or string hashes over large text bodies.
+            if entry.replies == replies {
                 return entry.tree
             }
+
             return nil
         }
 
-        func set(rootId: String?, replies: [DiscussionPost], collapsedIds: Set<String>, tree: [DiscussionReplyNode]) {
+        func set(
+            threadKey: String,
+            rootId: String?,
+            replies: [DiscussionPost],
+            collapsedIds: Set<String>,
+            tree: [DiscussionReplyNode]
+        ) {
             lock.lock()
             defer { lock.unlock() }
-            let key = rootId ?? ""
-            if entries.count >= 16 {
+
+            if entries.count >= maxEntries {
                 entries.removeAll()
             }
-            entries[key] = CacheEntry(
-                repliesCount: replies.count,
-                fingerprint: computeFingerprint(replies),
+
+            entries[threadKey] = CacheEntry(
+                threadKey: threadKey,
+                rootId: rootId,
                 collapsedIds: collapsedIds,
+                replies: replies,
                 tree: tree
             )
         }
@@ -585,14 +610,10 @@ public enum DiscussionTreeBuilder {
             entries.removeAll()
         }
 
-        private func computeFingerprint(_ replies: [DiscussionPost]) -> Int {
-            var hasher = Hasher()
-            hasher.combine(replies.count)
-            for reply in replies {
-                hasher.combine(reply.id)
-                hasher.combine(reply.parentId)
-            }
-            return hasher.finalize()
+        func entryCount() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return entries.count
         }
     }
 
@@ -602,17 +623,24 @@ public enum DiscussionTreeBuilder {
         cache.clear()
     }
 
+    public static var cacheEntryCount: Int {
+        cache.entryCount()
+    }
+
     /// Builds an ordered, flattened hierarchy of discussion reply nodes in O(N) time.
     /// Preserves threading order, caps visual depth at 3, handles orphaned nodes safely at depth 0,
     /// and breaks malformed parent-child cycles without recursion using explicit heap-allocated stacks.
     public static func buildReplyTree(
         from replies: [DiscussionPost],
         rootId: String? = nil,
+        threadId: String? = nil,
         collapsedIds: Set<String> = []
     ) -> [DiscussionReplyNode] {
         guard !replies.isEmpty else { return [] }
 
-        if let cached = cache.get(rootId: rootId, replies: replies, collapsedIds: collapsedIds) {
+        let threadKey = threadId ?? rootId ?? replies.first(where: { $0.parentId == nil })?.id ?? replies.first?.id ?? ""
+
+        if let cached = cache.get(threadKey: threadKey, rootId: rootId, replies: replies, collapsedIds: collapsedIds) {
             return cached
         }
 
@@ -772,7 +800,7 @@ public enum DiscussionTreeBuilder {
             }
         }
 
-        cache.set(rootId: rootId, replies: replies, collapsedIds: collapsedIds, tree: result)
+        cache.set(threadKey: threadKey, rootId: rootId, replies: replies, collapsedIds: collapsedIds, tree: result)
         return result
     }
 }

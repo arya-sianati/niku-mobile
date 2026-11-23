@@ -1336,14 +1336,15 @@ private data class ReplyTarget(
 
 object DiscussionTreeBuilder {
     private data class CacheEntry(
-        val repliesCount: Int,
-        val fingerprint: Long,
+        val threadKey: String,
         val collapsedIds: Set<String>,
+        val replies: List<DiscussionPostReply>,
         val tree: List<ReplyNode>
     )
 
     private val cache = HashMap<String, CacheEntry>()
     private val lock = Any()
+    private const val MAX_ENTRIES = 16
 
     fun clearCache() {
         synchronized(lock) {
@@ -1351,13 +1352,10 @@ object DiscussionTreeBuilder {
         }
     }
 
-    private fun computeFingerprint(replies: List<DiscussionPostReply>): Long {
-        var h = 1125899906842597L
-        for (r in replies) {
-            h = 31L * h + r.id.hashCode()
-            h = 31L * h + (r.parentReplyId?.hashCode() ?: 0)
+    fun cacheEntryCount(): Int {
+        synchronized(lock) {
+            return cache.size
         }
-        return h
     }
 
     /**
@@ -1368,14 +1366,25 @@ object DiscussionTreeBuilder {
     fun buildReplyTree(
         replies: List<DiscussionPostReply>,
         collapsedIds: Set<String> = emptySet(),
-        rootKey: String = ""
+        threadId: String? = null
     ): List<ReplyNode> {
         if (replies.isEmpty()) return emptyList()
 
+        val threadKey = threadId
+            ?: replies.firstOrNull()?.threadId
+            ?: replies.firstOrNull { it.parentReplyId == null }?.id
+            ?: replies.first().id
+
         synchronized(lock) {
-            val entry = cache[rootKey]
-            if (entry != null && entry.repliesCount == replies.size && entry.collapsedIds == collapsedIds) {
-                if (entry.fingerprint == computeFingerprint(replies)) {
+            val entry = cache[threadKey]
+            if (entry != null && entry.collapsedIds == collapsedIds && entry.replies.size == replies.size) {
+                // 1. O(1) referential identity check: if same List instance, return cached tree immediately
+                if (entry.replies === replies) {
+                    return entry.tree
+                }
+                // 2. Exact content equality: in Kotlin, data class List equality verifies all properties
+                // (id, author, body, timestamp, parentId) without unnecessary string hashing over large text bodies.
+                if (entry.replies == replies) {
                     return entry.tree
                 }
             }
@@ -1531,11 +1540,11 @@ object DiscussionTreeBuilder {
         }
 
         synchronized(lock) {
-            if (cache.size >= 16) cache.clear()
-            cache[rootKey] = CacheEntry(
-                repliesCount = replies.size,
-                fingerprint = computeFingerprint(replies),
+            if (cache.size >= MAX_ENTRIES) cache.clear()
+            cache[threadKey] = CacheEntry(
+                threadKey = threadKey,
                 collapsedIds = collapsedIds,
+                replies = replies,
                 tree = result
             )
         }

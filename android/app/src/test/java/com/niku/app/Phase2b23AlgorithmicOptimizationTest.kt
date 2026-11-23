@@ -538,4 +538,107 @@ class Phase2b23AlgorithmicOptimizationTest {
 
         assertTrue("Cache hit should be faster than cache miss", avgHitMicroseconds <= avgMissMicroseconds)
     }
+
+    // MARK: - 4. Cache Correctness & Safety Regressions
+
+    @Test
+    fun testCacheCorrectness_changedReplyBody_invalidatesCache() {
+        DiscussionTreeBuilder.clearCache()
+        val r0 = DiscussionPostReply(id = "r-0", threadId = "thr-body", parentReplyId = null, authorName = "Alice", body = "Original root", postedAtMillis = 1000L)
+        val r1 = DiscussionPostReply(id = "r-1", threadId = "thr-body", parentReplyId = "r-0", authorName = "Bob", body = "Initial comment body", postedAtMillis = 2000L)
+
+        val tree1 = DiscussionTreeBuilder.buildReplyTree(listOf(r0, r1))
+        assertEquals("Initial comment body", tree1[1].reply.body)
+
+        // Modify body of r1 only (identical IDs and hierarchy)
+        val r1Updated = r1.copy(body = "Edited comment body with new academic citations")
+        val tree2 = DiscussionTreeBuilder.buildReplyTree(listOf(r0, r1Updated))
+
+        assertEquals("Cache must never return stale reply body", "Edited comment body with new academic citations", tree2[1].reply.body)
+        assertNotSame("Modified body must produce fresh tree", tree1, tree2)
+    }
+
+    @Test
+    fun testCacheCorrectness_changedAuthorOrMetadata_invalidatesCache() {
+        DiscussionTreeBuilder.clearCache()
+        val r0 = DiscussionPostReply(id = "r-0", threadId = "thr-meta", parentReplyId = null, authorName = "Alice", authorRole = "Student", body = "Discussion topic", postedAtMillis = 1000L)
+        val r1 = DiscussionPostReply(id = "r-1", threadId = "thr-meta", parentReplyId = "r-0", authorName = "Bob", authorRole = "Student", body = "Peer response", postedAtMillis = 2000L)
+
+        val tree1 = DiscussionTreeBuilder.buildReplyTree(listOf(r0, r1))
+        assertEquals("Student", tree1[1].reply.authorRole)
+        assertEquals("Bob", tree1[1].reply.authorName)
+
+        // Modify author role and timestamp (e.g. promoted to TA, updated time)
+        val r1Promoted = r1.copy(authorName = "Robert", authorRole = "TA", postedAtMillis = 3000L)
+        val tree2 = DiscussionTreeBuilder.buildReplyTree(listOf(r0, r1Promoted))
+
+        assertEquals("Cache must reflect updated author name", "Robert", tree2[1].reply.authorName)
+        assertEquals("Cache must reflect updated author role", "TA", tree2[1].reply.authorRole)
+        assertEquals("Cache must reflect updated timestamp", 3000L, tree2[1].reply.postedAtMillis)
+    }
+
+    @Test
+    fun testCacheCorrectness_differentThreadsOverlappingReplyIds() {
+        DiscussionTreeBuilder.clearCache()
+        val replyA = DiscussionPostReply(id = "shared-reply-id", threadId = "thread-alpha", parentReplyId = null, authorName = "Student Alpha", body = "Alpha Discussion Content", postedAtMillis = 1000L)
+        val replyB = DiscussionPostReply(id = "shared-reply-id", threadId = "thread-beta", parentReplyId = null, authorName = "Student Beta", body = "Beta Discussion Content", postedAtMillis = 2000L)
+
+        val treeA1 = DiscussionTreeBuilder.buildReplyTree(listOf(replyA), threadId = "thread-alpha")
+        assertEquals("Alpha Discussion Content", treeA1[0].reply.body)
+
+        val treeB = DiscussionTreeBuilder.buildReplyTree(listOf(replyB), threadId = "thread-beta")
+        assertEquals("Beta Discussion Content", treeB[0].reply.body)
+
+        // Query thread Alpha again: must return Alpha content, not polluted by Beta
+        val treeA2 = DiscussionTreeBuilder.buildReplyTree(listOf(replyA), threadId = "thread-alpha")
+        assertEquals("Thread Alpha must retain its own cached tree", "Alpha Discussion Content", treeA2[0].reply.body)
+        assertSame("Unchanged thread Alpha query must hit cache", treeA1, treeA2)
+    }
+
+    @Test
+    fun testCacheCorrectness_identicalUnchangedInput_returnsCacheHit() {
+        DiscussionTreeBuilder.clearCache()
+        val r0 = DiscussionPostReply(id = "r-0", threadId = "thr-hit", parentReplyId = null, authorName = "Alice", body = "Question", postedAtMillis = 1000L)
+        val r1 = DiscussionPostReply(id = "r-1", threadId = "thr-hit", parentReplyId = "r-0", authorName = "Bob", body = "Answer", postedAtMillis = 2000L)
+        val replies = listOf(r0, r1)
+
+        val tree1 = DiscussionTreeBuilder.buildReplyTree(replies)
+        val tree2 = DiscussionTreeBuilder.buildReplyTree(replies)
+
+        assertSame("Identical input instance must return identical cached tree instance", tree1, tree2)
+    }
+
+    @Test
+    fun testCacheCorrectness_changedCollapseState_invalidatesResult() {
+        DiscussionTreeBuilder.clearCache()
+        val root = DiscussionPostReply(id = "root", threadId = "thr-col", parentReplyId = null, authorName = "Prof", body = "Lecture question", postedAtMillis = 0L)
+        val c1 = DiscussionPostReply(id = "c1", threadId = "thr-col", parentReplyId = "root", authorName = "S1", body = "Ans 1", postedAtMillis = 10L)
+        val c2 = DiscussionPostReply(id = "c2", threadId = "thr-col", parentReplyId = "root", authorName = "S2", body = "Ans 2", postedAtMillis = 20L)
+        val replies = listOf(root, c1, c2)
+
+        val treeExpanded = DiscussionTreeBuilder.buildReplyTree(replies, collapsedIds = emptySet())
+        assertEquals(3, treeExpanded.size)
+
+        val treeCollapsed = DiscussionTreeBuilder.buildReplyTree(replies, collapsedIds = setOf("root"))
+        assertEquals(1, treeCollapsed.size)
+        assertEquals("root", treeCollapsed[0].reply.id)
+
+        val treeExpandedAgain = DiscussionTreeBuilder.buildReplyTree(replies, collapsedIds = emptySet())
+        assertEquals(3, treeExpandedAgain.size)
+    }
+
+    @Test
+    fun testCacheCorrectness_boundedMemoryUnderManyThreads() {
+        DiscussionTreeBuilder.clearCache()
+        // Generate 25 distinct threads (exceeding MAX_ENTRIES = 16)
+        for (t in 0 until 25) {
+            val r0 = DiscussionPostReply(id = "r-$t-0", threadId = "thr-scale-$t", parentReplyId = null, authorName = "Author $t", body = "Question $t", postedAtMillis = 1000L * t)
+            val r1 = DiscussionPostReply(id = "r-$t-1", threadId = "thr-scale-$t", parentReplyId = "r-$t-0", authorName = "Reply $t", body = "Answer $t", postedAtMillis = 1000L * t + 1)
+            val tree = DiscussionTreeBuilder.buildReplyTree(listOf(r0, r1), threadId = "thr-scale-$t")
+            assertEquals(2, tree.size)
+        }
+
+        val entries = DiscussionTreeBuilder.cacheEntryCount()
+        assertTrue("Cache size must remain bounded at <= 16, was $entries", entries <= 16)
+    }
 }

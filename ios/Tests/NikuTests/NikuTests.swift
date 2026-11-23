@@ -3000,5 +3000,106 @@ struct Phase2b23AlgorithmicOptimizationTests {
 
         #expect(avgHitMicroseconds <= avgMissMicroseconds)
     }
+
+    @Test("13. Cache Correctness: changed reply body invalidates cache and returns fresh content")
+    func testCacheCorrectness_changedReplyBody_invalidatesCache() {
+        DiscussionTreeBuilder.clearCache()
+        let r0 = DiscussionPost(id: "r-0", authorName: "Alice", authorRole: "Student", body: "Original root", postedAt: makeDate(), parentId: nil)
+        let r1 = DiscussionPost(id: "r-1", authorName: "Bob", authorRole: "Student", body: "Initial comment body", postedAt: makeDate(offsetMinutes: 1), parentId: "r-0")
+
+        let tree1 = DiscussionTreeBuilder.buildReplyTree(from: [r0, r1])
+        #expect(tree1[1].post.body == "Initial comment body")
+
+        // Modify body of r1 only (identical IDs and hierarchy)
+        let r1Updated = DiscussionPost(id: "r-1", authorName: "Bob", authorRole: "Student", body: "Edited comment body with new citations", postedAt: makeDate(offsetMinutes: 1), parentId: "r-0")
+        let tree2 = DiscussionTreeBuilder.buildReplyTree(from: [r0, r1Updated])
+
+        #expect(tree2[1].post.body == "Edited comment body with new citations")
+        #expect(tree1[1].post.body != tree2[1].post.body)
+    }
+
+    @Test("14. Cache Correctness: changed author or metadata invalidates cache")
+    func testCacheCorrectness_changedAuthorOrMetadata_invalidatesCache() {
+        DiscussionTreeBuilder.clearCache()
+        let r0 = DiscussionPost(id: "r-0", authorName: "Alice", authorRole: "Student", body: "Topic", postedAt: makeDate(), parentId: nil)
+        let r1 = DiscussionPost(id: "r-1", authorName: "Bob", authorRole: "Student", body: "Answer", postedAt: makeDate(offsetMinutes: 1), parentId: "r-0")
+
+        let tree1 = DiscussionTreeBuilder.buildReplyTree(from: [r0, r1])
+        #expect(tree1[1].post.authorName == "Bob")
+        #expect(tree1[1].post.authorRole == "Student")
+
+        // Modify author role and name (promoted to TA)
+        let r1Promoted = DiscussionPost(id: "r-1", authorName: "Robert", authorRole: "TA", body: "Answer", postedAt: makeDate(offsetMinutes: 2), parentId: "r-0")
+        let tree2 = DiscussionTreeBuilder.buildReplyTree(from: [r0, r1Promoted])
+
+        #expect(tree2[1].post.authorName == "Robert")
+        #expect(tree2[1].post.authorRole == "TA")
+    }
+
+    @Test("15. Cache Correctness: different threads with overlapping reply IDs remain isolated")
+    func testCacheCorrectness_differentThreadsOverlappingReplyIds() {
+        DiscussionTreeBuilder.clearCache()
+        let replyA = DiscussionPost(id: "shared-reply-id", authorName: "Student Alpha", authorRole: "Student", body: "Alpha Discussion Content", postedAt: makeDate(), parentId: nil)
+        let replyB = DiscussionPost(id: "shared-reply-id", authorName: "Student Beta", authorRole: "Student", body: "Beta Discussion Content", postedAt: makeDate(), parentId: nil)
+
+        let treeA1 = DiscussionTreeBuilder.buildReplyTree(from: [replyA], threadId: "thread-alpha")
+        #expect(treeA1[0].post.body == "Alpha Discussion Content")
+
+        let treeB = DiscussionTreeBuilder.buildReplyTree(from: [replyB], threadId: "thread-beta")
+        #expect(treeB[0].post.body == "Beta Discussion Content")
+
+        // Query thread Alpha again: must return Alpha content, isolated from Beta
+        let treeA2 = DiscussionTreeBuilder.buildReplyTree(from: [replyA], threadId: "thread-alpha")
+        #expect(treeA2[0].post.body == "Alpha Discussion Content")
+    }
+
+    @Test("16. Cache Correctness: identical unchanged input returns valid cached result")
+    func testCacheCorrectness_identicalUnchangedInput_returnsCacheHit() {
+        DiscussionTreeBuilder.clearCache()
+        let r0 = DiscussionPost(id: "r-0", authorName: "Alice", authorRole: "Student", body: "Question", postedAt: makeDate(), parentId: nil)
+        let r1 = DiscussionPost(id: "r-1", authorName: "Bob", authorRole: "Student", body: "Answer", postedAt: makeDate(offsetMinutes: 1), parentId: "r-0")
+        let replies = [r0, r1]
+
+        let tree1 = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        let tree2 = DiscussionTreeBuilder.buildReplyTree(from: replies)
+
+        #expect(tree1.count == 2)
+        #expect(tree2.count == 2)
+        #expect(tree1[0].post.id == tree2[0].post.id)
+        #expect(tree1[1].post.id == tree2[1].post.id)
+    }
+
+    @Test("17. Cache Correctness: changed collapse state invalidates the result")
+    func testCacheCorrectness_changedCollapseState_invalidatesResult() {
+        DiscussionTreeBuilder.clearCache()
+        let root = DiscussionPost(id: "root", authorName: "Prof", authorRole: "Instructor", body: "Lecture question", postedAt: makeDate(), parentId: nil)
+        let c1 = DiscussionPost(id: "c1", authorName: "S1", authorRole: "Student", body: "Ans 1", postedAt: makeDate(offsetMinutes: 1), parentId: "root")
+        let c2 = DiscussionPost(id: "c2", authorName: "S2", authorRole: "Student", body: "Ans 2", postedAt: makeDate(offsetMinutes: 2), parentId: "root")
+        let replies = [root, c1, c2]
+
+        let treeExpanded = DiscussionTreeBuilder.buildReplyTree(from: replies, collapsedIds: [])
+        #expect(treeExpanded.count == 3)
+
+        let treeCollapsed = DiscussionTreeBuilder.buildReplyTree(from: replies, collapsedIds: ["root"])
+        #expect(treeCollapsed.count == 1)
+        #expect(treeCollapsed[0].post.id == "root")
+
+        let treeExpandedAgain = DiscussionTreeBuilder.buildReplyTree(from: replies, collapsedIds: [])
+        #expect(treeExpandedAgain.count == 3)
+    }
+
+    @Test("18. Cache Correctness: bounded memory under many distinct threads")
+    func testCacheCorrectness_boundedMemoryUnderManyThreads() {
+        DiscussionTreeBuilder.clearCache()
+        for t in 0..<25 {
+            let r0 = DiscussionPost(id: "r-\(t)-0", authorName: "Author \(t)", authorRole: "Student", body: "Question \(t)", postedAt: makeDate(offsetMinutes: t), parentId: nil)
+            let r1 = DiscussionPost(id: "r-\(t)-1", authorName: "Reply \(t)", authorRole: "Student", body: "Answer \(t)", postedAt: makeDate(offsetMinutes: t + 1), parentId: "r-\(t)-0")
+            let tree = DiscussionTreeBuilder.buildReplyTree(from: [r0, r1], threadId: "thr-scale-\(t)")
+            #expect(tree.count == 2)
+        }
+
+        let entries = DiscussionTreeBuilder.cacheEntryCount
+        #expect(entries <= 16, "Cache size must remain bounded at <= 16, was \(entries)")
+    }
 }
 

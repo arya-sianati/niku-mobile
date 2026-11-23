@@ -1346,6 +1346,7 @@ private struct DiscussionRepliesSection: View, Equatable {
                 let orderedReplies = DiscussionTreeBuilder.buildReplyTree(
                     from: replies,
                     rootId: starterPostId,
+                    threadId: threadId,
                     collapsedIds: collapsedPostIds
                 )
                 LazyVStack(spacing: 8) {
