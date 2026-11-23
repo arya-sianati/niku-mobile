@@ -118,7 +118,7 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 ## 9. UCM Institutional Demonstration & Authorization Verification Gate
 
 - [ ] **Zero Live LMS Calls:** Verify zero outbound network requests to `ucmo.brightspace.com` are initiated during demo presentation.
-- [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`700654321`) across Settings, Home header, and discussion replies.
+- [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`demo-jordan-patel` / `UCM-DEMO-4092`, B.S. Computer Science & Mathematics) across Settings, Home header, and discussion replies.
 - [ ] **Demonstration Action Badges:** Verify simulated actions are prominently labeled (`Demo / Sample Data`, `Submit (Simulated Demo)`, `Post (Demo)`).
 - [ ] **Proctoring Lockout Integrity:** Verify `MATH 3010 Midterm Exam 2` displays the Respondus LockDown Browser institutional advisory and inhibits mobile taking.
 - [ ] **Instructor-Restricted Grades:** Verify `MATH 3010` displays locked class statistics without fabricating fake student data.
