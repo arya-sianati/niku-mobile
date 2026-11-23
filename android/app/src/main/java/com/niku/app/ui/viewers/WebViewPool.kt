@@ -14,11 +14,128 @@ import android.webkit.WebViewClient
 import com.niku.app.model.ViewerItem
 
 /**
- * Bounded pool (max 5) retaining live WebView instances across minimize/restore
- * so form inputs, scroll position, and quiz selections stay intact until closed or evicted.
+ * Pure-Kotlin session & eviction policy tracker.
+ * Enforces LRU bounding, protects active quizzes and candidate assessments from silent eviction,
+ * handles capacity overflow safely, and guarantees stale recompositions cannot re-enable submitted quiz protection.
+ * Isolated from Android UI toolkit classes for direct, fast, and mock-free JVM unit testing.
+ */
+class WebViewSessionTracker(val maxSessions: Int = WebViewPool.MAX_WEB_SESSIONS) {
+    private val entries = LinkedHashMap<String, ViewerItem>(maxSessions, 0.75f, true)
+    private val submittedQuizIds = mutableSetOf<String>()
+
+    @Synchronized
+    fun isProtected(item: ViewerItem): Boolean {
+        if (submittedQuizIds.contains(item.id)) {
+            return false
+        }
+        return item.hasActiveQuizOrForm || !item.quizHtmlPayload.isNullOrBlank()
+    }
+
+    @Synchronized
+    fun isQuizSubmitted(sessionId: String): Boolean = submittedQuizIds.contains(sessionId)
+
+    @Synchronized
+    fun markQuizSubmitted(sessionId: String) {
+        submittedQuizIds.add(sessionId)
+        val existing = entries[sessionId]
+        if (existing != null) {
+            entries[sessionId] = existing.copy(hasActiveQuizOrForm = false)
+        }
+    }
+
+    @Synchronized
+    fun onSessionReloaded(sessionId: String) {
+        submittedQuizIds.remove(sessionId)
+        val existing = entries[sessionId]
+        if (existing != null && (!existing.quizHtmlPayload.isNullOrBlank() || existing.hasActiveQuizOrForm)) {
+            entries[sessionId] = existing.copy(hasActiveQuizOrForm = true)
+        }
+    }
+
+    @Synchronized
+    fun updateItem(item: ViewerItem) {
+        val existing = entries[item.id] ?: return
+        val effectiveItem = if (submittedQuizIds.contains(item.id)) {
+            // Once submitted, stale Compose captures or delayed callbacks cannot re-enable protection
+            item.copy(hasActiveQuizOrForm = false)
+        } else {
+            item
+        }
+        entries[item.id] = effectiveItem
+    }
+
+    /**
+     * Requests entry into the pool for [item].
+     * Returns the session ID of an evicted item if capacity was exceeded and an unprotected session was evicted,
+     * or null if no session was evicted (e.g., existing re-access or all sessions are protected).
+     */
+    @Synchronized
+    fun onSessionRequested(item: ViewerItem): String? {
+        val effectiveItem = if (submittedQuizIds.contains(item.id)) {
+            item.copy(hasActiveQuizOrForm = false)
+        } else {
+            item
+        }
+
+        if (entries.containsKey(item.id)) {
+            // Re-accessing promotes to MRU in LinkedHashMap (accessOrder = true)
+            entries[item.id] = effectiveItem
+            return null
+        }
+
+        var victimKey: String? = null
+        while (entries.size >= maxSessions) {
+            val candidate = entries.entries.firstOrNull { (_, entryItem) ->
+                !isProtected(entryItem)
+            }?.key ?: break // All sessions are protected assessments; safely expand capacity!
+            victimKey = candidate
+            entries.remove(candidate)
+            submittedQuizIds.remove(candidate)
+            break
+        }
+
+        entries[item.id] = effectiveItem
+        return victimKey
+    }
+
+    @Synchronized
+    fun onSessionReleased(sessionId: String) {
+        entries.remove(sessionId)
+        submittedQuizIds.remove(sessionId)
+    }
+
+    @Synchronized
+    fun clearAll() {
+        entries.clear()
+        submittedQuizIds.clear()
+    }
+
+    val activeSessionCount: Int
+        @Synchronized get() = entries.size
+
+    @Synchronized
+    fun hasSession(sessionId: String): Boolean = entries.containsKey(sessionId)
+
+    @Synchronized
+    fun isSessionProtected(sessionId: String): Boolean {
+        val item = entries[sessionId] ?: return false
+        return isProtected(item)
+    }
+
+    @Synchronized
+    fun retainedSessionIds(): List<String> = entries.keys.toList()
+
+    @Synchronized
+    fun getItem(sessionId: String): ViewerItem? = entries[sessionId]
+}
+
+/**
+ * Bounded pool (max 2) retaining live WebView instances across minimize/restore
+ * so form inputs, scroll position, and quiz selections stay intact until closed or evicted,
+ * strictly protecting active quiz/form state from premature eviction.
  */
 object WebViewPool {
-    private const val MAX_WEB_SESSIONS = 5
+    const val MAX_WEB_SESSIONS = 2
     private const val DEMO_BASE_URL = "https://ucmo.brightspace.demo/"
 
     data class WebSessionState(
@@ -33,7 +150,7 @@ object WebViewPool {
 
     private class PooledEntry(
         val webView: WebView,
-        val itemRef: ViewerItem,
+        var itemRef: ViewerItem,
         var state: WebSessionState,
         var isDark: Boolean = false,
         var isLocalContent: Boolean = false,
@@ -51,9 +168,11 @@ object WebViewPool {
         }
     }
 
-    private val entries = LinkedHashMap<String, PooledEntry>(MAX_WEB_SESSIONS, 0.75f, true)
+    private val tracker = WebViewSessionTracker(MAX_WEB_SESSIONS)
+    private val entries = mutableMapOf<String, PooledEntry>()
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    @Synchronized
     fun obtainWebView(
         context: Context,
         item: ViewerItem,
@@ -65,6 +184,10 @@ object WebViewPool {
         if (existing != null) {
             // Detach cleanly from any prior AndroidView wrapper before re-attaching
             (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
+            tracker.onSessionRequested(item)
+            if (!tracker.isQuizSubmitted(item.id)) {
+                existing.itemRef = item
+            }
             existing.isDark = isDark
             existing.listener = onStateChanged
             existing.onQuizSubmitted = onQuizSubmitted
@@ -75,9 +198,9 @@ object WebViewPool {
             return existing.webView
         }
 
-        while (entries.size >= MAX_WEB_SESSIONS) {
-            val eldestKey = entries.keys.firstOrNull() ?: break
-            releaseSession(eldestKey)
+        val victimKey = tracker.onSessionRequested(item)
+        if (victimKey != null) {
+            releaseSessionInternal(victimKey)
         }
 
         val initialState = WebSessionState(
@@ -113,6 +236,7 @@ object WebViewPool {
         if (!item.quizHtmlPayload.isNullOrBlank()) {
             webView.addJavascriptInterface(
                 QuizJsBridge {
+                    markQuizSubmitted(item.id)
                     webView.post { entry.onQuizSubmitted?.invoke() }
                 },
                 "NikuDemoBridge"
@@ -224,8 +348,13 @@ object WebViewPool {
         return webView
     }
 
+    @Synchronized
     fun reloadSession(sessionId: String) {
         val entry = entries[sessionId] ?: return
+        tracker.onSessionReloaded(sessionId)
+        if (!entry.itemRef.quizHtmlPayload.isNullOrBlank()) {
+            entry.itemRef = entry.itemRef.copy(hasActiveQuizOrForm = true)
+        }
         entry.state = entry.state.copy(offlineErrorMessage = null, isLoading = true)
         entry.listener?.invoke(entry.state)
         val localHtml = entry.localHtmlContent
@@ -246,6 +375,15 @@ object WebViewPool {
             } else {
                 loadOfflineFallback(sessionId)
             }
+        }
+    }
+
+    @Synchronized
+    fun onSessionReloaded(sessionId: String) {
+        tracker.onSessionReloaded(sessionId)
+        val entry = entries[sessionId] ?: return
+        if (!entry.itemRef.quizHtmlPayload.isNullOrBlank()) {
+            entry.itemRef = entry.itemRef.copy(hasActiveQuizOrForm = true)
         }
     }
 
@@ -316,7 +454,8 @@ object WebViewPool {
         .replace("\"", "&quot;")
         .replace("'", "&#39;")
 
-    fun releaseSession(sessionId: String) {
+    @Synchronized
+    private fun releaseSessionInternal(sessionId: String) {
         val removed = entries.remove(sessionId) ?: return
         removed.listener = null
         (removed.webView.parent as? ViewGroup)?.removeView(removed.webView)
@@ -324,6 +463,12 @@ object WebViewPool {
             removed.webView.stopLoading()
             removed.webView.destroy()
         }
+    }
+
+    @Synchronized
+    fun releaseSession(sessionId: String) {
+        tracker.onSessionReleased(sessionId)
+        releaseSessionInternal(sessionId)
     }
 
     fun clearHttpDiskCache(context: Context) {
@@ -335,8 +480,46 @@ object WebViewPool {
             }
     }
 
+    @Synchronized
     fun clearAll() {
+        tracker.clearAll()
         val keys = entries.keys.toList()
-        keys.forEach(::releaseSession)
+        keys.forEach(::releaseSessionInternal)
     }
+
+    val activeSessionCount: Int
+        @Synchronized get() = tracker.activeSessionCount
+
+    @Synchronized
+    fun hasSession(sessionId: String): Boolean = tracker.hasSession(sessionId)
+
+    @Synchronized
+    fun isSessionProtected(sessionId: String): Boolean = tracker.isSessionProtected(sessionId)
+
+    @Synchronized
+    fun retainedSessionIds(): List<String> = tracker.retainedSessionIds()
+
+    @Synchronized
+    fun isQuizSubmitted(sessionId: String): Boolean = tracker.isQuizSubmitted(sessionId)
+
+    @Synchronized
+    fun markQuizSubmitted(sessionId: String) {
+        tracker.markQuizSubmitted(sessionId)
+        val entry = entries[sessionId] ?: return
+        entry.itemRef = entry.itemRef.copy(hasActiveQuizOrForm = false)
+    }
+
+    @Synchronized
+    fun updateItem(item: ViewerItem) {
+        tracker.updateItem(item)
+        val entry = entries[item.id] ?: return
+        if (tracker.isQuizSubmitted(item.id)) {
+            entry.itemRef = item.copy(hasActiveQuizOrForm = false)
+        } else {
+            entry.itemRef = item
+        }
+    }
+
+    val sessionTracker: WebViewSessionTracker
+        @Synchronized get() = tracker
 }

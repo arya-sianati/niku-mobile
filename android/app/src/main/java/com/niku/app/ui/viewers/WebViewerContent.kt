@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +104,8 @@ fun WebViewerContent(
     }
 
     val context = LocalContext.current
+    val currentItem by rememberUpdatedState(item)
+    val currentOnUpdateItem by rememberUpdatedState(onUpdateItem)
     var webState by remember(item.id) { mutableStateOf(WebViewPool.WebSessionState()) }
     var attachedWebView by remember(item.id) { mutableStateOf<WebView?>(null) }
     val currentUrl = webState.currentUrl ?: item.webCurrentUrl ?: item.sourceReference
@@ -172,7 +175,12 @@ fun WebViewerContent(
                     }
                 }
                 IconButton(
-                    onClick = { WebViewPool.reloadSession(item.id) },
+                    onClick = {
+                        WebViewPool.reloadSession(currentItem.id)
+                        if (!currentItem.quizHtmlPayload.isNullOrBlank()) {
+                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = true) }
+                        }
+                    },
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
@@ -220,14 +228,15 @@ fun WebViewerContent(
                 factory = { ctx ->
                     val pooled = WebViewPool.obtainWebView(
                         context = ctx,
-                        item = item,
+                        item = currentItem,
                         isDark = isDark,
                         onQuizSubmitted = {
-                            onUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
+                            WebViewPool.markQuizSubmitted(currentItem.id)
+                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = false) }
                         }
                     ) { nextState ->
                         webState = nextState
-                        onUpdateItem { current ->
+                        currentOnUpdateItem { current ->
                             current.copy(
                                 webCurrentUrl = nextState.currentUrl,
                                 webTitle = nextState.pageTitle,
@@ -241,7 +250,8 @@ fun WebViewerContent(
                     pooled
                 },
                 update = { view ->
-                    WebViewPool.syncThemeIfLocal(view, item.id, isDark)
+                    WebViewPool.updateItem(currentItem)
+                    WebViewPool.syncThemeIfLocal(view, currentItem.id, isDark)
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -293,7 +303,12 @@ fun WebViewerContent(
                                     Button(onClick = { WebViewPool.loadOfflineFallback(item.id) }) {
                                         Text("Load Offline Preview")
                                     }
-                                    OutlinedButton(onClick = { WebViewPool.reloadSession(item.id) }) {
+                                    OutlinedButton(onClick = {
+                                        WebViewPool.reloadSession(currentItem.id)
+                                        if (!currentItem.quizHtmlPayload.isNullOrBlank()) {
+                                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = true) }
+                                        }
+                                    }) {
                                         Text("Retry")
                                     }
                                     if (canOpenSystemBrowser) {

@@ -19,6 +19,33 @@ public final class ViewerManager {
     private var webCoordinators: [String: RetainedWebCoordinator] = [:]
     private var avPlayers: [String: AVPlayer] = [:]
     private var videoTimeObservers: [String: (player: AVPlayer, token: Any)] = [:]
+    // Rendering engines are bounded independently of the unlimited logical dock sessions.
+    private let maximumRetainedWebViews = 2
+    private var webViewRecency: [String] = []
+
+    public var retainedWebViewsCount: Int {
+        webViews.count
+    }
+
+    public var retainedAVPlayersCount: Int {
+        avPlayers.count
+    }
+
+    public var activeVideoTimeObserversCount: Int {
+        videoTimeObservers.count
+    }
+
+    public func hasRetainedWebView(for sessionId: String) -> Bool {
+        webViews[sessionId] != nil
+    }
+
+    public func hasRetainedVideoPlayer(for sessionId: String) -> Bool {
+        avPlayers[sessionId] != nil
+    }
+
+    public func hasVideoTimeObserver(for sessionId: String) -> Bool {
+        videoTimeObservers[sessionId] != nil
+    }
 
     public init(
         store: NikuStore? = nil,
@@ -29,6 +56,9 @@ public final class ViewerManager {
     }
 
     public func open(_ resource: ViewerResource) {
+        if let active = stack.activeSession, active.id != resource.id {
+            releaseInactiveVideo(for: active.id)
+        }
         let result = stack.open(resource, at: Date())
         for evictedId in result.evictedSessionIds {
             destroyRetainedResources(for: evictedId)
@@ -59,16 +89,26 @@ public final class ViewerManager {
         guard stack.activeSession?.resource.requiresLockDownBrowser != true else {
             return
         }
-        if let active = stack.activeSession, active.resource.kind == .video, let player = avPlayers[active.id] {
-            let seconds = player.currentTime().seconds
-            if seconds.isFinite && seconds >= 0 {
-                stack.updateState(for: active.id) { state in
-                    state.videoPlaybackSeconds = seconds
+        // An active form has unsaved DOM state. Do not discard its WebKit engine
+        // merely to satisfy a memory target.
+        if let active = stack.activeSession, active.resource.kind == .web {
+            markWebViewRecentlyUsed(active.id)
+            webViews[active.id]?.stopLoading()
+        }
+        if let active = stack.activeSession, active.resource.kind == .video {
+            if let player = avPlayers[active.id] {
+                let seconds = player.currentTime().seconds
+                if seconds.isFinite && seconds >= 0 {
+                    stack.updateState(for: active.id) { state in
+                        state.videoPlaybackSeconds = seconds
+                    }
                 }
+                player.pause()
             }
-            player.pause()
+            releaseInactiveVideo(for: active.id)
         }
         stack.minimizeActive(at: Date())
+        enforceWebViewLimit(excluding: "")
     }
 
     public var onRestoreDiscussionDraft: ((DiscussionDraftItem) -> Void)?
@@ -92,6 +132,9 @@ public final class ViewerManager {
             )
             onRestoreDiscussionDraft?(draft)
             return
+        }
+        if let active = stack.activeSession, active.id != sessionId {
+            releaseInactiveVideo(for: active.id)
         }
         stack.restore(sessionId: sessionId, at: Date())
     }
@@ -171,6 +214,9 @@ public final class ViewerManager {
         let player = AVPlayer(url: url)
         avPlayers[sessionId] = player
 
+        if let oldObserver = videoTimeObservers.removeValue(forKey: sessionId) {
+            oldObserver.player.removeTimeObserver(oldObserver.token)
+        }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         let observer = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             let secs = time.seconds
@@ -196,6 +242,7 @@ public final class ViewerManager {
         onSnapshotChange: @escaping @MainActor (WebNavigationSnapshot) -> Void
     ) -> WKWebView {
         if let existing = webViews[session.id], let coordinator = webCoordinators[session.id] {
+            markWebViewRecentlyUsed(session.id)
             coordinator.onSnapshotChange = onSnapshotChange
             Task { @MainActor in
                 coordinator.emitCurrentSnapshot()
@@ -220,8 +267,19 @@ public final class ViewerManager {
 
         webViews[session.id] = webView
         webCoordinators[session.id] = coordinator
+        markWebViewRecentlyUsed(session.id)
+        enforceWebViewLimit(excluding: session.id)
 
-        loadInitialContent(for: session.resource, into: webView)
+        // Restore the last navigated page rather than always reopening the original link.
+        if let saved = session.state.webCurrentURLString,
+           !session.resource.isQuizOrFormCandidate,
+           !saved.contains("brightspace.ucm.demo"),
+           let url = URL(string: saved),
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            webView.load(URLRequest(url: url))
+        } else {
+            loadInitialContent(for: session.resource, into: webView)
+        }
         return webView
     }
 
@@ -260,22 +318,72 @@ public final class ViewerManager {
         }
     }
 
-    private func destroyRetainedResources(for sessionId: String) {
+    private func markWebViewRecentlyUsed(_ sessionId: String) {
+        webViewRecency.removeAll { $0 == sessionId }
+        webViewRecency.append(sessionId)
+    }
+
+    private func enforceWebViewLimit(excluding sessionId: String) {
+        while webViews.count > maximumRetainedWebViews {
+            // Never discard unsaved input from an active form or quiz candidate. Such a session
+            // requires explicit user action before its engine can be torn down.
+            guard let victim = webViewRecency.first(where: { id in
+                id != sessionId &&
+                id != stack.activeSessionId &&
+                !(stack.sessions.first(where: { $0.id == id })?.state.hasActiveQuizOrForm ?? false) &&
+                !(stack.sessions.first(where: { $0.id == id })?.resource.isQuizOrFormCandidate ?? false)
+            }) else { break }
+            releaseWebView(for: victim)
+        }
+    }
+
+    private func releaseWebView(for sessionId: String) {
+        webViewRecency.removeAll { $0 == sessionId }
         if let webView = webViews.removeValue(forKey: sessionId) {
+            if let currentURL = webView.url?.absoluteString,
+               !currentURL.isEmpty, currentURL != "about:blank" {
+                stack.updateState(for: sessionId) { state in
+                    state.webCurrentURLString = currentURL
+                }
+            }
+            let scrollY = Double(webView.scrollView.contentOffset.y)
+            if scrollY > 0 {
+                stack.updateState(for: sessionId) { state in
+                    state.documentScrollOffset = scrollY
+                }
+            }
             webView.stopLoading()
             webView.navigationDelegate = nil
             webView.configuration.userContentController.removeScriptMessageHandler(forName: "nikuFormState")
         }
-        webCoordinators.removeValue(forKey: sessionId)
+        if let coordinator = webCoordinators.removeValue(forKey: sessionId) {
+            coordinator.cleanup()
+        }
+    }
 
-        if let observerRecord = videoTimeObservers.removeValue(forKey: sessionId) {
-            observerRecord.player.pause()
-            observerRecord.player.removeTimeObserver(observerRecord.token)
+    func releaseVideoIfInactive(sessionId: String) {
+        guard stack.activeSessionId != sessionId else { return }
+        releaseInactiveVideo(for: sessionId)
+    }
+
+    private func releaseInactiveVideo(for sessionId: String) {
+        if let observer = videoTimeObservers.removeValue(forKey: sessionId) {
+            observer.player.pause()
+            observer.player.removeTimeObserver(observer.token)
         }
         if let player = avPlayers.removeValue(forKey: sessionId) {
+            let seconds = player.currentTime().seconds
+            if seconds.isFinite && seconds >= 0 {
+                stack.updateState(for: sessionId) { $0.videoPlaybackSeconds = seconds }
+            }
             player.pause()
             player.replaceCurrentItem(with: nil)
         }
+    }
+
+    private func destroyRetainedResources(for sessionId: String) {
+        releaseWebView(for: sessionId)
+        releaseInactiveVideo(for: sessionId)
         store?.refreshDiskCacheSize()
     }
 }
@@ -350,6 +458,12 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
         ]
     }
 
+    func cleanup() {
+        observations.removeAll()
+        webView?.navigationDelegate = nil
+        webView = nil
+    }
+
     func emitCurrentSnapshot() {
         onSnapshotChange(snapshot)
     }
@@ -369,6 +483,11 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
             manager?.updateState(for: sessionId) { state in
                 state.webCurrentURLString = urlString
             }
+        }
+        if let session = manager?.stack.sessions.first(where: { $0.id == sessionId }),
+           session.state.documentScrollOffset > 0 {
+            let offset = session.state.documentScrollOffset
+            webView.evaluateJavaScript("window.scrollTo(0, \(offset));") { _, _ in }
         }
         emitCurrentSnapshot()
     }
