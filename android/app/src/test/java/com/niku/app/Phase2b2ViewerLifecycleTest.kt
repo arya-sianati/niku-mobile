@@ -408,6 +408,51 @@ class Phase2b2ViewerLifecycleTest {
     }
 
     @Test
+    fun testSessionTracker_reloadSubmittedQuizProtectsNewAttemptAnswers() {
+        val tracker = WebViewSessionTracker(maxSessions = 2)
+
+        // 1. Open and submit a quiz
+        val quiz = sampleViewerItem("quiz-attempt-1", ViewerKind.WEB, activeQuiz = true, quizPayload = "<html>Quiz Attempt</html>")
+        tracker.onSessionRequested(quiz)
+        assertTrue(tracker.isSessionProtected("quiz-attempt-1"))
+        tracker.markQuizSubmitted("quiz-attempt-1")
+
+        // 2. Confirm protection clears
+        assertFalse(tracker.isSessionProtected("quiz-attempt-1"))
+        assertTrue(tracker.isQuizSubmitted("quiz-attempt-1"))
+        assertEquals(false, tracker.getItem("quiz-attempt-1")?.hasActiveQuizOrForm)
+
+        // Stale recomposition occurs before reload -> MUST NOT reactivate protection
+        val staleItem = quiz.copy(hasActiveQuizOrForm = true)
+        tracker.updateItem(staleItem)
+        assertFalse("Stale recomposition before reload must not reactivate completed attempt", tracker.isSessionProtected("quiz-attempt-1"))
+
+        // 3. Reload the same quiz
+        tracker.onSessionReloaded("quiz-attempt-1")
+        assertFalse("Reloading must clear submitted watermark", tracker.isQuizSubmitted("quiz-attempt-1"))
+
+        // 4. Begin answering again (student inputs answers in the new attempt)
+        val newAttemptItem = quiz.copy(hasActiveQuizOrForm = true)
+        tracker.updateItem(newAttemptItem)
+
+        // 5. Confirm that the new unsaved answers are protected against eviction
+        assertTrue("New unsaved answers must be protected against eviction", tracker.isSessionProtected("quiz-attempt-1"))
+        assertEquals(true, tracker.getItem("quiz-attempt-1")?.hasActiveQuizOrForm)
+
+        // Adding 2 more sessions: reloaded quiz must NOT be evicted even under capacity pressure
+        val doc2 = sampleViewerItem("doc-2", ViewerKind.WEB, activeQuiz = false)
+        val doc3 = sampleViewerItem("doc-3", ViewerKind.WEB, activeQuiz = false)
+        tracker.onSessionRequested(doc2)
+        assertEquals(2, tracker.activeSessionCount)
+
+        val evicted = tracker.onSessionRequested(doc3)
+        assertEquals("doc-2", evicted) // Only the unprotected doc-2 was evicted
+        assertTrue("Reloaded quiz with active answers must be preserved in pool", tracker.hasSession("quiz-attempt-1"))
+        assertTrue(tracker.hasSession("doc-3"))
+        assertEquals(2, tracker.activeSessionCount)
+    }
+
+    @Test
     fun testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz() {
         val removed = mutableListOf<String>()
         val manager = ViewerSessionManager(

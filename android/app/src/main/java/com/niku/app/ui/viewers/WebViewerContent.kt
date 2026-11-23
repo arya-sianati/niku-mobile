@@ -175,7 +175,12 @@ fun WebViewerContent(
                     }
                 }
                 IconButton(
-                    onClick = { WebViewPool.reloadSession(item.id) },
+                    onClick = {
+                        WebViewPool.reloadSession(currentItem.id)
+                        if (!currentItem.quizHtmlPayload.isNullOrBlank()) {
+                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = true) }
+                        }
+                    },
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
@@ -298,7 +303,12 @@ fun WebViewerContent(
                                     Button(onClick = { WebViewPool.loadOfflineFallback(item.id) }) {
                                         Text("Load Offline Preview")
                                     }
-                                    OutlinedButton(onClick = { WebViewPool.reloadSession(item.id) }) {
+                                    OutlinedButton(onClick = {
+                                        WebViewPool.reloadSession(currentItem.id)
+                                        if (!currentItem.quizHtmlPayload.isNullOrBlank()) {
+                                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = true) }
+                                        }
+                                    }) {
                                         Text("Retry")
                                     }
                                     if (canOpenSystemBrowser) {

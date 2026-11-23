@@ -691,9 +691,10 @@ Following an independent safety review of commit `ae228ff` and integration revie
      - Isolated pure-Kotlin LRU eviction policy into `WebViewSessionTracker`.
      - `PooledEntry.webView` is strictly non-null `val webView: WebView`. Every production WebView has a single, strictly defined owner (`WebViewPool`).
      - There is zero untracked fallback instantiation. If all sessions are protected assessments, capacity safely expands rather than destroying active work.
-   - **Quiz Protection State Synchronization:**
+   - **Quiz Protection State Synchronization & Reload Protection:**
      - `WebViewSessionTracker` maintains an authoritative `submittedQuizIds` set. Once a student submits an assessment, protection is permanently cleared for that session.
-     - Stale Compose captures, recompositions, or delayed JavaScript/navigation callbacks cannot re-enable quiz protection after submission.
+     - Stale Compose captures, recompositions, or delayed JavaScript/navigation callbacks cannot re-enable quiz protection on a completed attempt.
+     - **Legitimate Quiz Reload:** When a quiz is explicitly reloaded (`WebViewPool.reloadSession()`), `onSessionReloaded()` clears the submitted watermark. If the student begins answering again, the new unsaved answers are fully protected against eviction.
      - Candidate assessments (`quizHtmlPayload != null`) are protected until their safety state is reliably established.
      - `rememberUpdatedState` in `WebViewerContent.kt` prevents stale lambda captures across recompositions.
 
@@ -728,7 +729,7 @@ Following an independent safety review of commit `ae228ff` and integration revie
 
 #### 1. Android Test Suite
 - **Command:** `./gradlew testDebugUnitTest`
-- **Result:** **84 tests completed, 0 failures** (14 dedicated Phase 2B.2.2 tests in `Phase2b2ViewerLifecycleTest.kt`).
+- **Result:** **85 tests completed, 0 failures** (15 dedicated Phase 2B.2.2 tests in `Phase2b2ViewerLifecycleTest.kt`).
   1. `testCacheCapacityAndEvictionOrdering`: Verified bounded max 4 pages and LRU eviction ordering.
   2. `testBitmapReferenceSafety`: Verified safe reference eviction without `Bitmap.recycle()` canvas invalidation.
   3. `testLongDocumentTraversalContinuity`: Verified continuous traversal over 50-page document maintaining strictly 4 cached pages.
@@ -741,22 +742,30 @@ Following an independent safety review of commit `ae228ff` and integration revie
   10. `testSessionTracker_reAccessPromotesLRURecency`: Verified that accessing an existing session promotes its LRU recency.
   11. `testSessionTracker_candidateAssessmentProtectedUntilSafetyStateEstablished`: Verified candidate assessments are protected from premature LRU eviction.
   12. `testSessionTracker_staleRecompositionCannotReenableSubmittedQuizProtection`: Verified submitting a quiz clears protection and prevents stale recompositions or callbacks from re-arming it.
-  13. `testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz`: Verified `ViewerSessionManager` never evicts protected quizzes even when capacity is bounded.
+  13. `testSessionTracker_reloadSubmittedQuizProtectsNewAttemptAnswers`: Verified reloading a submitted quiz clears the submitted watermark and protects new unsaved answers from eviction.
+  14. `testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz`: Verified `ViewerSessionManager` never evicts protected quizzes even when capacity is bounded.
 - **Build & Packaging:** `./gradlew assembleDebug` passed cleanly. APK exported to:  
   `/mnt/d/Android/niku-apks/niku-phase2b2-2.apk`.
 
-#### 2. iOS Test Suite
+#### 2. iOS Test Suite & Execution Accuracy
 - **Command:** `source env.sh && cd ios && swift test`
-- **Result:** **71 tests in 14 suites passed (0 failures)** on Linux test runner (plus 5 iOS-targeted UIKit/WebKit tests compiled and verified for iPhoneOS27.2.sdk).
-  1. Eager `AVPlayer` teardown on minimize verified.
-  2. PDF page index and scroll position preservation across session switching verified.
-  3. Active form and assessment protection preventing accidental close verified.
-  4. Bounded `WKWebView` pool (max 2) with LRU eviction verified.
-  5. Active form protection from `WKWebView` eviction verified.
-  6. Duplicate player acquisition observer clearing verified.
-  7. Never evicting protected sessions when all sessions have active quizzes (safe capacity expansion) verified.
-  8. Protecting quiz candidates (`isQuizOrFormCandidate`) from premature eviction verified.
-- **Build & Packaging:** `xtool dev build` succeeded clean for `iPhoneOS27.2.sdk`. Bundle output:  
+- **Runtime Executed Tests (Linux Swift Test Runner):** **71 tests in 14 suites passed (0 failures)** in 1.02s.
+  - Phase 2B.2.2 Tests Executed:
+    1. `testUnlimitedLogicalSessions`: Verified unlimited logical sessions without leaking session state.
+    2. `testVideoPlaybackTimestampPreserved`: Verified video timestamp preservation across minimize/switch/restore.
+    3. `testPDFPageAndScrollPreservedAcrossSwitching`: Verified PDF page index and scroll position preservation across session switching.
+    4. `testActiveFormProtectionPreventsAccidentalClose`: Verified active form/assessment close confirmation guard.
+- **Unexecuted Tests at Runtime (Requires iOS Device or Simulator):**
+  - The following 6 tests are conditionally compiled inside `#if os(iOS)` in `NikuTests.swift` because they directly instantiate Apple platform frameworks (`UIKit`, `WebKit`, `AVFoundation`):
+    5. `testAVPlayerTeardownOnMinimize`
+    6. `testBoundedWebKitRetentionAndLRUEviction`
+    7. `testProtectActiveFormsFromEviction`
+    8. `testDuplicatePlayerAcquisitionObserverClearing`
+    9. `testNeverEvictsWhenAllSessionsAreProtected`
+    10. `testProtectsQuizCandidateFromEviction`
+  - **Toolchain Status:** These 6 tests compile and link without errors when built for `iPhoneOS27.2.sdk` (`xtool dev build`), but **did not execute at runtime** during `swift test` because the Linux WSL2 host environment has no iOS Simulator or connected physical iOS device.
+  - **Notice on Memory Claims:** Zero live `AVPlayer` decoder or `WKWebView` process leaks cannot be claimed solely from successful SDK compilation; while the architecture strictly enforces bounding and eager release, empirical verification of live OS process memory requires physical device profiling.
+- **Build & Packaging:** `xtool dev build` succeeded clean for `iPhoneOS27.2.sdk`. Output:  
   `ios/xtool/Niku.app`
 
 #### 3. UI Freeze Verification

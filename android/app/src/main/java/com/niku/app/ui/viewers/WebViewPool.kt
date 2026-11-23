@@ -44,6 +44,15 @@ class WebViewSessionTracker(val maxSessions: Int = WebViewPool.MAX_WEB_SESSIONS)
     }
 
     @Synchronized
+    fun onSessionReloaded(sessionId: String) {
+        submittedQuizIds.remove(sessionId)
+        val existing = entries[sessionId]
+        if (existing != null && (!existing.quizHtmlPayload.isNullOrBlank() || existing.hasActiveQuizOrForm)) {
+            entries[sessionId] = existing.copy(hasActiveQuizOrForm = true)
+        }
+    }
+
+    @Synchronized
     fun updateItem(item: ViewerItem) {
         val existing = entries[item.id] ?: return
         val effectiveItem = if (submittedQuizIds.contains(item.id)) {
@@ -339,8 +348,13 @@ object WebViewPool {
         return webView
     }
 
+    @Synchronized
     fun reloadSession(sessionId: String) {
         val entry = entries[sessionId] ?: return
+        tracker.onSessionReloaded(sessionId)
+        if (!entry.itemRef.quizHtmlPayload.isNullOrBlank()) {
+            entry.itemRef = entry.itemRef.copy(hasActiveQuizOrForm = true)
+        }
         entry.state = entry.state.copy(offlineErrorMessage = null, isLoading = true)
         entry.listener?.invoke(entry.state)
         val localHtml = entry.localHtmlContent
@@ -361,6 +375,15 @@ object WebViewPool {
             } else {
                 loadOfflineFallback(sessionId)
             }
+        }
+    }
+
+    @Synchronized
+    fun onSessionReloaded(sessionId: String) {
+        tracker.onSessionReloaded(sessionId)
+        val entry = entries[sessionId] ?: return
+        if (!entry.itemRef.quizHtmlPayload.isNullOrBlank()) {
+            entry.itemRef = entry.itemRef.copy(hasActiveQuizOrForm = true)
         }
     }
 
