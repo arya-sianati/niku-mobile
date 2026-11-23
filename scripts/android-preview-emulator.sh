@@ -137,7 +137,7 @@ cmd_start() {
       \$ErrorActionPreference = 'Stop';
       New-Item -ItemType Directory -Force -Path '$WIN_TMP_DIR' | Out-Null;
       \$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]1 };
-      \$cmd = 'cmd.exe /c set ANDROID_SDK_ROOT=$WIN_SDK_ROOT&& set ANDROID_HOME=$WIN_SDK_ROOT&& set ANDROID_USER_HOME=$WIN_USER_HOME&& set ANDROID_AVD_HOME=$WIN_AVD_HOME&& set TEMP=$WIN_TMP_DIR&& set TMP=$WIN_TMP_DIR&& $WIN_SDK_ROOT\\emulator\\emulator.exe -avd $AVD_NAME -gpu $GPU_MODE -no-boot-anim -no-metrics > $WIN_TMP_DIR\\emulator-stdout.log 2> $WIN_TMP_DIR\\emulator-stderr.log';
+      \$cmd = 'cmd.exe /c set ANDROID_SDK_ROOT=$WIN_SDK_ROOT&& set ANDROID_HOME=$WIN_SDK_ROOT&& set ANDROID_USER_HOME=$WIN_USER_HOME&& set ANDROID_AVD_HOME=$WIN_AVD_HOME&& set TEMP=$WIN_TMP_DIR&& set TMP=$WIN_TMP_DIR&& $WIN_SDK_ROOT\\emulator\\emulator.exe -avd $AVD_NAME -gpu $GPU_MODE -no-snapshot-load -no-boot-anim -no-metrics > $WIN_TMP_DIR\\emulator-stdout.log 2> $WIN_TMP_DIR\\emulator-stderr.log';
       \$res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = \$cmd; CurrentDirectory = '$WIN_BASE_DIR'; ProcessStartupInformation = \$startup };
       if (\$res.ReturnValue -ne 0) { throw \"Win32_Process.Create failed with \$(\$res.ReturnValue)\" }
       Write-Output \"EMULATOR_LAUNCHER_PID=\$(\$res.ProcessId)\";

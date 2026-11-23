@@ -94,7 +94,7 @@ Each academic feature is classified into one of five rigorous operational catego
 * **Implementation Status:**  
   Niku displays student identity in Settings, Home header, and discussion post attribution.
 * **Live Fallback:** If offline or token expires, renders cached initials avatar and last known name from device keychain/preferences.
-* **Demo Assumptions:** Static student profile (`"Alex Rivera"`, Student ID: `700654321`, major: Computer Science).
+* **Demo Assumptions:** Static student profile (`"Jordan Patel"`, Student ID: `700654321`, major: Computer Science).
 * **Classification:** `Official API supported`.
 
 ---

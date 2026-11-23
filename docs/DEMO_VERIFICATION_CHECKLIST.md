@@ -98,3 +98,29 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 - [ ] **Minimize & Persistent Bar:** Tap minimize inside a viewer; confirm the compact **`MinimizedViewerBar`** remains docked above the bottom bar while navigating across all 5 tabs.
 - [ ] **Multi-Session Switcher:** Minimize 2+ resources (for example, a PDF and Video), tap the minimized bar/switcher (**`MinimizedViewersSwitcherSheet`**), switch back to any minimized item with state preserved, or close individual sessions. Supports unlimited logical sessions with bounded underlying background rendering resource pools.
 - [ ] **Active Quiz Close Warning:** Open **CS 4300 Quiz 3 -> Brightspace Web** (`hasActiveQuizOrForm = true`) and attempt to close (`X` or Android Back) before submitting; confirm the warning dialog prompts before discarding the active quiz/form session (`ActiveQuizCloseAlertModifier` on iOS / `CloseActiveQuizConfirmDialog` on Android).
+
+---
+
+## 8. Architectural & Performance Verification Status (Phase 2B Baseline)
+
+- [ ] **Android Test Suite:** Verify `./gradlew testDebugUnitTest` runs 105 unit tests with 0 failures across persistence, models, discussion tree builder, viewer pool, and cache invalidation.
+- [ ] **Android Native Build:** Verify `./gradlew assembleDebug` succeeds cleanly producing `app-debug.apk`.
+- [ ] **iOS Test Suite:** Verify `swift test` runs 90 unit tests across 15 test suites with 0 failures on Linux host.
+- [ ] **iOS Native Build:** Verify `xtool dev build` compiles and packages `Niku.app` targeting `iPhoneOS27.2.sdk` with 0 warnings or errors.
+- [ ] **Strict UI Freeze:** Confirm zero modifications to visual styling, layouts, typography, padding, color tokens, animations, or navigation gestures.
+- [ ] **Defensive List Snapshotting:** Confirm `DiscussionTreeBuilder` caches employ defensive copies (`ArrayList(replies)` on Android / value-typed arrays on iOS) preventing in-place mutations from bypassing cache invalidation.
+- [ ] **Technical Debt Transparency:**
+  - [ ] 6 iOS-specific lifecycle runtime tests (`#if os(iOS)`) documented as awaiting execution on physical hardware or iOS Simulator.
+  - [ ] Android device-level `dumpsys gfxinfo` / Perfetto frame distributions documented as awaiting execution on connected hardware/emulator.
+
+---
+
+## 9. UCM Institutional Demonstration & Authorization Verification Gate
+
+- [ ] **Zero Live LMS Calls:** Verify zero outbound network requests to `ucmo.brightspace.com` are initiated during demo presentation.
+- [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`700654321`) across Settings, Home header, and discussion replies.
+- [ ] **Demonstration Action Badges:** Verify simulated actions are prominently labeled (`Demo / Sample Data`, `Submit (Simulated Demo)`, `Post (Demo)`).
+- [ ] **Proctoring Lockout Integrity:** Verify `MATH 3010 Midterm Exam 2` displays the Respondus LockDown Browser institutional advisory and inhibits mobile taking.
+- [ ] **Instructor-Restricted Grades:** Verify `MATH 3010` displays locked class statistics without fabricating fake student data.
+- [ ] **Executive Presentation Walkthrough:** Complete dry-run rehearsal using `docs/UCM_DEMO_SCRIPT.md` (target duration: 5–7 minutes).
+
