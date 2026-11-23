@@ -18,7 +18,11 @@ public final class NikuStore {
     #endif
 
     /// In-session only: persists across tabs during a session, RESETS to Today on fresh launch.
-    public var calendarSelectedDate: Date
+    public var calendarSelectedDate: Date {
+        didSet {
+            cachedCalendarWeekDays.removeAll()
+        }
+    }
     /// In-session only: week offset around `referenceDate`.
     public var calendarWeekOffset: Int = 0
     /// In-session only: persists across tabs during a session, RESETS to `.unread` on fresh launch.
@@ -36,8 +40,66 @@ public final class NikuStore {
     public var pendingSubmissionFiles: [String: [SelectedSubmissionFile]] = [:]
 
     /// Active reference timestamp (defaults to current time in app; injectable in tests).
-    public var referenceDate: Date
+    public var referenceDate: Date {
+        didSet {
+            invalidateTaskDataCaches()
+        }
+    }
     public private(set) var diskCacheBytes: Int64 = 0
+
+    // MARK: - Algorithmic Optimization & Query Memoization (Phase 2B.2.3)
+    public private(set) var taskDataVersion: UInt64 = 0
+
+    @ObservationIgnored
+    private var cachedAllPlannerTasksNormal: [PlannerTaskItem]? = nil
+    @ObservationIgnored
+    private var cachedAllPlannerTasksArchived: [PlannerTaskItem]? = nil
+    @ObservationIgnored
+    private var cachedAllPlannerTasksVersion: UInt64 = 0
+
+    @ObservationIgnored
+    private var cachedPrioritizedUpcomingTasks: [PlannerTaskItem]? = nil
+    @ObservationIgnored
+    private var cachedPrioritizedUpcomingTasksVersion: UInt64 = 0
+    @ObservationIgnored
+    private var cachedPrioritizedUpcomingTasksRefDate: Date? = nil
+
+    @ObservationIgnored
+    private var cachedHomeSummaryCounts: (overdue: Int, dueToday: Int, completedToday: Int)? = nil
+    @ObservationIgnored
+    private var cachedHomeSummaryCountsVersion: UInt64 = 0
+    @ObservationIgnored
+    private var cachedHomeSummaryCountsRefDate: Date? = nil
+
+    @ObservationIgnored
+    private var cachedToDoSections: [PlannerTaskSection]? = nil
+    @ObservationIgnored
+    private var cachedToDoSectionsVersion: UInt64 = 0
+    @ObservationIgnored
+    private var cachedToDoSectionsGrouping: ToDoGrouping? = nil
+    @ObservationIgnored
+    private var cachedToDoSectionsShowCompleted: Bool? = nil
+    @ObservationIgnored
+    private var cachedToDoSectionsRefDate: Date? = nil
+
+    @ObservationIgnored
+    private var cachedCalendarWeekDays: [Int: [CalendarDayInfo]] = [:]
+    @ObservationIgnored
+    private var cachedCalendarWeekDaysVersion: UInt64 = 0
+    @ObservationIgnored
+    private var cachedCalendarWeekDaysSelectedDate: Date? = nil
+    @ObservationIgnored
+    private var cachedCalendarWeekDaysRefDate: Date? = nil
+
+    public func invalidateTaskDataCaches() {
+        taskDataVersion &+= 1
+        cachedAllPlannerTasksNormal = nil
+        cachedAllPlannerTasksArchived = nil
+        cachedPrioritizedUpcomingTasks = nil
+        cachedHomeSummaryCounts = nil
+        cachedToDoSections = nil
+        cachedCalendarWeekDays.removeAll()
+    }
 
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
@@ -402,7 +464,14 @@ public final class NikuStore {
     // MARK: - Task, Planner & Home Queries
 
     public func allPlannerTasks(includeArchivedTerms: Bool = false) -> [PlannerTaskItem] {
-        PlannerLogic.buildTaskItems(
+        if cachedAllPlannerTasksVersion == taskDataVersion {
+            if includeArchivedTerms, let cached = cachedAllPlannerTasksArchived {
+                return cached
+            } else if !includeArchivedTerms, let cached = cachedAllPlannerTasksNormal {
+                return cached
+            }
+        }
+        let items = PlannerLogic.buildTaskItems(
             snapshot: snapshot,
             coursePreferences: persistedState.coursePreferences,
             personalTasks: persistedState.personalTasks,
@@ -410,6 +479,17 @@ public final class NikuStore {
             taskSubmissions: persistedState.taskSubmissions,
             includeArchivedTerms: includeArchivedTerms
         )
+        if cachedAllPlannerTasksVersion != taskDataVersion {
+            cachedAllPlannerTasksNormal = nil
+            cachedAllPlannerTasksArchived = nil
+            cachedAllPlannerTasksVersion = taskDataVersion
+        }
+        if includeArchivedTerms {
+            cachedAllPlannerTasksArchived = items
+        } else {
+            cachedAllPlannerTasksNormal = items
+        }
+        return items
     }
 
     public func plannerTaskItem(id: String) -> PlannerTaskItem? {
@@ -417,24 +497,62 @@ public final class NikuStore {
     }
 
     public var prioritizedUpcomingTasks: [PlannerTaskItem] {
-        PlannerLogic.prioritizedUnfinishedTasks(
+        if cachedPrioritizedUpcomingTasksVersion == taskDataVersion,
+           cachedPrioritizedUpcomingTasksRefDate == referenceDate,
+           let cached = cachedPrioritizedUpcomingTasks {
+            return cached
+        }
+        let items = PlannerLogic.prioritizedUnfinishedTasks(
             from: allPlannerTasks(includeArchivedTerms: false),
             referenceDate: referenceDate
         )
+        cachedPrioritizedUpcomingTasks = items
+        cachedPrioritizedUpcomingTasksVersion = taskDataVersion
+        cachedPrioritizedUpcomingTasksRefDate = referenceDate
+        return items
+    }
+
+    private func updateHomeSummaryCountsIfNeeded() -> (overdue: Int, dueToday: Int, completedToday: Int) {
+        if cachedHomeSummaryCountsVersion == taskDataVersion,
+           cachedHomeSummaryCountsRefDate == referenceDate,
+           let cached = cachedHomeSummaryCounts {
+            return cached
+        }
+        let upcoming = prioritizedUpcomingTasks
+        let all = allPlannerTasks(includeArchivedTerms: false)
+        var overdue = 0
+        var dueToday = 0
+        var completedToday = 0
+        for task in upcoming {
+            if task.isOverdue(relativeTo: referenceDate) {
+                overdue += 1
+            }
+            if calendar.isDate(task.dueDate, inSameDayAs: referenceDate) {
+                dueToday += 1
+            }
+        }
+        for task in all {
+            if task.isCompletedForPlanner && calendar.isDate(task.dueDate, inSameDayAs: referenceDate) {
+                completedToday += 1
+            }
+        }
+        let counts = (overdue: overdue, dueToday: dueToday, completedToday: completedToday)
+        cachedHomeSummaryCounts = counts
+        cachedHomeSummaryCountsVersion = taskDataVersion
+        cachedHomeSummaryCountsRefDate = referenceDate
+        return counts
     }
 
     public var overdueTasksCount: Int {
-        prioritizedUpcomingTasks.filter { $0.isOverdue(relativeTo: referenceDate) }.count
+        updateHomeSummaryCountsIfNeeded().overdue
     }
 
     public var tasksDueTodayCount: Int {
-        prioritizedUpcomingTasks.filter { calendar.isDate($0.dueDate, inSameDayAs: referenceDate) }.count
+        updateHomeSummaryCountsIfNeeded().dueToday
     }
 
     public var completedTodayTasksCount: Int {
-        allPlannerTasks(includeArchivedTerms: false).filter { task in
-            task.isCompletedForPlanner && calendar.isDate(task.dueDate, inSameDayAs: referenceDate)
-        }.count
+        updateHomeSummaryCountsIfNeeded().completedToday
     }
 
     public var remainingClassesToday: [CalendarClassAgendaItem] {
@@ -443,7 +561,14 @@ public final class NikuStore {
     }
 
     public var toDoSections: [PlannerTaskSection] {
-        PlannerLogic.groupedToDoSections(
+        if cachedToDoSectionsVersion == taskDataVersion,
+           cachedToDoSectionsGrouping == persistedState.toDoGrouping,
+           cachedToDoSectionsShowCompleted == persistedState.showCompletedInPlanner,
+           cachedToDoSectionsRefDate == referenceDate,
+           let cached = cachedToDoSections {
+            return cached
+        }
+        let sections = PlannerLogic.groupedToDoSections(
             items: allPlannerTasks(includeArchivedTerms: false),
             grouping: persistedState.toDoGrouping,
             showCompleted: persistedState.showCompletedInPlanner,
@@ -452,10 +577,22 @@ public final class NikuStore {
             referenceDate: referenceDate,
             calendar: calendar
         )
+        cachedToDoSections = sections
+        cachedToDoSectionsVersion = taskDataVersion
+        cachedToDoSectionsGrouping = persistedState.toDoGrouping
+        cachedToDoSectionsShowCompleted = persistedState.showCompletedInPlanner
+        cachedToDoSectionsRefDate = referenceDate
+        return sections
     }
 
     public func calendarWeekDays(weekOffset: Int) -> [CalendarDayInfo] {
-        CalendarLogic.weekDays(
+        if cachedCalendarWeekDaysVersion == taskDataVersion,
+           cachedCalendarWeekDaysSelectedDate == calendarSelectedDate,
+           cachedCalendarWeekDaysRefDate == referenceDate,
+           let cached = cachedCalendarWeekDays[weekOffset] {
+            return cached
+        }
+        let days = CalendarLogic.weekDays(
             anchorDate: referenceDate,
             weekOffset: weekOffset,
             selectedDate: calendarSelectedDate,
@@ -463,6 +600,16 @@ public final class NikuStore {
             tasks: allPlannerTasks(includeArchivedTerms: false),
             calendar: calendar
         )
+        if cachedCalendarWeekDaysVersion != taskDataVersion ||
+           cachedCalendarWeekDaysSelectedDate != calendarSelectedDate ||
+           cachedCalendarWeekDaysRefDate != referenceDate {
+            cachedCalendarWeekDays.removeAll()
+            cachedCalendarWeekDaysVersion = taskDataVersion
+            cachedCalendarWeekDaysSelectedDate = calendarSelectedDate
+            cachedCalendarWeekDaysRefDate = referenceDate
+        }
+        cachedCalendarWeekDays[weekOffset] = days
+        return days
     }
 
     public var calendarClassesForSelectedDay: [CalendarClassAgendaItem] {
@@ -1538,6 +1685,7 @@ public final class NikuStore {
             )
             snapshot.activities[idx] = updated
             lastSyncTimestamp = Date()
+            invalidateTaskDataCaches()
         }
     }
 
@@ -1650,6 +1798,7 @@ public final class NikuStore {
     }
 
     private func persist() {
+        invalidateTaskDataCaches()
         persistImmediate()
     }
 }

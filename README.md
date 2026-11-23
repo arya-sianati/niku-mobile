@@ -14,7 +14,7 @@ Native **iOS** (Swift 6 / SwiftUI) and **Android** (Kotlin / Jetpack Compose) ac
 * **Shared Task Detail:** Unified detail view from Home, Courses, Planner, and Updates supporting local **Save Draft**, sample attachment picking, simulated assignment submission, discussion replies, Brightspace Web fallback for interactive quizzes, and explicit **Respondus LockDown Browser** notices for proctored exams.
 * **Planner (`To-Do` & Swipeable `Calendar`):** Separates local checklist status from Brightspace submission status, defaults **`New Personal Task`** creation to **Tomorrow at 5:00 PM**, and swipes across weekly strips with numeric deadline badges. Persists Planner view preference across launches while resetting `calendarSelectedDate` to Today on each fresh launch.
 * **Updates & Quiet-Hours Reminders:** Defaults to **`Unread`** on every fresh launch, groups duplicate notifications by `contentKey`, marks opened items/groups read on navigation, and schedules deadline previews respecting **`8:00 AM`** default time and **`10:00 PM – 7:00 AM`** quiet hours.
-* **Settings & Telegram-Style Viewers:** Supports `System / Light / Dark` themes, 8 persistent course accent tokens, real viewer disk cache clearing, and a multi-session (`maxSessions = 5` LRU) **MinimizedViewerBar** + switcher across **PDF**, **Video**, **Document**, and **Web** viewers with active-quiz close confirmation.
+* **Settings & Telegram-Style Viewers:** Supports `System / Light / Dark` themes, 8 persistent course accent tokens, real viewer disk cache clearing, and an unlimited logical multi-session **MinimizedViewerBar** + switcher across **PDF**, **Video**, **Document**, and **Web** viewers with bounded background rendering pools and active-quiz close confirmation.
 
 ---
 

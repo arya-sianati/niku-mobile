@@ -668,6 +668,7 @@ class NikuStateHolder(
             updatePersisted { copy(personalTasks = updatedPersonal) }
         }
         snapshot = snapshot.copy(tasks = updatedTasks)
+        invalidateTaskDataCaches()
         triggerSyncIfStale("DUE_DATE_SIMULATOR", force = true)
     }
 
@@ -1241,6 +1242,7 @@ class NikuStateHolder(
                 ) else it
             }
         )
+        invalidateTaskDataCaches()
         triggerSyncIfStale("POST_SUBMISSION", force = true)
     }
 
@@ -1283,6 +1285,7 @@ class NikuStateHolder(
                     ) else it
                 }
             )
+            invalidateTaskDataCaches()
             clearDraftFiles(taskId)
             triggerSyncIfStale("POST_SUBMISSION", force = true)
         }
@@ -1620,17 +1623,91 @@ class NikuStateHolder(
         }
     }
 
+    // MARK: - Algorithmic Optimization & Query Memoization (Phase 2B.2.3)
+    val taskDataVersion = AtomicLong(0L)
+
+    private data class DeadlinesCache(
+        val version: Long,
+        val timeZone: TimeZone,
+        val counts: Map<DayKey, Int>
+    )
+    @Volatile private var deadlinesCache: DeadlinesCache? = null
+
+    private data class TodaySummaryCache(
+        val version: Long,
+        val readNotificationsCount: Int,
+        val nowMinute: Long,
+        val timeZone: TimeZone,
+        val summary: TodaySummary
+    )
+    @Volatile private var todaySummaryCache: TodaySummaryCache? = null
+
+    private data class TodoGroupingCache(
+        val version: Long,
+        val grouping: TodoGrouping,
+        val showCompleted: Boolean,
+        val nowMinute: Long,
+        val timeZone: TimeZone,
+        val sections: List<TodoGroupSection>
+    )
+    @Volatile private var todoGroupingCache: TodoGroupingCache? = null
+
+    private data class HomeUpcomingCache(
+        val version: Long,
+        val nowMinute: Long,
+        val limit: Int,
+        val tasks: List<AcademicTask>
+    )
+    @Volatile private var homeUpcomingCache: HomeUpcomingCache? = null
+
+    fun invalidateTaskDataCaches() {
+        taskDataVersion.incrementAndGet()
+        deadlinesCache = null
+        todaySummaryCache = null
+        todoGroupingCache = null
+        homeUpcomingCache = null
+    }
+
+    fun deadlineCountsByDay(): Map<DayKey, Int> {
+        val currentVer = taskDataVersion.get()
+        val cached = deadlinesCache
+        if (cached != null && cached.version == currentVer && cached.timeZone == timeZone) {
+            return cached.counts
+        }
+        val counts = mutableMapOf<DayKey, Int>()
+        for (task in allTasks()) {
+            if (!isTaskFinishedInPlanner(task)) {
+                val day = DateMath.dayKeyFor(task.dueAtMillis, timeZone)
+                counts[day] = (counts[day] ?: 0) + 1
+            }
+        }
+        deadlinesCache = DeadlinesCache(currentVer, timeZone, counts)
+        return counts
+    }
+
     // --- Home & Course Overview Queries ---
 
     fun homeUpcomingTasks(limit: Int = 5): List<AcademicTask> {
         val now = nowMillis()
-        return allTasks()
+        val nowMinute = now / 60_000L
+        val currentVer = taskDataVersion.get()
+        val cached = homeUpcomingCache
+        if (cached != null &&
+            cached.version == currentVer &&
+            cached.nowMinute == nowMinute &&
+            cached.limit == limit
+        ) {
+            return cached.tasks
+        }
+        val tasks = allTasks()
             .filter { !isTaskFinishedInPlanner(it) }
             .sortedWith(
                 compareByDescending<AcademicTask> { it.dueAtMillis < now }
                     .thenBy { it.dueAtMillis }
             )
             .take(limit)
+        homeUpcomingCache = HomeUpcomingCache(currentVer, nowMinute, limit, tasks)
+        return tasks
     }
 
     fun nextUnfinishedActivitiesForCourse(courseId: String, limit: Int = 3): List<AcademicTask> {
@@ -1651,24 +1728,51 @@ class NikuStateHolder(
 
     fun todaySummary(): TodaySummary {
         val now = nowMillis()
-        val today = DateMath.dayKeyFor(now, timeZone)
-        val unfinished = allTasks().filter { !isTaskFinishedInPlanner(it) }
-        val dueToday = unfinished.count { DateMath.dayKeyFor(it.dueAtMillis, timeZone) == today }
-        val overdue = unfinished.count { it.dueAtMillis < now }
-        val finishedToday = allTasks().count { task ->
-            isTaskFinishedInPlanner(task) && (
-                (task.submittedAtMillis != null && DateMath.dayKeyFor(task.submittedAtMillis, timeZone) == today) ||
-                (persisted.manualCompletedTaskIds.contains(task.id)) ||
-                (DateMath.dayKeyFor(task.dueAtMillis, timeZone) == today)
-            )
+        val nowMinute = now / 60_000L
+        val currentVer = taskDataVersion.get()
+        val unreadNotifs = persisted.readNotificationIds.size
+        val cached = todaySummaryCache
+        if (cached != null &&
+            cached.version == currentVer &&
+            cached.readNotificationsCount == unreadNotifs &&
+            cached.nowMinute == nowMinute &&
+            cached.timeZone == timeZone
+        ) {
+            return cached.summary
         }
-        return TodaySummary(
+
+        val today = DateMath.dayKeyFor(now, timeZone)
+        var dueToday = 0
+        var overdue = 0
+        var finishedToday = 0
+        for (task in allTasks()) {
+            val finished = isTaskFinishedInPlanner(task)
+            if (!finished) {
+                if (DateMath.dayKeyFor(task.dueAtMillis, timeZone) == today) {
+                    dueToday++
+                }
+                if (task.dueAtMillis < now) {
+                    overdue++
+                }
+            } else {
+                if ((task.submittedAtMillis != null && DateMath.dayKeyFor(task.submittedAtMillis, timeZone) == today) ||
+                    persisted.manualCompletedTaskIds.contains(task.id) ||
+                    DateMath.dayKeyFor(task.dueAtMillis, timeZone) == today
+                ) {
+                    finishedToday++
+                }
+            }
+        }
+
+        val summary = TodaySummary(
             dueTodayCount = dueToday,
             overdueCount = overdue,
             remainingClassesCount = remainingClassesToday().size,
             unreadUpdatesCount = unreadNotificationCount(),
             completedTodayCount = finishedToday
         )
+        todaySummaryCache = TodaySummaryCache(currentVer, unreadNotifs, nowMinute, timeZone, summary)
+        return summary
     }
 
     // --- Planner Queries & Preferences ---
@@ -1702,19 +1806,36 @@ class NikuStateHolder(
 
     fun todoTasksGrouped(): List<TodoGroupSection> {
         val now = nowMillis()
+        val nowMinute = now / 60_000L
+        val currentVer = taskDataVersion.get()
+        val grouping = persisted.todoGrouping
+        val showCompleted = persisted.showCompletedInTodo
+        val cached = todoGroupingCache
+        if (cached != null &&
+            cached.version == currentVer &&
+            cached.grouping == grouping &&
+            cached.showCompleted == showCompleted &&
+            cached.nowMinute == nowMinute &&
+            cached.timeZone == timeZone
+        ) {
+            return cached.sections
+        }
+
         val today = DateMath.dayKeyFor(now, timeZone)
         val visibleTasks = allTasks()
-            .filter { persisted.showCompletedInTodo || !isTaskFinishedInPlanner(it) }
+            .filter { showCompleted || !isTaskFinishedInPlanner(it) }
             .sortedWith(
                 compareBy<AcademicTask> { isTaskFinishedInPlanner(it) }
                     .thenByDescending { !isTaskFinishedInPlanner(it) && it.dueAtMillis < now }
                     .thenBy { it.dueAtMillis }
             )
 
-        return when (persisted.todoGrouping) {
+        val sections = when (grouping) {
             TodoGrouping.DUE_DATE -> groupTodoByDueDate(visibleTasks, now, today)
             TodoGrouping.COURSE -> groupTodoByCourse(visibleTasks)
         }
+        todoGroupingCache = TodoGroupingCache(currentVer, grouping, showCompleted, nowMinute, timeZone, sections)
+        return sections
     }
 
     private fun groupTodoByDueDate(
@@ -1828,10 +1949,7 @@ class NikuStateHolder(
     }
 
     fun deadlineCountForDay(dayKey: DayKey): Int {
-        return allTasks().count { task ->
-            !isTaskFinishedInPlanner(task) &&
-                DateMath.dayKeyFor(task.dueAtMillis, timeZone) == dayKey
-        }
+        return deadlineCountsByDay()[dayKey] ?: 0
     }
 
     fun resolveClassesForDay(dayKey: DayKey): List<ResolvedClassSession> {
@@ -2033,6 +2151,7 @@ class NikuStateHolder(
             draftDebounceJob = null
             val next = persisted.transform()
             persisted = next
+            invalidateTaskDataCaches()
             val token = writeGeneration.incrementAndGet()
             encodeCount.incrementAndGet()
             val encoded = PersistedStateCodec.encode(next)

@@ -518,6 +518,293 @@ public struct DiscussionTopic: Identifiable, Codable, Equatable, Hashable, Senda
     }
 }
 
+// MARK: - Discussion Reply Hierarchy (Phase 2B.2.3 Algorithmic Optimization)
+
+public struct DiscussionReplyNode: Identifiable, Equatable, Hashable, Sendable {
+    public let post: DiscussionPost
+    public let depth: Int
+    public let childCount: Int
+    public let totalDescendants: Int
+    public var id: String { post.id }
+
+    public init(post: DiscussionPost, depth: Int, childCount: Int, totalDescendants: Int) {
+        self.post = post
+        self.depth = depth
+        self.childCount = childCount
+        self.totalDescendants = totalDescendants
+    }
+}
+
+public enum DiscussionTreeBuilder {
+    // MARK: - Memoization Cache
+
+    private final class CacheBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String: CacheEntry] = [:]
+        private let maxEntries = 16
+
+        private struct CacheEntry {
+            let threadKey: String
+            let rootId: String?
+            let collapsedIds: Set<String>
+            let replies: [DiscussionPost]
+            let tree: [DiscussionReplyNode]
+        }
+
+        func get(
+            threadKey: String,
+            rootId: String?,
+            replies: [DiscussionPost],
+            collapsedIds: Set<String>
+        ) -> [DiscussionReplyNode]? {
+            lock.lock()
+            defer { lock.unlock() }
+
+            guard let entry = entries[threadKey] else {
+                return nil
+            }
+
+            guard entry.rootId == rootId,
+                  entry.collapsedIds == collapsedIds,
+                  entry.replies.count == replies.count else {
+                return nil
+            }
+
+            // Exact content equality: in Swift, [DiscussionPost] == [DiscussionPost]
+            // checks buffer pointer identity in O(1) first, falling back to element-by-element
+            // equality. This guarantees zero stale reply content (body, author, timestamp, attachments)
+            // without unnecessarily computing cryptographic or string hashes over large text bodies.
+            if entry.replies == replies {
+                return entry.tree
+            }
+
+            return nil
+        }
+
+        func set(
+            threadKey: String,
+            rootId: String?,
+            replies: [DiscussionPost],
+            collapsedIds: Set<String>,
+            tree: [DiscussionReplyNode]
+        ) {
+            lock.lock()
+            defer { lock.unlock() }
+
+            if entries.count >= maxEntries {
+                entries.removeAll()
+            }
+
+            entries[threadKey] = CacheEntry(
+                threadKey: threadKey,
+                rootId: rootId,
+                collapsedIds: collapsedIds,
+                replies: replies,
+                tree: tree
+            )
+        }
+
+        func clear() {
+            lock.lock()
+            defer { lock.unlock() }
+            entries.removeAll()
+        }
+
+        func entryCount() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return entries.count
+        }
+    }
+
+    private static let cache = CacheBox()
+
+    public static func clearCache() {
+        cache.clear()
+    }
+
+    public static var cacheEntryCount: Int {
+        cache.entryCount()
+    }
+
+    /// Builds an ordered, flattened hierarchy of discussion reply nodes in O(N) time.
+    /// Preserves threading order, caps visual depth at 3, handles orphaned nodes safely at depth 0,
+    /// and breaks malformed parent-child cycles without recursion using explicit heap-allocated stacks.
+    public static func buildReplyTree(
+        from replies: [DiscussionPost],
+        rootId: String? = nil,
+        threadId: String? = nil,
+        collapsedIds: Set<String> = []
+    ) -> [DiscussionReplyNode] {
+        guard !replies.isEmpty else { return [] }
+
+        let threadKey = threadId ?? rootId ?? replies.first(where: { $0.parentId == nil })?.id ?? replies.first?.id ?? ""
+
+        if let cached = cache.get(threadKey: threadKey, rootId: rootId, replies: replies, collapsedIds: collapsedIds) {
+            return cached
+        }
+
+        var replyById: [String: DiscussionPost] = [:]
+        replyById.reserveCapacity(replies.count)
+        var allIds = Set<String>()
+        allIds.reserveCapacity(replies.count)
+        for reply in replies {
+            replyById[reply.id] = reply
+            allIds.insert(reply.id)
+        }
+
+        var childrenMap: [String: [DiscussionPost]] = [:]
+        childrenMap.reserveCapacity(replies.count)
+        var rootCandidates: [DiscussionPost] = []
+        rootCandidates.reserveCapacity(replies.count)
+
+        for reply in replies {
+            let parentId = reply.parentId
+            if parentId == nil || parentId == rootId {
+                rootCandidates.append(reply)
+            } else if let pId = parentId, allIds.contains(pId) {
+                childrenMap[pId, default: []].append(reply)
+            } else {
+                // Orphan: parentId is not null, not rootId, and not present in replies
+                rootCandidates.append(reply)
+            }
+        }
+
+        // Iterative descendant counting using an explicit post-order traversal stack
+        var descendantCounts: [String: Int] = [:]
+        descendantCounts.reserveCapacity(replies.count)
+
+        struct DescendantFrame {
+            let id: String
+            var nextChildIndex: Int
+            var accumulatedDescendants: Int
+        }
+
+        var stack: [DescendantFrame] = []
+        stack.reserveCapacity(min(replies.count, 1024))
+        var inStack = Set<String>()
+        inStack.reserveCapacity(min(replies.count, 1024))
+
+        for reply in replies {
+            if descendantCounts[reply.id] != nil { continue }
+
+            stack.append(DescendantFrame(id: reply.id, nextChildIndex: 0, accumulatedDescendants: 0))
+            inStack.insert(reply.id)
+
+            while !stack.isEmpty {
+                let lastIndex = stack.count - 1
+                let currentId = stack[lastIndex].id
+                let children = childrenMap[currentId] ?? []
+
+                if stack[lastIndex].nextChildIndex < children.count {
+                    let child = children[stack[lastIndex].nextChildIndex]
+                    stack[lastIndex].nextChildIndex += 1
+                    let childId = child.id
+
+                    if inStack.contains(childId) {
+                        // Cycle detected along current path; count direct edge only
+                        stack[lastIndex].accumulatedDescendants += 1
+                    } else if let cached = descendantCounts[childId] {
+                        stack[lastIndex].accumulatedDescendants += 1 + cached
+                    } else {
+                        inStack.insert(childId)
+                        stack.append(DescendantFrame(id: childId, nextChildIndex: 0, accumulatedDescendants: 0))
+                    }
+                } else {
+                    let finished = stack.removeLast()
+                    inStack.remove(finished.id)
+                    descendantCounts[finished.id] = finished.accumulatedDescendants
+
+                    if !stack.isEmpty {
+                        stack[stack.count - 1].accumulatedDescendants += 1 + finished.accumulatedDescendants
+                    }
+                }
+            }
+        }
+
+        // Iterative reachability pass from root candidates
+        var reachableFromRoots = Set<String>()
+        reachableFromRoots.reserveCapacity(replies.count)
+
+        var reachableStack: [String] = []
+        reachableStack.reserveCapacity(min(replies.count, 1024))
+
+        for root in rootCandidates {
+            if reachableFromRoots.insert(root.id).inserted {
+                reachableStack.append(root.id)
+            }
+        }
+
+        while let currentId = reachableStack.popLast() {
+            if let children = childrenMap[currentId] {
+                for child in children {
+                    if reachableFromRoots.insert(child.id).inserted {
+                        reachableStack.append(child.id)
+                    }
+                }
+            }
+        }
+
+        // Iterative preorder flattening with depth capping at 3 and cycle protection
+        var result: [DiscussionReplyNode] = []
+        result.reserveCapacity(replies.count)
+        var visited = Set<String>()
+        visited.reserveCapacity(replies.count)
+
+        struct TraversalItem {
+            let post: DiscussionPost
+            let depth: Int
+        }
+
+        var traversalStack: [TraversalItem] = []
+        traversalStack.reserveCapacity(min(replies.count, 1024))
+
+        func processTraversalStack() {
+            while let current = traversalStack.popLast() {
+                if visited.contains(current.post.id) { continue }
+                visited.insert(current.post.id)
+
+                let clampedDepth = min(3, current.depth)
+                let directChildren = childrenMap[current.post.id] ?? []
+                let totalDescendants = descendantCounts[current.post.id] ?? 0
+
+                result.append(DiscussionReplyNode(
+                    post: current.post,
+                    depth: clampedDepth,
+                    childCount: directChildren.count,
+                    totalDescendants: totalDescendants
+                ))
+
+                if !collapsedIds.contains(current.post.id) {
+                    for child in directChildren.reversed() {
+                        if !visited.contains(child.id) {
+                            traversalStack.append(TraversalItem(post: child, depth: current.depth + 1))
+                        }
+                    }
+                }
+            }
+        }
+
+        for root in rootCandidates {
+            if !visited.contains(root.id) {
+                traversalStack.append(TraversalItem(post: root, depth: 0))
+                processTraversalStack()
+            }
+        }
+
+        // Cycle fallback: only replies in detached, rootless cycles
+        for reply in replies {
+            if !reachableFromRoots.contains(reply.id) && !visited.contains(reply.id) {
+                traversalStack.append(TraversalItem(post: reply, depth: 0))
+                processTraversalStack()
+            }
+        }
+
+        cache.set(threadKey: threadKey, rootId: rootId, replies: replies, collapsedIds: collapsedIds, tree: result)
+        return result
+    }
+}
+
 public enum SubmissionType: String, Codable, CaseIterable, Hashable, Sendable {
     case fileOnly
     case fileOrText

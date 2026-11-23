@@ -696,7 +696,32 @@ public struct DiscussionThreadView: View {
 
                         // Replies Section
                         if let thread {
-                            repliesSection(thread: thread, colorToken: colorToken, isLocked: isLocked)
+                            DiscussionRepliesSection(
+                                threadId: thread.id,
+                                starterPostId: thread.starterPost.id,
+                                replies: thread.replies,
+                                colorToken: colorToken,
+                                isLocked: isLocked,
+                                collapsedPostIds: collapsedPostIds,
+                                onToggleCollapse: { postId in
+                                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                        if collapsedPostIds.contains(postId) {
+                                            collapsedPostIds.remove(postId)
+                                        } else {
+                                            collapsedPostIds.insert(postId)
+                                        }
+                                    }
+                                },
+                                onExpandAll: {
+                                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                        collapsedPostIds.removeAll()
+                                    }
+                                },
+                                onReply: { target in
+                                    setReplyTarget(target)
+                                }
+                            )
+                            .equatable()
                         }
                     }
                     .padding(.bottom, 20)
@@ -901,78 +926,6 @@ public struct DiscussionThreadView: View {
         .padding(.top, 8)
     }
 
-    private func repliesSection(thread: DiscussionThread, colorToken: CourseColorToken, isLocked: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Replies (\(thread.replies.count))")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                Spacer()
-
-                if !collapsedPostIds.isEmpty {
-                    Button {
-                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                            collapsedPostIds.removeAll()
-                        }
-                    } label: {
-                        Text("Expand All")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(colorToken.textColor)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-
-            if thread.replies.isEmpty {
-                Text("No replies yet. Be the first to reply!")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .nikuCard(padding: 14, cornerRadius: 12)
-                    .padding(.horizontal, 16)
-            } else {
-                let orderedReplies = buildNestedReplyTree(
-                    from: thread.replies,
-                    rootId: thread.starterPost.id,
-                    collapsedIds: collapsedPostIds
-                )
-                LazyVStack(spacing: 8) {
-                    ForEach(orderedReplies, id: \.post.id) { node in
-                        let childCount = directChildCount(for: node.post.id, in: thread.replies)
-                        let totalDescendants = totalDescendantCount(for: node.post.id, in: thread.replies)
-                        let isCollapsed = collapsedPostIds.contains(node.post.id)
-
-                        DiscussionReplyRow(
-                            post: node.post,
-                            depth: node.depth,
-                            colorToken: colorToken,
-                            hasChildren: childCount > 0,
-                            totalDescendants: totalDescendants,
-                            isCollapsed: isCollapsed,
-                            isLocked: isLocked,
-                            onToggleCollapse: {
-                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                    if isCollapsed {
-                                        collapsedPostIds.remove(node.post.id)
-                                    } else {
-                                        collapsedPostIds.insert(node.post.id)
-                                    }
-                                }
-                            },
-                            onReply: {
-                                setReplyTarget(node.post)
-                            }
-                        )
-                        .id(node.post.id)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-        }
-    }
-
     private func setReplyTarget(_ target: DiscussionPost?) {
         store.saveDiscussionDraft(forKey: currentDraftKey, draft: replyText)
         store.flushPendingDrafts()
@@ -1133,57 +1086,12 @@ public struct DiscussionThreadView: View {
         }
     }
 
-    private func directChildCount(for postId: String, in replies: [DiscussionPost]) -> Int {
-        replies.filter { $0.parentId == postId }.count
-    }
-
-    private func totalDescendantCount(for postId: String, in replies: [DiscussionPost]) -> Int {
-        var count = 0
-        var queue = [postId]
-        while !queue.isEmpty {
-            let current = queue.removeFirst()
-            let children = replies.filter { $0.parentId == current }.map { $0.id }
-            count += children.count
-            queue.append(contentsOf: children)
-        }
-        return count
-    }
-
-    /// Tree structure representing nested replies with visual depth capped at sensible max depth (3)
-    private struct ReplyNode {
-        let post: DiscussionPost
-        let depth: Int
-    }
-
     private func buildNestedReplyTree(
         from replies: [DiscussionPost],
         rootId: String,
         collapsedIds: Set<String>
-    ) -> [ReplyNode] {
-        var result: [ReplyNode] = []
-        let childrenByParent = Dictionary(grouping: replies) { $0.parentId ?? rootId }
-
-        func traverse(parentId: String, depth: Int) {
-            guard let children = childrenByParent[parentId] else { return }
-            for child in children {
-                let clampedDepth = min(3, depth)
-                result.append(ReplyNode(post: child, depth: clampedDepth))
-                if !collapsedIds.contains(child.id) {
-                    traverse(parentId: child.id, depth: depth + 1)
-                }
-            }
-        }
-
-        // Traverse root direct replies first
-        traverse(parentId: rootId, depth: 0)
-
-        // Add any remaining replies that were not linked to known tree root
-        let traversedIds = Set(result.map { $0.post.id })
-        for orphan in replies where !traversedIds.contains(orphan.id) {
-            result.append(ReplyNode(post: orphan, depth: 0))
-        }
-
-        return result
+    ) -> [DiscussionReplyNode] {
+        DiscussionTreeBuilder.buildReplyTree(from: replies, rootId: rootId, collapsedIds: collapsedIds)
     }
 }
 
@@ -1380,6 +1288,92 @@ public struct NewDiscussionThreadSheet: View {
 
     private func saveDraft() {
         store.saveDiscussionDraft(forKey: draftKey, draft: bodyText)
+    }
+}
+
+// MARK: - Memoized Discussion Replies Section
+
+private struct DiscussionRepliesSection: View, Equatable {
+    let threadId: String
+    let starterPostId: String
+    let replies: [DiscussionPost]
+    let colorToken: CourseColorToken
+    let isLocked: Bool
+    let collapsedPostIds: Set<String>
+    let onToggleCollapse: (String) -> Void
+    let onExpandAll: () -> Void
+    let onReply: (DiscussionPost) -> Void
+
+    nonisolated static func == (lhs: DiscussionRepliesSection, rhs: DiscussionRepliesSection) -> Bool {
+        lhs.threadId == rhs.threadId &&
+        lhs.starterPostId == rhs.starterPostId &&
+        lhs.isLocked == rhs.isLocked &&
+        lhs.colorToken == rhs.colorToken &&
+        lhs.collapsedPostIds == rhs.collapsedPostIds &&
+        lhs.replies == rhs.replies
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Replies (\(replies.count))")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+
+                if !collapsedPostIds.isEmpty {
+                    Button {
+                        onExpandAll()
+                    } label: {
+                        Text("Expand All")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(colorToken.textColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+
+            if replies.isEmpty {
+                Text("No replies yet. Be the first to reply!")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .nikuCard(padding: 14, cornerRadius: 12)
+                    .padding(.horizontal, 16)
+            } else {
+                let orderedReplies = DiscussionTreeBuilder.buildReplyTree(
+                    from: replies,
+                    rootId: starterPostId,
+                    threadId: threadId,
+                    collapsedIds: collapsedPostIds
+                )
+                LazyVStack(spacing: 8) {
+                    ForEach(orderedReplies) { node in
+                        let isCollapsed = collapsedPostIds.contains(node.post.id)
+
+                        DiscussionReplyRow(
+                            post: node.post,
+                            depth: node.depth,
+                            colorToken: colorToken,
+                            hasChildren: node.childCount > 0,
+                            totalDescendants: node.totalDescendants,
+                            isCollapsed: isCollapsed,
+                            isLocked: isLocked,
+                            onToggleCollapse: {
+                                onToggleCollapse(node.post.id)
+                            },
+                            onReply: {
+                                onReply(node.post)
+                            }
+                        )
+                        .id(node.post.id)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
     }
 }
 #endif

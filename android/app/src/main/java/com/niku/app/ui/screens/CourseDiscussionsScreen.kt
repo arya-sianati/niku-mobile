@@ -1320,12 +1320,13 @@ private fun AuthorRoleBadge(
 }
 
 /**
- * Nested reply node for indentation hierarchy
+ * Nested reply node for indentation hierarchy (Phase 2B.2.3 Algorithmic Optimization)
  */
-private data class ReplyNode(
+data class ReplyNode(
     val reply: DiscussionPostReply,
     val depth: Int,
-    val childCount: Int = 0
+    val childCount: Int = 0,
+    val totalDescendants: Int = 0
 )
 
 private data class ReplyTarget(
@@ -1333,44 +1334,230 @@ private data class ReplyTarget(
     val authorName: String
 )
 
+object DiscussionTreeBuilder {
+    private data class CacheEntry(
+        val threadKey: String,
+        val collapsedIds: Set<String>,
+        val replies: List<DiscussionPostReply>,
+        val tree: List<ReplyNode>
+    )
+
+    private val cache = HashMap<String, CacheEntry>()
+    private val lock = Any()
+    private const val MAX_ENTRIES = 16
+
+    fun clearCache() {
+        synchronized(lock) {
+            cache.clear()
+        }
+    }
+
+    fun cacheEntryCount(): Int {
+        synchronized(lock) {
+            return cache.size
+        }
+    }
+
+    /**
+     * Builds an ordered, flattened hierarchy of discussion reply nodes in O(N) time.
+     * Preserves reply order, caps visual depth at 3, handles orphaned nodes safely at depth 0,
+     * and breaks malformed parent-child cycles without recursion using explicit heap-allocated stacks.
+     */
+    fun buildReplyTree(
+        replies: List<DiscussionPostReply>,
+        collapsedIds: Set<String> = emptySet(),
+        threadId: String? = null
+    ): List<ReplyNode> {
+        if (replies.isEmpty()) return emptyList()
+
+        val threadKey = threadId
+            ?: replies.firstOrNull()?.threadId
+            ?: replies.firstOrNull { it.parentReplyId == null }?.id
+            ?: replies.first().id
+
+        synchronized(lock) {
+            val entry = cache[threadKey]
+            if (entry != null && entry.collapsedIds == collapsedIds && entry.replies.size == replies.size) {
+                // 1. O(1) referential identity check: if same List instance, return cached tree immediately
+                if (entry.replies === replies) {
+                    return entry.tree
+                }
+                // 2. Exact content equality: in Kotlin, data class List equality verifies all properties
+                // (id, author, body, timestamp, parentId) without unnecessary string hashing over large text bodies.
+                if (entry.replies == replies) {
+                    return entry.tree
+                }
+            }
+        }
+
+        val allIds = HashSet<String>(replies.size)
+        val replyById = HashMap<String, DiscussionPostReply>(replies.size)
+        for (reply in replies) {
+            allIds.add(reply.id)
+            replyById[reply.id] = reply
+        }
+
+        val childrenMap = HashMap<String, MutableList<DiscussionPostReply>>()
+        val rootCandidates = ArrayList<DiscussionPostReply>()
+
+        for (reply in replies) {
+            val parentId = reply.parentReplyId
+            if (parentId == null) {
+                rootCandidates.add(reply)
+            } else if (allIds.contains(parentId)) {
+                childrenMap.getOrPut(parentId) { ArrayList() }.add(reply)
+            } else {
+                // Orphan: parentId does not exist in replies -> treat as root candidate
+                rootCandidates.add(reply)
+            }
+        }
+
+        // Iterative descendant counting using an explicit post-order stack
+        val descendantCounts = HashMap<String, Int>(replies.size)
+
+        class DescendantFrame(
+            val id: String,
+            var nextChildIndex: Int = 0,
+            var accumulatedDescendants: Int = 0
+        )
+
+        val stack = ArrayList<DescendantFrame>()
+        val inStack = HashSet<String>()
+
+        for (reply in replies) {
+            if (descendantCounts.containsKey(reply.id)) continue
+
+            stack.add(DescendantFrame(reply.id))
+            inStack.add(reply.id)
+
+            while (stack.isNotEmpty()) {
+                val lastIndex = stack.size - 1
+                val frame = stack[lastIndex]
+                val children = childrenMap[frame.id]
+
+                if (children != null && frame.nextChildIndex < children.size) {
+                    val child = children[frame.nextChildIndex]
+                    frame.nextChildIndex++
+                    val childId = child.id
+
+                    if (childId in inStack) {
+                        frame.accumulatedDescendants += 1
+                    } else {
+                        val cached = descendantCounts[childId]
+                        if (cached != null) {
+                            frame.accumulatedDescendants += 1 + cached
+                        } else {
+                            inStack.add(childId)
+                            stack.add(DescendantFrame(childId))
+                        }
+                    }
+                } else {
+                    val finished = stack.removeAt(stack.size - 1)
+                    inStack.remove(finished.id)
+                    descendantCounts[finished.id] = finished.accumulatedDescendants
+
+                    if (stack.isNotEmpty()) {
+                        stack[stack.size - 1].accumulatedDescendants += 1 + finished.accumulatedDescendants
+                    }
+                }
+            }
+        }
+
+        // Iterative reachability pass from root candidates
+        val reachableFromRoots = HashSet<String>(replies.size)
+        val reachableStack = ArrayList<String>()
+
+        for (root in rootCandidates) {
+            if (reachableFromRoots.add(root.id)) {
+                reachableStack.add(root.id)
+            }
+        }
+
+        while (reachableStack.isNotEmpty()) {
+            val currentId = reachableStack.removeAt(reachableStack.size - 1)
+            val children = childrenMap[currentId]
+            if (children != null) {
+                for (child in children) {
+                    if (reachableFromRoots.add(child.id)) {
+                        reachableStack.add(child.id)
+                    }
+                }
+            }
+        }
+
+        // Iterative preorder flattening with depth capping at 3 and cycle guard
+        val result = ArrayList<ReplyNode>(replies.size)
+        val visited = HashSet<String>(replies.size)
+
+        class TraversalItem(
+            val reply: DiscussionPostReply,
+            val depth: Int
+        )
+
+        val traversalStack = ArrayList<TraversalItem>()
+
+        fun processTraversalStack() {
+            while (traversalStack.isNotEmpty()) {
+                val current = traversalStack.removeAt(traversalStack.size - 1)
+                if (current.reply.id in visited) continue
+                visited.add(current.reply.id)
+
+                val clampedDepth = current.depth.coerceAtMost(3)
+                val directChildren = childrenMap[current.reply.id] ?: emptyList()
+                val totalDescendants = descendantCounts[current.reply.id] ?: 0
+
+                result.add(ReplyNode(
+                    reply = current.reply,
+                    depth = clampedDepth,
+                    childCount = directChildren.size,
+                    totalDescendants = totalDescendants
+                ))
+
+                if (current.reply.id !in collapsedIds) {
+                    for (i in directChildren.indices.reversed()) {
+                        val child = directChildren[i]
+                        if (child.id !in visited) {
+                            traversalStack.add(TraversalItem(child, current.depth + 1))
+                        }
+                    }
+                }
+            }
+        }
+
+        for (root in rootCandidates) {
+            if (root.id !in visited) {
+                traversalStack.add(TraversalItem(root, 0))
+                processTraversalStack()
+            }
+        }
+
+        // Cycle fallback: only replies in detached, rootless cycles
+        for (reply in replies) {
+            if (reply.id !in reachableFromRoots && reply.id !in visited) {
+                traversalStack.add(TraversalItem(reply, 0))
+                processTraversalStack()
+            }
+        }
+
+        synchronized(lock) {
+            if (cache.size >= MAX_ENTRIES) cache.clear()
+            cache[threadKey] = CacheEntry(
+                threadKey = threadKey,
+                collapsedIds = collapsedIds,
+                replies = replies,
+                tree = result
+            )
+        }
+
+        return result
+    }
+}
+
 private fun buildReplyTree(
     replies: List<DiscussionPostReply>,
     collapsedIds: Set<String>
 ): List<ReplyNode> {
-    val result = mutableListOf<ReplyNode>()
-    val rootReplies = replies.filter { it.parentReplyId == null }
-    val childrenMap = replies.filter { it.parentReplyId != null }.groupBy { it.parentReplyId!! }
-
-    fun addWithChildren(reply: DiscussionPostReply, depth: Int) {
-        val children = childrenMap[reply.id].orEmpty()
-        result.add(ReplyNode(reply, depth, childCount = children.size))
-        if (reply.id !in collapsedIds) {
-            for (child in children) {
-                addWithChildren(child, depth + 1)
-            }
-        }
-    }
-
-    for (root in rootReplies) {
-        addWithChildren(root, 0)
-    }
-
-    // Include any orphaned replies safely at depth 0
-    val addedIds = mutableSetOf<String>()
-    fun collectAllDescendants(rId: String) {
-        addedIds.add(rId)
-        childrenMap[rId]?.forEach { collectAllDescendants(it.id) }
-    }
-    for (root in rootReplies) {
-        collectAllDescendants(root.id)
-    }
-    for (orphan in replies) {
-        if (orphan.id !in addedIds) {
-            result.add(ReplyNode(orphan, 0, childCount = childrenMap[orphan.id]?.size ?: 0))
-        }
-    }
-
-    return result
+    return DiscussionTreeBuilder.buildReplyTree(replies, collapsedIds)
 }
 
 @Composable
