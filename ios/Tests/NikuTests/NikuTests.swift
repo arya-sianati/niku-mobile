@@ -3101,5 +3101,23 @@ struct Phase2b23AlgorithmicOptimizationTests {
         let entries = DiscussionTreeBuilder.cacheEntryCount
         #expect(entries <= 16, "Cache size must remain bounded at <= 16, was \(entries)")
     }
+
+    @Test("19. Cache Correctness: in-place array mutation invalidates cache")
+    func testCacheCorrectness_arrayMutationInPlace_invalidatesCache() {
+        DiscussionTreeBuilder.clearCache()
+        let r0 = DiscussionPost(id: "r-0", authorName: "Alice", authorRole: "Student", body: "Original body", postedAt: makeDate(), parentId: nil)
+        let r1 = DiscussionPost(id: "r-1", authorName: "Bob", authorRole: "Student", body: "Child comment", postedAt: makeDate(offsetMinutes: 1), parentId: "r-0")
+        var array = [r0, r1]
+
+        let tree1 = DiscussionTreeBuilder.buildReplyTree(from: array)
+        #expect(tree1[0].post.body == "Original body")
+
+        // Mutate array element in-place
+        array[0] = DiscussionPost(id: "r-0", authorName: "Alice", authorRole: "Student", body: "Mutated in-place body", postedAt: makeDate(), parentId: nil)
+        let tree2 = DiscussionTreeBuilder.buildReplyTree(from: array)
+
+        #expect(tree2[0].post.body == "Mutated in-place body")
+        #expect(tree1[0].post.body != tree2[0].post.body)
+    }
 }
 
