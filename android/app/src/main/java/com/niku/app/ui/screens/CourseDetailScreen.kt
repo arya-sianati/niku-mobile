@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.niku.app.model.Announcement
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
+import com.niku.app.state.ActivityFilter
 import com.niku.app.state.CourseSection
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.GroupedSectionCard
@@ -99,6 +101,7 @@ fun CourseDetailScreen(
     val announcements = state.announcementsForCourse(course.id)
     val isDiscussionActive = state.activeDiscussionThreadId != null || state.activeDiscussionTopicId != null
     val hasCustomSubscreenTopBar = isDiscussionActive
+    var activitiesFilter by remember(course.id) { mutableStateOf(ActivityFilter.ALL) }
 
     val headerGradient = androidx.compose.ui.graphics.Brush.verticalGradient(
         colors = listOf(
@@ -193,6 +196,40 @@ fun CourseDetailScreen(
                                         state.openCourseInfo()
                                     }
                                 )
+                                if (state.selectedCourseSection == CourseSection.ACTIVITIES) {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "FILTER ACTIVITIES",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        onClick = { },
+                                        enabled = false
+                                    )
+                                    ActivityFilter.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.label) },
+                                            trailingIcon = {
+                                                if (option == activitiesFilter) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Check,
+                                                        contentDescription = "Selected",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                     )
+                                                }
+                                            },
+                                            onClick = {
+                                                activitiesFilter = option
+                                                showCourseMenu = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -234,7 +271,8 @@ fun CourseDetailScreen(
                     )
                     CourseSection.ACTIVITIES -> CourseActivitiesTab(
                         course = course,
-                        state = state
+                        state = state,
+                        selectedFilter = activitiesFilter
                     )
                     CourseSection.GRADES -> CourseGradesTab(
                         course = course,

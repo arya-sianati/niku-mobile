@@ -75,43 +75,40 @@ fun UpdatesScreen(
     Column(
         modifier = modifier.fillMaxSize()
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 16.dp, bottom = 8.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "Updates",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.semantics { heading() }
-                )
+            Text(
+                text = "Updates",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }
+            )
 
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-                // Phase 1.10: Filter order is strictly ALL | UNREAD (Unread selected on fresh launch)
-                val filterOrder = listOf(UpdatesFilter.ALL, UpdatesFilter.UNREAD)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    filterOrder.forEachIndexed { index, filter ->
-                        SegmentedButton(
-                            selected = state.updatesFilter == filter,
-                            onClick = { state.selectUpdatesFilter(filter) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = filterOrder.size
-                            )
-                        ) {
-                            Text(
-                                if (filter == UpdatesFilter.UNREAD && unreadCount > 0) {
-                                    "${filter.label} ($unreadCount)"
-                                } else {
-                                    filter.label
-                                }
-                            )
-                        }
+            // Phase 1.10: Filter order is strictly ALL | UNREAD (Unread selected on fresh launch)
+            val filterOrder = listOf(UpdatesFilter.ALL, UpdatesFilter.UNREAD)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                filterOrder.forEachIndexed { index, filter ->
+                    SegmentedButton(
+                        selected = state.updatesFilter == filter,
+                        onClick = { state.selectUpdatesFilter(filter) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = filterOrder.size
+                        )
+                    ) {
+                        Text(
+                            if (filter == UpdatesFilter.UNREAD && unreadCount > 0) {
+                                "${filter.label} ($unreadCount)"
+                            } else {
+                                filter.label
+                            }
+                        )
                     }
                 }
             }

@@ -64,28 +64,29 @@ public struct PlannerView: View {
             }
         )
 
-        VStack(spacing: 0) {
-            Picker("Planner Mode", selection: segmentBinding) {
-                ForEach(PlannerSegment.allCases) { segment in
-                    Text(segment.displayName).tag(segment)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-
+        Group {
             if store.persistedState.plannerSelectedSegment == .toDo {
                 toDoContent
             } else {
                 calendarContent
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                Picker("Planner Mode", selection: segmentBinding) {
+                    ForEach(PlannerSegment.allCases) { segment in
+                        Text(segment.displayName).tag(segment)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            }
+            .background(.ultraThinMaterial)
+        }
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Planner")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -168,12 +169,12 @@ public struct PlannerView: View {
 
     // MARK: - To-Do Segment
 
+    @ViewBuilder
     private var toDoContent: some View {
         let sections = store.toDoSections
 
-        return VStack(spacing: 0) {
-            if sections.isEmpty {
-                Spacer()
+        if sections.isEmpty {
+            ScrollView {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.largeTitle)
@@ -185,36 +186,37 @@ public struct PlannerView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
+                .frame(maxWidth: .infinity)
                 .padding(24)
-                Spacer()
-            } else {
-                List {
-                    ForEach(sections) { section in
-                        Section {
-                            ForEach(section.items) { item in
-                                ToDoTaskRow(
-                                    item: item,
-                                    referenceDate: store.referenceDate,
-                                    calendar: store.calendar,
-                                    onOpenDetail: {
-                                        path.append(store.routeForActivity(taskId: item.id))
-                                    }
-                                )
-                            }
-                        } header: {
-                            HStack(spacing: 6) {
-                                if let sectionColor = section.courseColor {
-                                    CourseColorDot(color: sectionColor.color, size: 8)
+                .padding(.top, 36)
+            }
+        } else {
+            List {
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.items) { item in
+                            ToDoTaskRow(
+                                item: item,
+                                referenceDate: store.referenceDate,
+                                calendar: store.calendar,
+                                onOpenDetail: {
+                                    path.append(store.routeForActivity(taskId: item.id))
                                 }
-                                Text(section.title)
+                            )
+                        }
+                    } header: {
+                        HStack(spacing: 6) {
+                            if let sectionColor = section.courseColor {
+                                CourseColorDot(color: sectionColor.color, size: 8)
                             }
+                            Text(section.title)
                         }
                     }
                 }
-                #if os(iOS)
-                .listStyle(.insetGrouped)
-                #endif
             }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
         }
     }
 
@@ -263,54 +265,54 @@ public struct PlannerView: View {
             }
         )
 
-        return VStack(spacing: 0) {
-            // Selected Month Header + Quick Today
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    calendarMonthAndTodayControls(isViewingToday: isViewingToday)
-                    Spacer(minLength: 8)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
+        return ScrollView {
+            VStack(spacing: 0) {
+                // Selected Month Header + Quick Today
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
                         calendarMonthAndTodayControls(isViewingToday: isViewingToday)
-                        Spacer()
+                        Spacer(minLength: 8)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            calendarMonthAndTodayControls(isViewingToday: isViewingToday)
+                            Spacer()
+                        }
                     }
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
-            .background(Color.clear)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+                .background(Color.clear)
 
-            // Horizontal 7-Day Weekly Strip with swipe pagination & deadline counts
-            TabView(selection: weekOffsetBinding) {
-                ForEach(-12...12, id: \.self) { offset in
-                    let days = store.calendarWeekDays(weekOffset: offset)
-                    HStack(spacing: 4) {
-                        ForEach(days) { day in
-                            if store.persistedState.calendarShowWeekends || !store.calendar.isDateInWeekend(day.date) {
-                                WeeklyStripDayCell(day: day) {
-                                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                        store.selectCalendarDate(day.date)
+                // Horizontal 7-Day Weekly Strip with swipe pagination & deadline counts
+                TabView(selection: weekOffsetBinding) {
+                    ForEach(-12...12, id: \.self) { offset in
+                        let days = store.calendarWeekDays(weekOffset: offset)
+                        HStack(spacing: 4) {
+                            ForEach(days) { day in
+                                if store.persistedState.calendarShowWeekends || !store.calendar.isDateInWeekend(day.date) {
+                                    WeeklyStripDayCell(day: day) {
+                                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                            store.selectCalendarDate(day.date)
+                                        }
                                     }
                                 }
                             }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                        .tag(offset)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
-                    .tag(offset)
                 }
-            }
-            #if os(iOS)
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            #endif
-            .frame(height: weeklyStripHeight)
-            .background(Color.clear)
+                #if os(iOS)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                #endif
+                .frame(height: weeklyStripHeight)
+                .background(Color.clear)
 
-            // Collapsible Agenda Sections for Selected Day (Academic Tasks & External Events)
-            ScrollView {
+                // Collapsible Agenda Sections for Selected Day (Academic Tasks & External Events)
                 VStack(spacing: 14) {
                     HStack {
                         Text(NikuDateFormatter.mediumDate(store.calendarSelectedDate))

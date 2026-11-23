@@ -8,6 +8,7 @@ public struct CourseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedCategory: CourseCategoryTab
+    @State private var activitiesFilter: CourseActivityFilter = .all
 
     public init(store: NikuStore, courseId: String, initialCategory: CourseCategoryTab = .overview) {
         self.store = store
@@ -60,7 +61,7 @@ public struct CourseDetailView: View {
                         case .content:
                             CourseContentView(store: store, course: course)
                         case .activities:
-                            CourseActivitiesView(store: store, course: course)
+                            CourseActivitiesView(store: store, course: course, filter: activitiesFilter)
                         case .grades:
                             CourseGradesView(store: store, course: course)
                         case .more:
@@ -113,6 +114,25 @@ public struct CourseDetailView: View {
 
                         NavigationLink(value: AppRoute.courseInfo(courseId: course.id)) {
                             Label("Course Info", systemImage: "info.circle")
+                        }
+
+                        if selectedCategory == .activities {
+                            Divider()
+
+                            Section("Filter Activities") {
+                                ForEach(CourseActivityFilter.allCases) { filter in
+                                    Button {
+                                        activitiesFilter = filter
+                                    } label: {
+                                        HStack {
+                                            Text(filter.displayName)
+                                            if filter == activitiesFilter {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis")

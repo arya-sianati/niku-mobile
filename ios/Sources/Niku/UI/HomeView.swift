@@ -38,9 +38,6 @@ public struct HomeView: View {
         }
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Home")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 
     // MARK: - Sections

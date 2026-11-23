@@ -4,42 +4,19 @@ import SwiftUI
 public struct CourseActivitiesView: View {
     public let store: NikuStore
     public let course: Course
+    public let filter: CourseActivityFilter
 
-    @State private var selectedFilter: CourseActivityFilter = .all
-
-    public init(store: NikuStore, course: Course) {
+    public init(store: NikuStore, course: Course, filter: CourseActivityFilter = .all) {
         self.store = store
         self.course = course
+        self.filter = filter
     }
 
     public var body: some View {
-        let activities = store.courseActivities(forCourseId: course.id, filter: selectedFilter)
+        let activities = store.courseActivities(forCourseId: course.id, filter: filter)
         let accent = store.courseColor(for: course.id).color
 
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Menu {
-                    Picker("Activity Filter", selection: $selectedFilter) {
-                        ForEach(CourseActivityFilter.allCases) { filter in
-                            Text(filter.displayName).tag(filter)
-                        }
-                    }
-                } label: {
-                    Label("Filter: \(selectedFilter.displayName)", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(NikuTheme.subtleFill)
-                        .clipShape(Capsule())
-                }
-                .accessibilityLabel("Filter activities: \(selectedFilter.displayName)")
-
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(NikuTheme.cardBackground.opacity(0.6))
-
             if activities.isEmpty {
                 Spacer()
                 VStack(spacing: 8) {
@@ -48,7 +25,7 @@ public struct CourseActivitiesView: View {
                         .foregroundStyle(.secondary)
                     Text("No Matching Activities")
                         .font(.headline)
-                    Text("Try selecting \"All Activities\" from the filter menu.")
+                    Text("Try selecting \"All Activities\" from the course options menu.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

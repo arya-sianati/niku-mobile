@@ -48,11 +48,9 @@ import com.niku.app.ui.theme.softTint
 @Composable
 fun CourseActivitiesTab(
     course: Course,
-    state: NikuStateHolder
+    state: NikuStateHolder,
+    selectedFilter: ActivityFilter = ActivityFilter.ALL
 ) {
-    var selectedFilter by remember(course.id) { mutableStateOf(ActivityFilter.ALL) }
-    var filterMenuExpanded by remember { mutableStateOf(false) }
-
     val colorToken = state.courseColor(course.id)
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
     val now = state.nowMillis()
@@ -63,72 +61,6 @@ fun CourseActivitiesTab(
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Native DropdownMenu filter (NOT a second horizontal tab bar!)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "${activities.size} activities",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Box {
-                Surface(
-                    modifier = Modifier.clickable { filterMenuExpanded = true },
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = NikuIcons.FilterSliders,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = selectedFilter.label,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Choose activity filter",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                DropdownMenu(
-                    expanded = filterMenuExpanded,
-                    onDismissRequest = { filterMenuExpanded = false }
-                ) {
-                    ActivityFilter.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            trailingIcon = {
-                                if (option == selectedFilter) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "Selected"
-                                    )
-                                }
-                            },
-                            onClick = {
-                                selectedFilter = option
-                                filterMenuExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
         Spacer(modifier = Modifier.height(12.dp))
 
         if (activities.isEmpty()) {

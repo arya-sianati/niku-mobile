@@ -116,111 +116,108 @@ fun PlannerScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 16.dp, bottom = 8.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Planner",
-                            style = MaterialTheme.typography.headlineMedium,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Box {
-                            var showMenu by remember { mutableStateOf(false) }
-                            IconButton(onClick = { showMenu = true }) {
-                                Icon(
-                                    imageVector = NikuIcons.MoreVert,
-                                    contentDescription = "Planner Options"
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Group by Date") },
-                                    leadingIcon = {
-                                        if (state.persisted.todoGrouping == TodoGrouping.DUE_DATE) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        } else {
-                                            Spacer(modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        state.setTodoGrouping(TodoGrouping.DUE_DATE)
-                                        showMenu = false
+                    Text(
+                        text = "Planner",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Box {
+                        var showMenu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                imageVector = NikuIcons.MoreVert,
+                                contentDescription = "Planner Options"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Group by Date") },
+                                leadingIcon = {
+                                    if (state.persisted.todoGrouping == TodoGrouping.DUE_DATE) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Spacer(modifier = Modifier.size(18.dp))
                                     }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Group by Course") },
-                                    leadingIcon = {
-                                        if (state.persisted.todoGrouping == TodoGrouping.COURSE) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        } else {
-                                            Spacer(modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        state.setTodoGrouping(TodoGrouping.COURSE)
-                                        showMenu = false
+                                },
+                                onClick = {
+                                    state.setTodoGrouping(TodoGrouping.DUE_DATE)
+                                    showMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Group by Course") },
+                                leadingIcon = {
+                                    if (state.persisted.todoGrouping == TodoGrouping.COURSE) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Spacer(modifier = Modifier.size(18.dp))
                                     }
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Show Completed") },
-                                    leadingIcon = {
-                                        if (state.persisted.showCompletedInPlanner) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        } else {
-                                            Spacer(modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    onClick = {
-                                        state.setShowCompletedInPlanner(!state.persisted.showCompletedInPlanner)
-                                        showMenu = false
+                                },
+                                onClick = {
+                                    state.setTodoGrouping(TodoGrouping.COURSE)
+                                    showMenu = false
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Show Completed") },
+                                leadingIcon = {
+                                    if (state.persisted.showCompletedInPlanner) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Spacer(modifier = Modifier.size(18.dp))
                                     }
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Add Personal Task") },
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        showAddTaskSheet = true
-                                    }
-                                )
-                            }
+                                },
+                                onClick = {
+                                    state.setShowCompletedInPlanner(!state.persisted.showCompletedInPlanner)
+                                    showMenu = false
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Add Personal Task") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showAddTaskSheet = true
+                                }
+                            )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        PlannerSegment.entries.forEachIndexed { index, segment ->
-                            SegmentedButton(
-                                selected = state.plannerSegment == segment,
-                                onClick = { state.selectPlannerSegment(segment) },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = PlannerSegment.entries.size
-                                )
-                            ) {
-                                Text(segment.label)
-                            }
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PlannerSegment.entries.forEachIndexed { index, segment ->
+                        SegmentedButton(
+                            selected = state.plannerSegment == segment,
+                            onClick = { state.selectPlannerSegment(segment) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = PlannerSegment.entries.size
+                            )
+                        ) {
+                            Text(segment.label)
                         }
                     }
                 }
