@@ -2573,3 +2573,278 @@ struct Phase2b2ViewerLifecycleTests {
     }
     #endif
 }
+
+// MARK: - Phase 2B.2.3: Algorithmic Optimization & Query Memoization
+
+@Suite("Phase 2B.2.3: Algorithmic Optimization & Query Memoization")
+@MainActor
+struct Phase2b23AlgorithmicOptimizationTests {
+
+    private func makeDate(offsetMinutes: Int = 0) -> Date {
+        Date(timeIntervalSince1970: 1762862400 + Double(offsetMinutes * 60))
+    }
+
+    @Test("1. DiscussionTreeBuilder: single-pass O(N) hierarchy with depth capping at 3")
+    func testDiscussionTreeSinglePassConstruction() {
+        var replies: [DiscussionPost] = []
+        for i in 0..<100 {
+            replies.append(
+                DiscussionPost(
+                    id: "rep-\(i)",
+                    authorName: "Student \(i)",
+                    authorRole: "Student",
+                    body: "Comment \(i)",
+                    postedAt: makeDate(offsetMinutes: i),
+                    parentId: (i == 0) ? nil : "rep-\(i - 1)"
+                )
+            )
+        }
+
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        #expect(tree.count == 100)
+
+        // Root
+        let root = tree[0]
+        #expect(root.post.id == "rep-0")
+        #expect(root.depth == 0)
+        #expect(root.childCount == 1)
+        #expect(root.totalDescendants == 99)
+
+        // Depth 1
+        let second = tree[1]
+        #expect(second.post.id == "rep-1")
+        #expect(second.depth == 1)
+        #expect(second.childCount == 1)
+        #expect(second.totalDescendants == 98)
+
+        // Depth 2
+        let third = tree[2]
+        #expect(third.post.id == "rep-2")
+        #expect(third.depth == 2)
+        #expect(third.childCount == 1)
+        #expect(third.totalDescendants == 97)
+
+        // Depth 3 (capped)
+        let fourth = tree[3]
+        #expect(fourth.post.id == "rep-3")
+        #expect(fourth.depth == 3)
+        #expect(fourth.childCount == 1)
+        #expect(fourth.totalDescendants == 96)
+
+        // Mid-chain clamped depth
+        let fiftieth = tree[49]
+        #expect(fiftieth.post.id == "rep-49")
+        #expect(fiftieth.depth == 3)
+        #expect(fiftieth.childCount == 1)
+        #expect(fiftieth.totalDescendants == 50)
+
+        // Leaf
+        let leaf = tree[99]
+        #expect(leaf.post.id == "rep-99")
+        #expect(leaf.depth == 3)
+        #expect(leaf.childCount == 0)
+        #expect(leaf.totalDescendants == 0)
+    }
+
+    @Test("2. DiscussionTreeBuilder: wide breadth 100-child hierarchy")
+    func testDiscussionTreeWideBreadth() {
+        var replies: [DiscussionPost] = []
+        replies.append(
+            DiscussionPost(
+                id: "root-0",
+                authorName: "Instructor",
+                authorRole: "Instructor",
+                body: "Root Prompt",
+                postedAt: makeDate(),
+                parentId: nil
+            )
+        )
+        for i in 1...100 {
+            replies.append(
+                DiscussionPost(
+                    id: "child-\(i)",
+                    authorName: "Student \(i)",
+                    authorRole: "Student",
+                    body: "Reply \(i)",
+                    postedAt: makeDate(offsetMinutes: i),
+                    parentId: "root-0"
+                )
+            )
+        }
+
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        #expect(tree.count == 101)
+
+        let rootNode = tree[0]
+        #expect(rootNode.depth == 0)
+        #expect(rootNode.childCount == 100)
+        #expect(rootNode.totalDescendants == 100)
+
+        for i in 1...100 {
+            let childNode = tree[i]
+            #expect(childNode.depth == 1)
+            #expect(childNode.childCount == 0)
+            #expect(childNode.totalDescendants == 0)
+        }
+    }
+
+    @Test("3. DiscussionTreeBuilder: orphan parent ID and nested child safety")
+    func testDiscussionTreeOrphanHandling() {
+        let replies: [DiscussionPost] = [
+            DiscussionPost(
+                id: "orphan-1",
+                authorName: "Maya",
+                authorRole: "Student",
+                body: "Orphan comment",
+                postedAt: makeDate(),
+                parentId: "non-existent-404"
+            ),
+            DiscussionPost(
+                id: "child-of-orphan",
+                authorName: "Jordan",
+                authorRole: "Student",
+                body: "Reply to orphan",
+                postedAt: makeDate(offsetMinutes: 5),
+                parentId: "orphan-1"
+            )
+        ]
+
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        #expect(tree.count == 2)
+
+        let orphanNode = tree[0]
+        #expect(orphanNode.post.id == "orphan-1")
+        #expect(orphanNode.depth == 0)
+        #expect(orphanNode.childCount == 1)
+        #expect(orphanNode.totalDescendants == 1)
+
+        let childNode = tree[1]
+        #expect(childNode.post.id == "child-of-orphan")
+        #expect(childNode.depth == 1)
+        #expect(childNode.childCount == 0)
+        #expect(childNode.totalDescendants == 0)
+    }
+
+    @Test("4. DiscussionTreeBuilder: cycle safety without recursion overflow")
+    func testDiscussionTreeCycleSafety() {
+        let replies: [DiscussionPost] = [
+            DiscussionPost(id: "c-1", authorName: "A", authorRole: "Student", body: "1", postedAt: makeDate(), parentId: "c-3"),
+            DiscussionPost(id: "c-2", authorName: "B", authorRole: "Student", body: "2", postedAt: makeDate(offsetMinutes: 1), parentId: "c-1"),
+            DiscussionPost(id: "c-3", authorName: "C", authorRole: "Student", body: "3", postedAt: makeDate(offsetMinutes: 2), parentId: "c-2")
+        ]
+
+        let tree = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        #expect(tree.count == 3)
+        let ids = Set(tree.map(\.post.id))
+        #expect(ids == Set(["c-1", "c-2", "c-3"]))
+    }
+
+    @Test("5. DiscussionTreeBuilder: subtree collapsing")
+    func testDiscussionTreeCollapsing() {
+        let root = DiscussionPost(id: "r-0", authorName: "A", authorRole: "Student", body: "Root", postedAt: makeDate(), parentId: nil)
+        let c1 = DiscussionPost(id: "c-1", authorName: "B", authorRole: "Student", body: "Child 1", postedAt: makeDate(offsetMinutes: 1), parentId: "r-0")
+        let c2 = DiscussionPost(id: "c-2", authorName: "C", authorRole: "Student", body: "Child 2", postedAt: makeDate(offsetMinutes: 2), parentId: "r-0")
+        let gc1 = DiscussionPost(id: "gc-1", authorName: "D", authorRole: "Student", body: "Grandchild", postedAt: makeDate(offsetMinutes: 3), parentId: "c-1")
+
+        let replies = [root, c1, c2, gc1]
+
+        let collapsedRoot = DiscussionTreeBuilder.buildReplyTree(from: replies, collapsedIds: ["r-0"])
+        #expect(collapsedRoot.count == 1)
+        #expect(collapsedRoot[0].childCount == 2)
+        #expect(collapsedRoot[0].totalDescendants == 3)
+
+        let collapsedChild = DiscussionTreeBuilder.buildReplyTree(from: replies, collapsedIds: ["c-1"])
+        #expect(collapsedChild.count == 3)
+        #expect(collapsedChild.map(\.post.id) == ["r-0", "c-1", "c-2"])
+    }
+
+    @Test("6. CalendarLogic.weekDays precomputes date index and matches day queries")
+    func testCalendarLogicPrecomputedIndexAccuracy() {
+        let ref = Date(timeIntervalSince1970: 1762862400)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        let week = store.calendarWeekDays(weekOffset: 0)
+        #expect(week.count == 7)
+
+        let allTasks = store.allPlannerTasks(includeArchivedTerms: false)
+        for day in week {
+            let directCount = allTasks.filter { store.calendar.isDate($0.dueDate, inSameDayAs: day.date) }
+            let directUnfinished = directCount.filter { !$0.isCompletedForPlanner }.count
+            #expect(day.totalDeadlineCount == directCount.count)
+            #expect(day.unfinishedDeadlineCount == directUnfinished)
+        }
+    }
+
+    @Test("7. NikuStore query memoization and cache invalidation")
+    func testStoreQueryMemoizationAndCacheInvalidation() {
+        let ref = Date(timeIntervalSince1970: 1762862400)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        // Initial query caches results
+        let initialOverdue = store.overdueTasksCount
+        let initialDueToday = store.tasksDueTodayCount
+        let initialCompletedToday = store.completedTodayTasksCount
+        let initialVersion = store.taskDataVersion
+
+        // Repeated reads return memoized values without bumping taskDataVersion
+        #expect(store.overdueTasksCount == initialOverdue)
+        #expect(store.tasksDueTodayCount == initialDueToday)
+        #expect(store.completedTodayTasksCount == initialCompletedToday)
+        #expect(store.taskDataVersion == initialVersion)
+
+        // Invalidation by manual completion toggle
+        store.toggleManualCompletion(itemId: "act-cs4120-poc")
+        #expect(store.taskDataVersion > initialVersion)
+        let postToggleToday = store.tasksDueTodayCount
+        #expect(postToggleToday == initialDueToday - 1)
+        #expect(store.completedTodayTasksCount == initialCompletedToday + 1)
+
+        // Invalidation by personal task creation
+        let v2 = store.taskDataVersion
+        _ = store.addPersonalTask(title: "New personal deadline", description: nil, dueDate: ref)
+        #expect(store.taskDataVersion > v2)
+        #expect(store.tasksDueTodayCount == postToggleToday + 1)
+
+        // Invalidation by todo grouping
+        let v3 = store.taskDataVersion
+        store.setToDoGrouping(.course)
+        #expect(store.taskDataVersion > v3)
+        let courseSections = store.toDoSections
+        #expect(!courseSections.isEmpty)
+    }
+
+    @Test("8. Microbenchmark: DiscussionTreeBuilder 100-node performance")
+    func testMicrobenchmarkDiscussionTreeScaling() {
+        var replies: [DiscussionPost] = []
+        for i in 0..<100 {
+            replies.append(
+                DiscussionPost(
+                    id: "bench-\(i)",
+                    authorName: "Student \(i)",
+                    authorRole: "Student",
+                    body: "Comment body \(i)",
+                    postedAt: makeDate(offsetMinutes: i),
+                    parentId: (i == 0) ? nil : ((i % 3 == 0) ? "bench-0" : "bench-\(i - 1)")
+                )
+            )
+        }
+
+        // Warmup
+        for _ in 0..<50 {
+            _ = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        }
+
+        let iterations = 500
+        let start = DispatchTime.now()
+        for _ in 0..<iterations {
+            _ = DiscussionTreeBuilder.buildReplyTree(from: replies)
+        }
+        let end = DispatchTime.now()
+        let elapsedNanos = end.uptimeNanoseconds - start.uptimeNanoseconds
+        let avgMicroseconds = Double(elapsedNanos) / Double(iterations) / 1000.0
+
+        print("[Phase 2B.2.3 Swift Microbenchmark] DiscussionTreeBuilder 100 nodes avg: \(avgMicroseconds) µs")
+        #expect(avgMicroseconds < 500.0, "100-node single-pass build should complete well under 500 µs")
+    }
+}
+

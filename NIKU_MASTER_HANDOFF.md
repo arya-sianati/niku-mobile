@@ -117,7 +117,7 @@ To safeguard application reliability, user security, and academic integrity, the
 | **Planner: Personal Tasks** | Floating Action Button / toolbar button opens New Task sheet; defaults Tomorrow 5:00 PM. | **Fully Implemented** | Device & Automated | Segregated from LMS tasks; full deletion supported. |
 | **Updates Feed** | Segmented All vs Unread (defaults to Unread on fresh launch); grouped by `contentKey`. | **Fully Implemented** | Device & Automated | Opening notification marks group read; updates badge. |
 | **Settings: Customization** | Appearance mode (System, Light, Dark); 8 course accent colors; Clear Cache. | **Fully Implemented** | Device & Automated | Course color changes propagate instantly across UI. |
-| **Telegram Minimized Dock** | Floating capsule above tab bar; multi-session switcher (max 5); PDF, Video, Web, Drafts. | **Fully Implemented** | Device & Automated | Minimizes active viewer; restores state seamlessly. |
+| **Telegram Minimized Dock** | Floating capsule above tab bar; multi-session switcher (unlimited logical sessions, bounded rendering resources); PDF, Video, Web, Drafts. | **Fully Implemented** | Device & Automated | Minimizes active viewer; restores state seamlessly. |
 | **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`. |
 
 ---
@@ -385,7 +385,7 @@ A core architectural breakthrough in Niku is the decoupling of **Logical Session
 #### Dock UI Presentation:
 - **Placement:** Floats as a native capsule in a `ZStack(alignment: .bottom)` at `.padding(.bottom, 54)` and `.padding(.horizontal, 14)` on iOS, and above the bottom `NavigationBar` on Android.
 - **Materials:** Real `.ultraThinMaterial` with a `RoundedRectangle(cornerRadius: 14)` and soft elevation shadow.
-- **Multi-Session Switcher:** When multiple sessions are open, tapping the badge opens a quick switcher sheet displaying up to 5 recent sessions (`maxSessions = 5` LRU).
+- **Multi-Session Switcher:** When multiple sessions are open, tapping the badge opens a quick switcher sheet displaying recent sessions with full state preservation, backed by unlimited logical session metadata and bounded physical rendering instances (maximum 2 background WebViews).
 - **Active Quiz Safeguard:** If `hasActiveQuizOrForm = true`, closing or minimizing the session triggers an alert dialog: *"Assessment in Progress — An active quiz or form is open. Closing will discard any unsaved answers."*
 
 

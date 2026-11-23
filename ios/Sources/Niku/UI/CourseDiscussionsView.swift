@@ -933,23 +933,21 @@ public struct DiscussionThreadView: View {
                     .nikuCard(padding: 14, cornerRadius: 12)
                     .padding(.horizontal, 16)
             } else {
-                let orderedReplies = buildNestedReplyTree(
+                let orderedReplies = DiscussionTreeBuilder.buildReplyTree(
                     from: thread.replies,
                     rootId: thread.starterPost.id,
                     collapsedIds: collapsedPostIds
                 )
                 LazyVStack(spacing: 8) {
-                    ForEach(orderedReplies, id: \.post.id) { node in
-                        let childCount = directChildCount(for: node.post.id, in: thread.replies)
-                        let totalDescendants = totalDescendantCount(for: node.post.id, in: thread.replies)
+                    ForEach(orderedReplies) { node in
                         let isCollapsed = collapsedPostIds.contains(node.post.id)
 
                         DiscussionReplyRow(
                             post: node.post,
                             depth: node.depth,
                             colorToken: colorToken,
-                            hasChildren: childCount > 0,
-                            totalDescendants: totalDescendants,
+                            hasChildren: node.childCount > 0,
+                            totalDescendants: node.totalDescendants,
                             isCollapsed: isCollapsed,
                             isLocked: isLocked,
                             onToggleCollapse: {
@@ -1133,57 +1131,12 @@ public struct DiscussionThreadView: View {
         }
     }
 
-    private func directChildCount(for postId: String, in replies: [DiscussionPost]) -> Int {
-        replies.filter { $0.parentId == postId }.count
-    }
-
-    private func totalDescendantCount(for postId: String, in replies: [DiscussionPost]) -> Int {
-        var count = 0
-        var queue = [postId]
-        while !queue.isEmpty {
-            let current = queue.removeFirst()
-            let children = replies.filter { $0.parentId == current }.map { $0.id }
-            count += children.count
-            queue.append(contentsOf: children)
-        }
-        return count
-    }
-
-    /// Tree structure representing nested replies with visual depth capped at sensible max depth (3)
-    private struct ReplyNode {
-        let post: DiscussionPost
-        let depth: Int
-    }
-
     private func buildNestedReplyTree(
         from replies: [DiscussionPost],
         rootId: String,
         collapsedIds: Set<String>
-    ) -> [ReplyNode] {
-        var result: [ReplyNode] = []
-        let childrenByParent = Dictionary(grouping: replies) { $0.parentId ?? rootId }
-
-        func traverse(parentId: String, depth: Int) {
-            guard let children = childrenByParent[parentId] else { return }
-            for child in children {
-                let clampedDepth = min(3, depth)
-                result.append(ReplyNode(post: child, depth: clampedDepth))
-                if !collapsedIds.contains(child.id) {
-                    traverse(parentId: child.id, depth: depth + 1)
-                }
-            }
-        }
-
-        // Traverse root direct replies first
-        traverse(parentId: rootId, depth: 0)
-
-        // Add any remaining replies that were not linked to known tree root
-        let traversedIds = Set(result.map { $0.post.id })
-        for orphan in replies where !traversedIds.contains(orphan.id) {
-            result.append(ReplyNode(post: orphan, depth: 0))
-        }
-
-        return result
+    ) -> [DiscussionReplyNode] {
+        DiscussionTreeBuilder.buildReplyTree(from: replies, rootId: rootId, collapsedIds: collapsedIds)
     }
 }
 

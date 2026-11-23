@@ -1320,12 +1320,13 @@ private fun AuthorRoleBadge(
 }
 
 /**
- * Nested reply node for indentation hierarchy
+ * Nested reply node for indentation hierarchy (Phase 2B.2.3 Algorithmic Optimization)
  */
-private data class ReplyNode(
+data class ReplyNode(
     val reply: DiscussionPostReply,
     val depth: Int,
-    val childCount: Int = 0
+    val childCount: Int = 0,
+    val totalDescendants: Int = 0
 )
 
 private data class ReplyTarget(
@@ -1333,44 +1334,121 @@ private data class ReplyTarget(
     val authorName: String
 )
 
+object DiscussionTreeBuilder {
+    /**
+     * Builds an ordered, flattened hierarchy of discussion reply nodes in O(N) time.
+     * Preserves reply order, caps visual depth at 3, handles orphaned nodes safely at depth 0,
+     * and breaks malformed parent-child cycles without recursion overflow.
+     */
+    fun buildReplyTree(
+        replies: List<DiscussionPostReply>,
+        collapsedIds: Set<String> = emptySet()
+    ): List<ReplyNode> {
+        if (replies.isEmpty()) return emptyList()
+
+        val allIds = HashSet<String>(replies.size)
+        val replyById = HashMap<String, DiscussionPostReply>(replies.size)
+        for (reply in replies) {
+            allIds.add(reply.id)
+            replyById[reply.id] = reply
+        }
+
+        val childrenMap = HashMap<String, MutableList<DiscussionPostReply>>()
+        val rootCandidates = ArrayList<DiscussionPostReply>()
+
+        for (reply in replies) {
+            val parentId = reply.parentReplyId
+            if (parentId == null) {
+                rootCandidates.add(reply)
+            } else if (allIds.contains(parentId)) {
+                childrenMap.getOrPut(parentId) { ArrayList() }.add(reply)
+            } else {
+                // Orphan: parentId does not exist in replies -> treat as root candidate
+                rootCandidates.add(reply)
+            }
+        }
+
+        // Memoized single-pass descendant counts with cycle guard
+        val descendantCounts = HashMap<String, Int>(replies.size)
+        val visiting = HashSet<String>()
+
+        fun computeDescendants(id: String): Int {
+            descendantCounts[id]?.let { return it }
+            if (id in visiting) return 0 // Cycle detected; break recursion
+            visiting.add(id)
+            var count = 0
+            val children = childrenMap[id]
+            if (children != null) {
+                for (child in children) {
+                    count += 1 + computeDescendants(child.id)
+                }
+            }
+            visiting.remove(id)
+            descendantCounts[id] = count
+            return count
+        }
+
+        for (reply in replies) {
+            computeDescendants(reply.id)
+        }
+
+        // Identify all nodes reachable from root candidates (to distinguish collapsed subtrees from disconnected cycles)
+        val reachableFromRoots = HashSet<String>(replies.size)
+        fun markReachable(id: String) {
+            if (reachableFromRoots.add(id)) {
+                childrenMap[id]?.forEach { markReachable(it.id) }
+            }
+        }
+        for (root in rootCandidates) {
+            markReachable(root.id)
+        }
+
+        // Flatten with depth capping at 3 and cycle guard
+        val result = ArrayList<ReplyNode>(replies.size)
+        val visited = HashSet<String>()
+
+        fun traverse(reply: DiscussionPostReply, depth: Int) {
+            if (reply.id in visited) return
+            visited.add(reply.id)
+
+            val clampedDepth = depth.coerceAtMost(3)
+            val directChildren = childrenMap[reply.id] ?: emptyList()
+            val totalDescendants = descendantCounts[reply.id] ?: 0
+
+            result.add(ReplyNode(
+                reply = reply,
+                depth = clampedDepth,
+                childCount = directChildren.size,
+                totalDescendants = totalDescendants
+            ))
+
+            if (reply.id !in collapsedIds) {
+                for (child in directChildren) {
+                    traverse(child, depth + 1)
+                }
+            }
+        }
+
+        for (root in rootCandidates) {
+            traverse(root, 0)
+        }
+
+        // Cycle fallback: only replies in detached, rootless cycles
+        for (reply in replies) {
+            if (reply.id !in reachableFromRoots && reply.id !in visited) {
+                traverse(reply, 0)
+            }
+        }
+
+        return result
+    }
+}
+
 private fun buildReplyTree(
     replies: List<DiscussionPostReply>,
     collapsedIds: Set<String>
 ): List<ReplyNode> {
-    val result = mutableListOf<ReplyNode>()
-    val rootReplies = replies.filter { it.parentReplyId == null }
-    val childrenMap = replies.filter { it.parentReplyId != null }.groupBy { it.parentReplyId!! }
-
-    fun addWithChildren(reply: DiscussionPostReply, depth: Int) {
-        val children = childrenMap[reply.id].orEmpty()
-        result.add(ReplyNode(reply, depth, childCount = children.size))
-        if (reply.id !in collapsedIds) {
-            for (child in children) {
-                addWithChildren(child, depth + 1)
-            }
-        }
-    }
-
-    for (root in rootReplies) {
-        addWithChildren(root, 0)
-    }
-
-    // Include any orphaned replies safely at depth 0
-    val addedIds = mutableSetOf<String>()
-    fun collectAllDescendants(rId: String) {
-        addedIds.add(rId)
-        childrenMap[rId]?.forEach { collectAllDescendants(it.id) }
-    }
-    for (root in rootReplies) {
-        collectAllDescendants(root.id)
-    }
-    for (orphan in replies) {
-        if (orphan.id !in addedIds) {
-            result.add(ReplyNode(orphan, 0, childCount = childrenMap[orphan.id]?.size ?: 0))
-        }
-    }
-
-    return result
+    return DiscussionTreeBuilder.buildReplyTree(replies, collapsedIds)
 }
 
 @Composable

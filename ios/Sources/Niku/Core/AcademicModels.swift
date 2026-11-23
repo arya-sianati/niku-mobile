@@ -518,6 +518,144 @@ public struct DiscussionTopic: Identifiable, Codable, Equatable, Hashable, Senda
     }
 }
 
+// MARK: - Discussion Reply Hierarchy (Phase 2B.2.3 Algorithmic Optimization)
+
+public struct DiscussionReplyNode: Identifiable, Equatable, Hashable, Sendable {
+    public let post: DiscussionPost
+    public let depth: Int
+    public let childCount: Int
+    public let totalDescendants: Int
+    public var id: String { post.id }
+
+    public init(post: DiscussionPost, depth: Int, childCount: Int, totalDescendants: Int) {
+        self.post = post
+        self.depth = depth
+        self.childCount = childCount
+        self.totalDescendants = totalDescendants
+    }
+}
+
+public enum DiscussionTreeBuilder {
+    /// Builds an ordered, flattened hierarchy of discussion reply nodes in O(N) time.
+    /// Preserves threading order, caps visual depth at 3, handles orphaned nodes safely at depth 0,
+    /// and breaks malformed parent-child cycles without infinite recursion or stack overflow.
+    public static func buildReplyTree(
+        from replies: [DiscussionPost],
+        rootId: String? = nil,
+        collapsedIds: Set<String> = []
+    ) -> [DiscussionReplyNode] {
+        guard !replies.isEmpty else { return [] }
+
+        var replyById: [String: DiscussionPost] = [:]
+        replyById.reserveCapacity(replies.count)
+        var allIds = Set<String>()
+        allIds.reserveCapacity(replies.count)
+        for reply in replies {
+            replyById[reply.id] = reply
+            allIds.insert(reply.id)
+        }
+
+        var childrenMap: [String: [DiscussionPost]] = [:]
+        childrenMap.reserveCapacity(replies.count)
+        var rootCandidates: [DiscussionPost] = []
+        rootCandidates.reserveCapacity(replies.count)
+
+        for reply in replies {
+            let parentId = reply.parentId
+            if parentId == nil || parentId == rootId {
+                rootCandidates.append(reply)
+            } else if let pId = parentId, allIds.contains(pId) {
+                childrenMap[pId, default: []].append(reply)
+            } else {
+                // Orphan: parentId is not null, not rootId, and not present in replies
+                rootCandidates.append(reply)
+            }
+        }
+
+        // Memoized single-pass descendant counts with cycle guard
+        var descendantCounts: [String: Int] = [:]
+        descendantCounts.reserveCapacity(replies.count)
+        var visiting = Set<String>()
+
+        func computeDescendants(for id: String) -> Int {
+            if let cached = descendantCounts[id] { return cached }
+            if visiting.contains(id) {
+                return 0 // Cycle detected; break recursion
+            }
+            visiting.insert(id)
+            var count = 0
+            if let children = childrenMap[id] {
+                for child in children {
+                    count += 1 + computeDescendants(for: child.id)
+                }
+            }
+            visiting.remove(id)
+            descendantCounts[id] = count
+            return count
+        }
+
+        for reply in replies {
+            _ = computeDescendants(for: reply.id)
+        }
+
+        // Identify all nodes reachable from root candidates (to distinguish collapsed subtrees from disconnected cycles)
+        var reachableFromRoots = Set<String>()
+        reachableFromRoots.reserveCapacity(replies.count)
+        func markReachable(id: String) {
+            if reachableFromRoots.insert(id).inserted {
+                if let children = childrenMap[id] {
+                    for child in children {
+                        markReachable(id: child.id)
+                    }
+                }
+            }
+        }
+        for root in rootCandidates {
+            markReachable(id: root.id)
+        }
+
+        // Flatten with depth capping at 3 and cycle guard
+        var result: [DiscussionReplyNode] = []
+        result.reserveCapacity(replies.count)
+        var visited = Set<String>()
+
+        func traverse(reply: DiscussionPost, depth: Int) {
+            if visited.contains(reply.id) { return }
+            visited.insert(reply.id)
+
+            let clampedDepth = min(3, depth)
+            let directChildren = childrenMap[reply.id] ?? []
+            let totalDescendants = descendantCounts[reply.id] ?? 0
+
+            result.append(DiscussionReplyNode(
+                post: reply,
+                depth: clampedDepth,
+                childCount: directChildren.count,
+                totalDescendants: totalDescendants
+            ))
+
+            if !collapsedIds.contains(reply.id) {
+                for child in directChildren {
+                    traverse(reply: child, depth: depth + 1)
+                }
+            }
+        }
+
+        for root in rootCandidates {
+            traverse(reply: root, depth: 0)
+        }
+
+        // Cycle fallback: only replies in detached, rootless cycles
+        for reply in replies {
+            if !reachableFromRoots.contains(reply.id) && !visited.contains(reply.id) {
+                traverse(reply: reply, depth: 0)
+            }
+        }
+
+        return result
+    }
+}
+
 public enum SubmissionType: String, Codable, CaseIterable, Hashable, Sendable {
     case fileOnly
     case fileOrText

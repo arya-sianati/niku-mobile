@@ -370,17 +370,27 @@ public enum CalendarLogic {
         let offsetFromWeekStart = (weekday - calendar.firstWeekday + 7) % 7
         let weekStart = calendar.date(byAdding: .day, value: -offsetFromWeekStart, to: shiftedAnchor) ?? shiftedAnchor
 
+        // Precompute date-to-count index in a single O(N) pass across all tasks
+        var countsByDay: [Date: (unfinished: Int, total: Int)] = [:]
+        countsByDay.reserveCapacity(tasks.count)
+        for task in tasks {
+            let taskStartOfDay = calendar.startOfDay(for: task.dueDate)
+            let existing = countsByDay[taskStartOfDay] ?? (unfinished: 0, total: 0)
+            let unfinishedDelta = task.isCompletedForPlanner ? 0 : 1
+            countsByDay[taskStartOfDay] = (unfinished: existing.unfinished + unfinishedDelta, total: existing.total + 1)
+        }
+
         return (0..<7).compactMap { index in
             guard let dayDate = calendar.date(byAdding: .day, value: index, to: weekStart) else { return nil }
-            let dayTasks = tasks.filter { calendar.isDate($0.dueDate, inSameDayAs: dayDate) }
-            let unfinishedCount = dayTasks.filter { !$0.isCompletedForPlanner }.count
+            let dayStart = calendar.startOfDay(for: dayDate)
+            let counts = countsByDay[dayStart] ?? (unfinished: 0, total: 0)
             return CalendarDayInfo(
                 date: dayDate,
                 isToday: calendar.isDate(dayDate, inSameDayAs: startOfToday),
                 isPastDate: dayDate < startOfToday,
                 isSelected: calendar.isDate(dayDate, inSameDayAs: selectedDate),
-                unfinishedDeadlineCount: unfinishedCount,
-                totalDeadlineCount: dayTasks.count
+                unfinishedDeadlineCount: counts.unfinished,
+                totalDeadlineCount: counts.total
             )
         }
     }
