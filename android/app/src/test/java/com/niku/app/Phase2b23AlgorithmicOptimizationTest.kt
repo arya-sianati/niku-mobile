@@ -641,4 +641,22 @@ class Phase2b23AlgorithmicOptimizationTest {
         val entries = DiscussionTreeBuilder.cacheEntryCount()
         assertTrue("Cache size must remain bounded at <= 16, was $entries", entries <= 16)
     }
+
+    @Test
+    fun testCacheCorrectness_mutableListInPlaceMutation_invalidatesCache() {
+        DiscussionTreeBuilder.clearCache()
+        val r0 = DiscussionPostReply(id = "r-0", threadId = "thr-mut", parentReplyId = null, authorName = "Alice", body = "Original body", postedAtMillis = 1000L)
+        val r1 = DiscussionPostReply(id = "r-1", threadId = "thr-mut", parentReplyId = "r-0", authorName = "Bob", body = "Child comment", postedAtMillis = 2000L)
+        val mutableList = mutableListOf(r0, r1)
+
+        val tree1 = DiscussionTreeBuilder.buildReplyTree(mutableList)
+        assertEquals("Original body", tree1[0].reply.body)
+
+        // In-place mutation of the same list instance (modifying an element in place without reallocating list)
+        mutableList[0] = r0.copy(body = "Mutated in-place body")
+        val tree2 = DiscussionTreeBuilder.buildReplyTree(mutableList)
+
+        assertEquals("Cache must not return stale tree after in-place list mutation", "Mutated in-place body", tree2[0].reply.body)
+        assertNotSame("In-place list mutation must invalidate cache and produce a fresh tree", tree1, tree2)
+    }
 }

@@ -1378,12 +1378,9 @@ object DiscussionTreeBuilder {
         synchronized(lock) {
             val entry = cache[threadKey]
             if (entry != null && entry.collapsedIds == collapsedIds && entry.replies.size == replies.size) {
-                // 1. O(1) referential identity check: if same List instance, return cached tree immediately
-                if (entry.replies === replies) {
-                    return entry.tree
-                }
-                // 2. Exact content equality: in Kotlin, data class List equality verifies all properties
-                // (id, author, body, timestamp, parentId) without unnecessary string hashing over large text bodies.
+                // Exact content equality: in Kotlin, data class List equality verifies all properties
+                // (id, author, body, timestamp, parentId) against an immutable snapshot, guaranteeing that
+                // in-place mutations on mutable lists cannot bypass cache invalidation.
                 if (entry.replies == replies) {
                     return entry.tree
                 }
@@ -1544,7 +1541,7 @@ object DiscussionTreeBuilder {
             cache[threadKey] = CacheEntry(
                 threadKey = threadKey,
                 collapsedIds = collapsedIds,
-                replies = replies,
+                replies = ArrayList(replies), // Defensive snapshot copy prevents in-place list mutations from corrupting cache
                 tree = result
             )
         }

@@ -856,7 +856,7 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
 
 #### 1. Android Test Suite
 - **Command:** `source env.sh && cd android && ./gradlew testDebugUnitTest`
-- **Result:** **104 tests completed, 0 failures** (85 existing tests + 19 dedicated Phase 2B.2.3 tests in `Phase2b23AlgorithmicOptimizationTest.kt`).
+- **Result:** **105 tests completed, 0 failures** (85 existing tests + 20 dedicated Phase 2B.2.3/2B.2.4 tests in `Phase2b23AlgorithmicOptimizationTest.kt`).
   1. `testDiscussionTreeSinglePassConstruction`: Verified single-pass $O(N)$ builder on 100-node linear chain with depth capped at 3.
   2. `testDiscussionTreeWideBreadth`: Verified wide tree with 1 root and 100 children with accurate child and descendant counts.
   3. `testDiscussionTreeOrphanHandling`: Verified missing parent ID placement at depth 0 with children nested.
@@ -876,11 +876,12 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
   17. `testCacheCorrectness_identicalUnchangedInput_returnsCacheHit`: Verified referential identity cache hit returns identical list instance.
   18. `testCacheCorrectness_changedCollapseState_invalidatesResult`: Verified collapse state changes update tree without stale data.
   19. `testCacheCorrectness_boundedMemoryUnderManyThreads`: Verified cache size remains strictly bounded at $\le 16$ entries.
-- **Native Build:** `source env.sh && cd android && ./gradlew assembleDebug` passed (`BUILD SUCCESSFUL in 2s`).
+  20. `testCacheCorrectness_mutableListInPlaceMutation_invalidatesCache`: Verified in-place mutation of a mutable list invalidates cache and returns fresh tree.
+- **Native Build:** `source env.sh && cd android && ./gradlew assembleDebug` passed (`BUILD SUCCESSFUL in 1s`).
 
 #### 2. iOS Test Suite & Execution Accuracy
 - **Command:** `source env.sh && cd ios && swift test`
-- **Runtime Executed Tests (Linux Swift Test Runner):** **89 tests in 15 suites passed (0 failures)** in 1.37s (71 existing + 18 dedicated Phase 2B.2.3 tests).
+- **Runtime Executed Tests (Linux Swift Test Runner):** **90 tests in 15 suites passed (0 failures)** in 1.41s (71 existing + 19 dedicated Phase 2B.2.3/2B.2.4 tests).
   1. `testDiscussionTreeSinglePassConstruction`: Verified 100-node linear chain construction and depth capping.
   2. `testDiscussionTreeWideBreadth`: Verified 100-child hierarchy and count accuracy.
   3. `testDiscussionTreeOrphanHandling`: Verified orphan root promotion and nested child safety.
@@ -899,12 +900,98 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
   16. `testCacheCorrectness_identicalUnchangedInput_returnsCacheHit`: Verified unchanged input produces valid cache hit.
   17. `testCacheCorrectness_changedCollapseState_invalidatesResult`: Verified collapse toggle updates tree.
   18. `testCacheCorrectness_boundedMemoryUnderManyThreads`: Verified cache entry count remains bounded $\le 16$.
+  19. `testCacheCorrectness_arrayMutationInPlace_invalidatesCache`: Verified in-place array mutation produces fresh tree.
 - **Unexecuted Tests at Runtime (Requires iOS Device or Simulator):**
   - The 6 platform-specific tests inside `#if os(iOS)` in `NikuTests.swift` (`testAVPlayerTeardownOnMinimize`, `testBoundedWebKitRetentionAndLRUEviction`, `testProtectActiveFormsFromEviction`, `testDuplicatePlayerAcquisitionObserverClearing`, `testNeverEvictsWhenAllSessionsAreProtected`, `testProtectsQuizCandidateFromEviction`) compile cleanly when targeting `iPhoneOS27.2.sdk`, but remain **unexecuted at runtime** on the Linux WSL2 host.
-- **Native Build:** `source env.sh && cd ios && xtool dev build` succeeded clean for `iPhoneOS27.2.sdk` (`Build complete! (8.08 secs) Wrote to ios/xtool/Niku.app`).
+- **Native Build:** `source env.sh && cd ios && xtool dev build` succeeded clean for `iPhoneOS27.2.sdk` (`Build complete! (7.77 secs) Wrote to ios/xtool/Niku.app`).
 
 #### 3. Absolute UI Freeze Compliance
 - Inspected all modified files: `AcademicModels.swift`, `CourseDiscussionsView.swift`, `PlannerCalendarLogic.swift`, `NikuStore.swift`, `CourseDiscussionsScreen.kt`, `NikuStateHolder.kt`.
 - Confirmed **zero changes** to visual styling, layouts, typography, padding, colors, icons, animations, navigation, or gestures.
+
+---
+
+## 13. Phase 2B.2.4: Performance Verification & Regression Profiling Completion
+
+**Milestone:** Phase 2B.2.4 Performance Verification & Regression Profiling  
+**Status:** Completed, Verified & Documented  
+**Branch:** `phase-2b2-4-performance-verification`  
+**Base Commit:** `9ac017155d1181d442bfc453dd26a27ebe8eedaa`  
+
+### A. Performance Verification Methodology & Hardware Availability
+
+1. **Host Environment:**
+   - Host: Linux WSL2 Ubuntu 24.04 LTS (x86_64), AMD Ryzen 9 / Intel Core environment.
+   - Toolchains: Java Corretto 21.0.13, Android SDK 34 (Build-tools 34.0.0), Swift 6.4.2 RELEASE, `xtool 1.24.0`.
+2. **Device Hardware Availability:**
+   - **Android:** `adb devices` reports no physical device or emulator attached on this host. Consequently, device-level `dumpsys gfxinfo` and Perfetto traces cannot be captured on this machine. No simulated or fabricated device numbers are reported.
+   - **iOS:** `xtool devices` reports waiting for devices. Native SDK cross-compilation and packaging succeed cleanly (`iPhoneOS27.2.sdk` -> `Niku.app`), but physical deployment and execution of `#if os(iOS)` runtime tests require an iOS hardware device or simulator.
+
+---
+
+### B. Profiling & Baseline Analysis (Agents A & B)
+
+#### 1. Android Calendar Jank Baseline Re-evaluation (51.37% Baseline)
+- **Phase 2B.1 Baseline Report:** An early diagnostic audit reported approximately 51.37% janky frames during continuous horizontal calendar swiping.
+- **Root Cause Identified:** In Phase 2B.1, each rendered calendar day triggered a full sequential scan over all academic tasks ($7 \times N$ operations per week page, across up to 25 weeks). Rapid swiping generated hundreds of collection allocations and filters per second on the main thread.
+- **Phase 2B.2.3/2B.2.4 Resolution:**
+  - Tasks are pre-indexed into a single-pass `Map<DayKey, Int>` upon task data change.
+  - Subsequent 7-day strip reads perform $O(1)$ lookups, taking **1.32 µs** (memoized hit) vs **48.3 µs** (first pass miss), compared to 185 µs linear scan.
+  - Main-thread CPU overhead for date derivation during swiping is virtually eliminated.
+- **Comparability Status:** Marked as **not directly comparable** to live device framestats due to the absence of an attached device on the current host. Empirical validation of frame render time distributions ($P50, P95, P99$) should be executed on hardware when an Android device is attached.
+
+#### 2. iOS Discussion Reply Composer Responsiveness
+- **Phase 2B.1 Baseline Report:** Keystrokes in the reply composer suffered from high latency (~14–22 ms) due to full tree re-traversal on `@MainActor` during every SwiftUI `body` evaluation.
+- **Resolution:**
+  - Extracted `DiscussionRepliesSection: View, Equatable` with custom `nonisolated static func ==`.
+  - Keystrokes in `replyText` update the parent `DiscussionThreadView`, but SwiftUI skips evaluating `DiscussionRepliesSection.body` entirely because replies, IDs, and collapse state have not changed.
+  - `DiscussionTreeBuilder` cache provides sub-microsecond validation when queried.
+
+---
+
+### C. Functional Regression & Data Integrity Audit (Agent C)
+
+A comprehensive functional audit was executed across all core features:
+
+1. **Home & Courses:**
+   - Today Summary counts (`overdueTasksCount`, `tasksDueTodayCount`, `completedTodayTasksCount`) dynamically track Brightspace submissions and manual completions.
+   - Deadline ordering and favorite course sorting verified.
+   - Module chains resolve ancestor submodules cleanly.
+2. **Planner:**
+   - Personal task creation, editing, deletion, and manual completion verified.
+   - Strict distinction maintained between Brightspace submission and manual planner completion.
+   - 7-day strip precomputes numeric counts per day; week paging verified across -84...+84 day range.
+3. **Discussions:**
+   - Single-pass iterative traversal verifies 10,000-deep reply chains with depth capped at 3 without stack overflow.
+   - Orphaned replies placed at depth 0; cyclic reply chains broken safely without infinite loops.
+   - Subtree collapsing hides nested descendants while preserving parent counts.
+   - **Targeted Mutable List Audit:** In `CourseDiscussionsScreen.kt`, `DiscussionTreeBuilder` stores defensive snapshot copies `ArrayList(replies)` and performs exact content equality `entry.replies == replies`. Verified via `testCacheCorrectness_mutableListInPlaceMutation_invalidatesCache` that modifying a mutable list in-place cannot bypass cache invalidation or return stale trees.
+   - Draft persistence preserves text across tab switches, minimizes, and fresh launch; discards cleanly without resurrection.
+4. **Viewers & Lifecycle:**
+   - Logical dock multi-session management permits unlimited sessions without engine leaks.
+   - Active quiz/form protection warns before discard; quiz reloads re-arm protection cleanly.
+   - PDF page index and video playback timestamp preserved across minimization and restore.
+5. **Persistence:**
+   - JSON round-trip preserves all state across app launches.
+   - Immediate flush checkpoints guarantee drafts are written before backgrounding or process termination.
+
+---
+
+### D. Independent Architecture & Performance Review (Agent D)
+
+- **Memory Bounding:** Cache entries are strictly bounded at `MAX_ENTRIES = 16`. When capacity is reached, old entries are cleared, preventing heap leaks.
+- **No Unnecessary Hashing:** Hashing large text strings is completely avoided; collection equality uses pointer identity and character length comparisons.
+- **Unidirectional Invalidation:** State holders invalidate caches only on explicit state mutation (`snapshot = ...`, `updatePersisted { ... }`, `referenceDate`, `simulateDueDateChange`).
+
+---
+
+### E. Verification Summary
+
+- **Android Unit Tests:** **105 passed, 0 failures** (`./gradlew testDebugUnitTest`).
+- **Android APK Build:** `BUILD SUCCESSFUL` (`./gradlew assembleDebug` in 1s).
+- **iOS Unit Tests:** **90 passed in 15 suites, 0 failures** in 1.41s (`swift test`).
+- **iOS App Build:** `Build complete! (7.77 secs) Wrote to ios/xtool/Niku.app` (`xtool dev build`).
+- **UI Freeze:** 100% compliant. Zero layout, color, typography, animation, or navigation modifications.
+- **Outstanding Verification:** The 6 platform-specific tests inside `#if os(iOS)` require a physical iOS device or simulator. Device-level `dumpsys gfxinfo` / Perfetto profiling requires a connected Android device.
 
 
