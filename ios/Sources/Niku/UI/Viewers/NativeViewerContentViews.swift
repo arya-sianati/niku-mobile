@@ -105,10 +105,12 @@ struct NativePDFViewer: View {
     }
 
     private var floatingBottomControls: some View {
-        NikuGlassContainer(spacing: 8) {
+        let hasActiveQuery = !activeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return NikuGlassContainer(spacing: 8) {
             VStack(spacing: 8) {
-                if isSearchBarPresented {
-                    HStack(spacing: 8) {
+                if isSearchBarPresented || hasActiveQuery {
+                    HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
@@ -117,81 +119,67 @@ struct NativePDFViewer: View {
                             .textFieldStyle(.plain)
                             .font(.subheadline)
                             .submitLabel(.search)
+                            .frame(minWidth: 80)
                             .onSubmit {
                                 applyDraftPdfSearch()
                             }
                             .onChange(of: draftSearchQuery) { _, newValue in
                                 activeSearchQuery = newValue
                                 currentMatchIndex = 0
+                                viewerManager.updateState(for: session.id) { state in
+                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    state.pdfSearchQuery = trimmed.isEmpty ? nil : trimmed
+                                }
                             }
 
-                        Button("Done") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                isSearchBarPresented = false
+                        if hasActiveQuery {
+                            if pdfIsEncrypted {
+                                Text("Encrypted PDF")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else if pdfHasNoExtractableText {
+                                Text("No extractable text")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else if totalMatches == 0 {
+                                Text("0 / 0")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            } else {
+                                Text("\(min(currentMatchIndex + 1, totalMatches)) / \(totalMatches)")
+                                    .font(.caption2.weight(.bold))
+                                    .monospacedDigit()
                             }
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(NikuTheme.accentBlue)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .nikuGlassCapsule(interactive: true)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
 
-                if !activeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            Button {
+                                guard totalMatches > 0 else { return }
+                                currentMatchIndex = (currentMatchIndex - 1 + totalMatches) % totalMatches
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.caption.weight(.bold))
+                                    .frame(width: 26, height: 26)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(totalMatches == 0)
+                            .accessibilityLabel("Previous match")
 
-                        Text(activeSearchQuery)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-
-                        Spacer()
-
-                        if pdfIsEncrypted {
-                            Text("Encrypted PDF")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        } else if pdfHasNoExtractableText {
-                            Text("No extractable text")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        } else if totalMatches == 0 {
-                            Text("0 / 0")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("\(min(currentMatchIndex + 1, totalMatches)) / \(totalMatches)")
-                                .font(.caption2.weight(.bold))
-                                .monospacedDigit()
+                            Button {
+                                guard totalMatches > 0 else { return }
+                                currentMatchIndex = (currentMatchIndex + 1) % totalMatches
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.bold))
+                                    .frame(width: 26, height: 26)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(totalMatches == 0)
+                            .accessibilityLabel("Next match")
                         }
 
                         Button {
-                            guard totalMatches > 0 else { return }
-                            currentMatchIndex = (currentMatchIndex - 1 + totalMatches) % totalMatches
-                        } label: {
-                            Image(systemName: "chevron.up")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 28, height: 28)
-                        }
-                        .disabled(totalMatches == 0)
-                        .accessibilityLabel("Previous match")
-
-                        Button {
-                            guard totalMatches > 0 else { return }
-                            currentMatchIndex = (currentMatchIndex + 1) % totalMatches
-                        } label: {
-                            Image(systemName: "chevron.down")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 28, height: 28)
-                        }
-                        .disabled(totalMatches == 0)
-                        .accessibilityLabel("Next match")
-
-                        Button("Clear") {
                             activeSearchQuery = ""
                             draftSearchQuery = ""
                             totalMatches = 0
@@ -200,34 +188,29 @@ struct NativePDFViewer: View {
                             viewerManager.updateState(for: session.id) { state in
                                 state.pdfSearchQuery = nil
                             }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
                         }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(NikuTheme.accentBlue)
+                        .accessibilityLabel("Close search")
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .nikuGlassCapsule(interactive: true)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
                 if isChromeVisible {
-                    HStack(spacing: 10) {
-                        Label(
-                            "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
-                            systemImage: "doc.richtext"
-                        )
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.primary)
-
-                        Text("•")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-
-                        Text("Cached offline")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                    Label(
+                        "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
+                        systemImage: "doc.richtext"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .nikuGlassCapsule(interactive: true)
@@ -513,23 +496,12 @@ struct NativeDocumentViewer: View {
 
                 if isChromeVisible {
                     NikuGlassContainer {
-                        HStack(spacing: 10) {
-                            Label("Document Reader", systemImage: "doc.text")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-
-                            if session.state.documentScrollOffset > 10 {
-                                Text("•")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                Text("Position saved")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .nikuGlassCapsule(interactive: true)
+                        Label("Document Reader", systemImage: "doc.text")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .nikuGlassCapsule(interactive: true)
                     }
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -848,9 +820,6 @@ struct NativeVideoViewer: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("Playback position (\(session.state.videoPositionMs) ms) is preserved across minimize/restore. Audio pauses on minimize.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)

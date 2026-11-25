@@ -3,7 +3,6 @@ package com.niku.app.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -86,7 +85,13 @@ fun CoursesScreen(
     val reducedMotion = LocalReducedMotion.current
     val showCollapsedSearch by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) {
+                false
+            } else {
+                val barItem = visibleItems.firstOrNull { it.key == "courses-search-bar" }
+                barItem == null || (barItem.offset + barItem.size) <= 0
+            }
         }
     }
 
@@ -172,13 +177,8 @@ fun CoursesScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "courses-search-bar") {
-                val triggerAlpha by animateFloatAsState(
-                    targetValue = if (showCollapsedSearch) 0f else 1f,
-                    label = "coursesSearchTriggerAlpha"
-                )
                 InlineSearchBarTrigger(
-                    onClick = { state.openSearch(SearchOrigin.COURSES) },
-                    modifier = Modifier.alpha(if (reducedMotion) (if (showCollapsedSearch) 0f else 1f) else triggerAlpha)
+                    onClick = { state.openSearch(SearchOrigin.COURSES) }
                 )
             }
 

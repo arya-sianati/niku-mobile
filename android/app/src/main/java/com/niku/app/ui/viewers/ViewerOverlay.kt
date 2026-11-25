@@ -1,6 +1,7 @@
 package com.niku.app.ui.viewers
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
@@ -180,7 +181,8 @@ fun ViewerOverlay(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(top = 84.dp, bottom = 76.dp)
+                        .navigationBarsPadding()
+                        .padding(top = 84.dp)
                 )
                 ViewerKind.WEB -> WebViewerContent(
                     item = viewer,
@@ -189,7 +191,8 @@ fun ViewerOverlay(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(top = 84.dp, bottom = if (viewer.requiresLockDownBrowser) 0.dp else 76.dp)
+                        .navigationBarsPadding()
+                        .padding(top = 84.dp)
                 )
                 ViewerKind.DISCUSSION_DRAFT -> {
                     LaunchedEffect(viewer.id) {
@@ -386,6 +389,30 @@ fun ViewerOverlay(
                                                     WebViewPool.reloadSession(viewer.id)
                                                 }
                                             )
+                                            val webUrl = viewer.webCurrentUrl ?: viewer.sourceReference
+                                            val canOpenInBrowser = (webUrl.startsWith("http://") ||
+                                                webUrl.startsWith("https://")) &&
+                                                !webUrl.contains("ucmo.brightspace.demo")
+                                            if (canOpenInBrowser) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Open in Browser") },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = NikuIcons.OpenExternal,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
                                         }
                                         if (sessions.size > 1) {
                                             DropdownMenuItem(
@@ -403,21 +430,6 @@ fun ViewerOverlay(
                                                 }
                                             )
                                         }
-                                        HorizontalDivider()
-                                        DropdownMenuItem(
-                                            text = { Text("Close") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Close,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                state.viewerManager.requestClose(viewer.id)
-                                            }
-                                        )
                                     }
                                 }
                             }
@@ -433,86 +445,6 @@ fun ViewerOverlay(
                             thickness = 0.75.dp,
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
-                    }
-                }
-            }
-
-            // Floating M3 Bottom Action Bar (hidden on LockDown exams or when reading chrome is hidden)
-            AnimatedVisibility(
-                visible = effectiveChromeVisible && !viewer.requiresLockDownBrowser,
-                enter = if (reducedMotion) fadeIn() else (fadeIn() + slideInVertically { it }),
-                exit = if (reducedMotion) fadeOut() else (fadeOut() + slideOutVertically { it }),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    tonalElevation = 3.dp,
-                    shadowElevation = 4.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        IconButton(onClick = { shareViewerItem() }) {
-                            Icon(
-                                imageVector = NikuIcons.Share,
-                                contentDescription = "Share ${viewer.title}",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        if (viewer.kind == ViewerKind.PDF) {
-                            IconButton(onClick = { showPdfFindBar = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Search,
-                                    contentDescription = "Find in PDF",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (viewer.kind == ViewerKind.WEB) {
-                            IconButton(
-                                onClick = { WebViewPool.goBack(viewer.id) },
-                                enabled = viewer.webCanGoBack
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    contentDescription = "Web Back",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { WebViewPool.goForward(viewer.id) },
-                                enabled = viewer.webCanGoForward
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Web Forward",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(onClick = { WebViewPool.reloadSession(viewer.id) }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Reload page",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (sessions.size > 1) {
-                            IconButton(onClick = { showSessionSwitcher = true }) {
-                                Icon(
-                                    imageVector = NikuIcons.Layers,
-                                    contentDescription = "Open Viewers (${sessions.size})",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -832,7 +764,7 @@ private fun sessionProgressHint(item: ViewerItem): String = when (item.kind) {
         val total = item.pdfPages.size.coerceAtLeast(1)
         "Page ${item.pdfPageIndex + 1} of $total"
     }
-    ViewerKind.DOCUMENT -> "Reading notes saved"
+    ViewerKind.DOCUMENT -> item.subtitle.ifBlank { "Document" }
     ViewerKind.VIDEO -> {
         val sec = (item.videoPositionMs / 1000).coerceAtLeast(0)
         val min = sec / 60

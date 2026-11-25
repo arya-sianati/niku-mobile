@@ -559,7 +559,6 @@ struct UnifiedViewerOverlay: View {
     let viewerManager: ViewerManager
     let store: NikuStore
 
-    @State private var dragOffsetY: CGFloat = 0
     @State private var isChromeVisible: Bool = true
     @State private var isPdfSearchPresented: Bool = false
     @State private var shareItems: [Any]? = nil
@@ -620,7 +619,6 @@ struct UnifiedViewerOverlay: View {
             }
         }
         .background(Color(.systemBackground))
-        .offset(y: dragOffsetY)
         .activeQuizCloseAlert(viewerManager: viewerManager, isActiveContext: true)
         .sheet(isPresented: Binding(
             get: { shareItems != nil },
@@ -685,28 +683,7 @@ struct UnifiedViewerOverlay: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    guard canMinimize, value.translation.height > 0 else { return }
-                    dragOffsetY = value.translation.height
-                }
-                .onEnded { value in
-                    guard canMinimize else {
-                        dragOffsetY = 0
-                        return
-                    }
-                    if value.translation.height > 75 || value.predictedEndTranslation.height > 140 {
-                        dragOffsetY = 0
-                        viewerManager.minimizeActive()
-                    } else {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            dragOffsetY = 0
-                        }
-                    }
-                }
-        )
+        .padding(.top, 14)
     }
 
     @ViewBuilder
@@ -724,6 +701,21 @@ struct UnifiedViewerOverlay: View {
             }
 
             if session.resource.kind == .web && !session.resource.requiresLockDownBrowser {
+                let webView = viewerManager.webView(for: session.id)
+                Button {
+                    webView?.goBack()
+                } label: {
+                    Label("Back", systemImage: "chevron.backward")
+                }
+                .disabled(webView?.canGoBack != true)
+
+                Button {
+                    webView?.goForward()
+                } label: {
+                    Label("Forward", systemImage: "chevron.forward")
+                }
+                .disabled(webView?.canGoForward != true)
+
                 Button {
                     viewerManager.reloadWebView(for: session)
                 } label: {
@@ -910,6 +902,14 @@ public struct TelegramMinimizedViewerDock: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
                 .nikuGlassCapsule(interactive: true)
+                .background {
+                    if totalCount > 1 {
+                        Capsule()
+                            .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.65))
+                            .padding(.horizontal, 10)
+                            .offset(y: -4)
+                    }
+                }
             }
         }
     }

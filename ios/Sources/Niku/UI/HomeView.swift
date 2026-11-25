@@ -8,7 +8,6 @@ public struct HomeView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isCompactSearchVisible: Bool = false
-    @State private var initialTopOffset: CGFloat?
 
     public init(store: NikuStore, selectedTab: Binding<AppTab>, path: Binding<NavigationPath>) {
         self.store = store
@@ -22,11 +21,10 @@ public struct HomeView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SearchScrollProbe(coordinateSpaceName: "homeSearchScroll")
-
                 SearchEntryBar {
                     store.openSearch(from: .home)
                 }
+                .background(SearchScrollProbe(coordinateSpaceName: "homeSearchScroll"))
                 .opacity(isCompactSearchVisible ? 0 : 1)
                 .allowsHitTesting(!isCompactSearchVisible)
                 .accessibilityHidden(isCompactSearchVisible)
@@ -46,20 +44,11 @@ public struct HomeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .coordinateSpace(name: "homeSearchScroll")
-        .onPreferenceChange(SearchScrollOffsetPreferenceKey.self) { offset in
-            if initialTopOffset == nil {
-                initialTopOffset = offset
-            }
-            let baseline = initialTopOffset ?? offset
-            let scrolledDistance = baseline - offset
-            let shouldShowCompact = isCompactSearchVisible ? (scrolledDistance > 24) : (scrolledDistance > 40)
-            if shouldShowCompact != isCompactSearchVisible {
-                withAnimation(NikuMotion.gentle(reduceMotion: reduceMotion)) {
-                    isCompactSearchVisible = shouldShowCompact
-                }
-            }
-        }
+        .searchScrollCollapse(
+            coordinateSpaceName: "homeSearchScroll",
+            isCompactVisible: $isCompactSearchVisible,
+            reduceMotion: reduceMotion
+        )
         .refreshable {
             await store.synchronize(force: true)
         }

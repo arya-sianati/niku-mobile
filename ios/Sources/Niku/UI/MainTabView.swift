@@ -81,6 +81,16 @@ public struct MainTabView: View {
                 .tag(AppTab.settings)
             }
             .applyTabBarMinimizeBehaviorNever()
+            .applyTabViewMinimizedDock(
+                isEnabled: shouldShowMinimizedDock,
+                viewerManager: viewerManagerOrNil,
+                store: store,
+                onRestoreDraft: { draft in
+                    #if os(iOS)
+                    restoreDiscussionDraft(draft)
+                    #endif
+                }
+            )
             .onChange(of: selectedTab) { _, _ in
                 store.flushPendingDrafts()
             }
@@ -99,11 +109,9 @@ public struct MainTabView: View {
                 .zIndex(10)
             }
 
-            // 3. Minimized viewer dock & discussion reply draft dock
-            // Floats as a native capsule cleanly above the native tab bar (hidden while Search root is active)
+            // 3. Minimized viewer dock & discussion reply draft dock (iOS 17-26.0 fallback; iOS 26.1+ uses tabViewBottomAccessory)
             #if os(iOS)
-            let hasMinimized = !viewerManager.stack.minimizedSessions.isEmpty
-            if !store.searchSession.isActive && store.activeDiscussionThreadId == nil && viewerManager.stack.activeSession == nil && hasMinimized {
+            if !isIOS26_1OrLater && shouldShowMinimizedDock {
                 TelegramMinimizedViewerDock(
                     viewerManager: viewerManager,
                     store: store,
@@ -112,7 +120,7 @@ public struct MainTabView: View {
                     }
                 )
                 .padding(.horizontal, 14)
-                .padding(.bottom, 54)
+                .padding(.bottom, 56)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             #endif
@@ -120,7 +128,7 @@ public struct MainTabView: View {
         .ignoresSafeArea((store.activeDiscussionThreadId != nil || store.searchSession.isActive) ? [] : .keyboard, edges: .bottom)
         .preferredColorScheme(store.persistedState.appearanceMode.preferredColorScheme)
         #if os(iOS)
-        .fullScreenCover(
+        .sheet(
             item: Binding<ViewerSession?>(
                 get: { viewerManager.stack.activeSession },
                 set: { newSession in
@@ -135,6 +143,11 @@ public struct MainTabView: View {
                 session: activeSession,
                 viewerManager: viewerManager,
                 store: store
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(activeSession.resource.requiresLockDownBrowser ? .hidden : .visible)
+            .interactiveDismissDisabled(
+                activeSession.resource.requiresLockDownBrowser || activeSession.state.hasActiveQuizOrForm
             )
         }
         .sheet(isPresented: $viewerManager.showSwitcherSheet) {
@@ -247,8 +260,19 @@ public struct MainTabView: View {
 
     #if os(iOS)
     private var viewerManagerOrNil: ViewerManager? { viewerManager }
+    private var shouldShowMinimizedDock: Bool {
+        !store.searchSession.isActive &&
+        store.activeDiscussionThreadId == nil &&
+        viewerManager.stack.activeSession == nil &&
+        !viewerManager.stack.minimizedSessions.isEmpty
+    }
+    private var isIOS26_1OrLater: Bool {
+        if #available(iOS 26.1, *) { return true }
+        return false
+    }
     #else
     private var viewerManagerOrNil: AnyObject? { nil }
+    private var shouldShowMinimizedDock: Bool { false }
     #endif
 }
 
@@ -413,6 +437,26 @@ private extension View {
             self
         }
     }
+
+    @ViewBuilder
+    func applyTabViewMinimizedDock(
+        isEnabled: Bool,
+        viewerManager: ViewerManager?,
+        store: NikuStore,
+        onRestoreDraft: @escaping (DiscussionDraftItem) -> Void
+    ) -> some View {
+        if #available(iOS 26.1, *), let viewerManager {
+            self.tabViewBottomAccessory(isEnabled: isEnabled) {
+                TelegramMinimizedViewerDock(
+                    viewerManager: viewerManager,
+                    store: store,
+                    onRestoreDraft: onRestoreDraft
+                )
+            }
+        } else {
+            self
+        }
+    }
     #else
     func nikuRouteDestinations(store: NikuStore, viewerManager: AnyObject?) -> some View {
         modifier(NikuRouteDestinationsModifier(store: store, viewerManager: viewerManager))
@@ -423,6 +467,15 @@ private extension View {
     }
 
     func applyTabBarMinimizeBehaviorNever() -> some View {
+        self
+    }
+
+    func applyTabViewMinimizedDock(
+        isEnabled: Bool,
+        viewerManager: AnyObject?,
+        store: NikuStore,
+        onRestoreDraft: @escaping (DiscussionDraftItem) -> Void
+    ) -> some View {
         self
     }
     #endif

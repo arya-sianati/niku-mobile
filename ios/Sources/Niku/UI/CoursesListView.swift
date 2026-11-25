@@ -7,7 +7,6 @@ public struct CoursesListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTermId: String
     @State private var isCompactSearchVisible: Bool = false
-    @State private var initialTopOffset: CGFloat?
 
     public init(store: NikuStore) {
         self.store = store
@@ -86,11 +85,10 @@ public struct CoursesListView: View {
 
         ScrollView {
             VStack(spacing: 14) {
-                SearchScrollProbe(coordinateSpaceName: "coursesSearchScroll")
-
                 SearchEntryBar(placeholder: "Search courses, modules, PDFs…") {
                     store.openSearch(from: .courses)
                 }
+                .background(SearchScrollProbe(coordinateSpaceName: "coursesSearchScroll"))
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .opacity(isCompactSearchVisible ? 0 : 1)
@@ -111,34 +109,25 @@ public struct CoursesListView: View {
                 .padding(.bottom, 20)
             }
         }
-        .coordinateSpace(name: "coursesSearchScroll")
-        .onPreferenceChange(SearchScrollOffsetPreferenceKey.self) { offset in
-            if initialTopOffset == nil {
-                initialTopOffset = offset
-            }
-            let baseline = initialTopOffset ?? offset
-            let scrolledDistance = baseline - offset
-            let shouldShowCompact = isCompactSearchVisible ? (scrolledDistance > 24) : (scrolledDistance > 40)
-            if shouldShowCompact != isCompactSearchVisible {
-                withAnimation(NikuMotion.gentle(reduceMotion: reduceMotion)) {
-                    isCompactSearchVisible = shouldShowCompact
-                }
-            }
-        }
+        .searchScrollCollapse(
+            coordinateSpaceName: "coursesSearchScroll",
+            isCompactVisible: $isCompactSearchVisible,
+            reduceMotion: reduceMotion
+        )
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Courses")
         .toolbar {
             #if os(iOS)
-            if isCompactSearchVisible {
-                ToolbarItem(placement: .topBarTrailing) {
-                    CompactSearchToolbarButton {
-                        store.openSearch(from: .courses)
-                    }
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
-                coursesEllipsisMenu
+                HStack(spacing: 4) {
+                    if isCompactSearchVisible {
+                        CompactSearchToolbarButton {
+                            store.openSearch(from: .courses)
+                        }
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    }
+                    coursesEllipsisMenu
+                }
             }
             #else
             ToolbarItem(placement: .primaryAction) {

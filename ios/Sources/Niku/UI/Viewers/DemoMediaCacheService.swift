@@ -327,7 +327,7 @@ public enum DemoMediaCacheService {
 
         let elapsedSec = frameIndex / max(1, fps)
         let totalSec = totalFrames / max(1, fps)
-        let timerLabel = String(format: "0:%02d / 0:%02d  •  Playback position saved when minimized", elapsedSec, totalSec)
+        let timerLabel = String(format: "0:%02d / 0:%02d", elapsedSec, totalSec)
         timerLabel.draw(
             in: CGRect(x: 36, y: 274, width: width - 72, height: 22),
             withAttributes: [

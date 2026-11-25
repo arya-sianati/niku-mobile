@@ -69,7 +69,7 @@ fun DocumentViewerContent(
             .verticalScroll(scrollState)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 88.dp, bottom = 92.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 88.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(
