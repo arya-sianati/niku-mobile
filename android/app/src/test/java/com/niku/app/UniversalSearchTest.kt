@@ -8,6 +8,8 @@ import com.niku.app.model.ViewerItem
 import com.niku.app.model.ViewerKind
 import com.niku.app.search.DeadlineIntent
 import com.niku.app.search.DeepLinkValidationResult
+import com.niku.app.search.DeviceSearchBackend
+import com.niku.app.search.DeviceSearchSyncCoordinator
 import com.niku.app.search.ExtractedPdfResult
 import com.niku.app.search.NaturalLanguageParser
 import com.niku.app.search.NikuSearchEngine
@@ -26,6 +28,8 @@ import com.niku.app.search.SearchOrigin
 import com.niku.app.search.SearchRouteTarget
 import com.niku.app.search.SearchSettingsDestination
 import com.niku.app.search.SearchTermFilter
+import com.niku.app.search.ShortcutBackend
+import com.niku.app.search.SpotlightAllowlistRecord
 import com.niku.app.search.StatusIntent
 import com.niku.app.search.TokenMatchResult
 import com.niku.app.search.TypoTolerance
@@ -33,6 +37,11 @@ import com.niku.app.state.AppTab
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.util.DateMath
 import com.niku.app.util.FixedClock
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +51,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
 
 class UniversalSearchTest {
 
@@ -506,5 +516,342 @@ class UniversalSearchTest {
         val courseTool = holder.searchSession.results.firstOrNull { it.entityKind == SearchEntityKind.COURSE_MORE_TOOL }
         assertNotNull(courseTool)
         assertEquals("Course Tool", courseTool!!.badgeLabel)
+    }
+
+    private class FakeDeviceSearchBackend : DeviceSearchBackend {
+        val docsByNamespace = linkedMapOf<String, LinkedHashMap<String, SpotlightAllowlistRecord>>()
+        val removedIdHistory = mutableListOf<Set<String>>()
+        val upsertCalls = AtomicInteger(0)
+        val purgeCalls = AtomicInteger(0)
+        val activeOperations = AtomicInteger(0)
+        val maxConcurrentOperations = AtomicInteger(0)
+
+        var queryStartedGate: CompletableDeferred<Unit>? = null
+        var queryReleaseGate: CompletableDeferred<Unit>? = null
+        var upsertStartedGate: CompletableDeferred<Unit>? = null
+        var upsertReleaseGate: CompletableDeferred<Unit>? = null
+
+        private fun recordConcurrencyStart() {
+            val current = activeOperations.incrementAndGet()
+            while (true) {
+                val max = maxConcurrentOperations.get()
+                if (current <= max || maxConcurrentOperations.compareAndSet(max, current)) break
+            }
+        }
+
+        private fun recordConcurrencyEnd() {
+            activeOperations.decrementAndGet()
+        }
+
+        fun storedIds(namespace: String = DeviceSearchSyncCoordinator.DEFAULT_NAMESPACE): Set<String> =
+            docsByNamespace[namespace]?.keys?.toSet() ?: emptySet()
+
+        override suspend fun queryExistingIds(namespace: String): Set<String> {
+            recordConcurrencyStart()
+            try {
+                queryStartedGate?.complete(Unit)
+                queryReleaseGate?.await()
+                return docsByNamespace[namespace]?.keys?.toSet() ?: emptySet()
+            } finally {
+                recordConcurrencyEnd()
+            }
+        }
+
+        override suspend fun removeIds(namespace: String, ids: Set<String>) {
+            recordConcurrencyStart()
+            try {
+                removedIdHistory.add(ids.toSet())
+                val map = docsByNamespace[namespace] ?: return
+                ids.forEach { map.remove(it) }
+            } finally {
+                recordConcurrencyEnd()
+            }
+        }
+
+        override suspend fun upsertRecords(namespace: String, records: List<SpotlightAllowlistRecord>) {
+            recordConcurrencyStart()
+            try {
+                upsertCalls.incrementAndGet()
+                upsertStartedGate?.complete(Unit)
+                upsertReleaseGate?.await()
+                val map = docsByNamespace.getOrPut(namespace) { linkedMapOf() }
+                for (rec in records) {
+                    map[rec.uniqueId] = rec
+                }
+            } finally {
+                recordConcurrencyEnd()
+            }
+        }
+
+        override suspend fun purgeAll(namespace: String) {
+            recordConcurrencyStart()
+            try {
+                purgeCalls.incrementAndGet()
+                docsByNamespace.remove(namespace)
+            } finally {
+                recordConcurrencyEnd()
+            }
+        }
+    }
+
+    private class FakeShortcutBackend : ShortcutBackend {
+        var publishedRecords: List<SpotlightAllowlistRecord> = emptyList()
+        val publishCalls = AtomicInteger(0)
+        val clearCalls = AtomicInteger(0)
+
+        override suspend fun publishShortcuts(records: List<SpotlightAllowlistRecord>) {
+            publishCalls.incrementAndGet()
+            publishedRecords = records.toList()
+        }
+
+        override suspend fun clearAllShortcuts() {
+            clearCalls.incrementAndGet()
+            publishedRecords = emptyList()
+        }
+    }
+
+    private fun sampleRecord(id: String, title: String = "Item $id"): SpotlightAllowlistRecord {
+        return SpotlightAllowlistRecord(
+            uniqueId = id,
+            entityKind = SearchEntityKind.COURSE,
+            title = title,
+            subtitle = "CS",
+            keywords = listOf("CS", title),
+            deepLinkUri = "niku://course/$id"
+        )
+    }
+
+    @Test
+    fun coordinatorRemovesStaleRecordsFromBothLocalAndPlatformAndClearsWhenEmpty() = runBlocking {
+        val local = FakeDeviceSearchBackend()
+        val platform = FakeDeviceSearchBackend()
+        val shortcuts = FakeShortcutBackend()
+        val coordinator = DeviceSearchSyncCoordinator(
+            localBackend = local,
+            platformBackend = platform,
+            shortcutBackend = shortcuts
+        )
+
+        // Seed >10 documents across local, platform, and shortcuts
+        val initialRecords = (1..15).map { sampleRecord("course:c$it", "Course $it") }
+        coordinator.syncRecords(initialRecords, enabled = true)
+        assertEquals(15, local.storedIds().size)
+        assertEquals(15, platform.storedIds().size)
+        assertEquals(15, shortcuts.publishedRecords.size)
+
+        // Shrink catalog to 3 items -> stale 12 items MUST be removed from BOTH local and platform + shortcuts updated
+        val shrunkRecords = (1..3).map { sampleRecord("course:c$it", "Course $it") }
+        coordinator.syncRecords(shrunkRecords, enabled = true)
+        val expectedRemaining = setOf("course:c1", "course:c2", "course:c3")
+        assertEquals(expectedRemaining, local.storedIds())
+        assertEquals(expectedRemaining, platform.storedIds())
+        assertEquals(expectedRemaining, shortcuts.publishedRecords.map { it.uniqueId }.toSet())
+        assertTrue(local.removedIdHistory.last().contains("course:c15"))
+        assertTrue(platform.removedIdHistory.last().contains("course:c15"))
+
+        // Sync with empty catalog while enabled=true -> NEVER early-return before removing all stale docs & clearing shortcuts
+        coordinator.syncRecords(emptyList(), enabled = true)
+        assertTrue(local.storedIds().isEmpty())
+        assertTrue(platform.storedIds().isEmpty())
+        assertTrue(shortcuts.publishedRecords.isEmpty())
+        assertEquals(expectedRemaining, local.removedIdHistory.last())
+        assertEquals(expectedRemaining, platform.removedIdHistory.last())
+        assertTrue(shortcuts.clearCalls.get() >= 1)
+    }
+
+    @Test
+    fun disableWhileSlowRebuildInFlightAbortsBeforePublishingAndPurgesAfterActiveIoSettles() = runBlocking {
+        // Case A: purgeAll arrives while queryExistingIds is in-flight -> older rebuild aborts BEFORE upsert or shortcuts
+        run {
+            val local = FakeDeviceSearchBackend()
+            val platform = FakeDeviceSearchBackend()
+            val shortcuts = FakeShortcutBackend()
+            val coordinator = DeviceSearchSyncCoordinator(local, platform, shortcuts)
+
+            val queryStarted = CompletableDeferred<Unit>()
+            val queryRelease = CompletableDeferred<Unit>()
+            local.queryStartedGate = queryStarted
+            local.queryReleaseGate = queryRelease
+
+            val records = listOf(sampleRecord("course:cs-4120", "CS 4120"))
+            val rebuildJob = async(Dispatchers.Default) {
+                coordinator.syncRecords(records, enabled = true)
+            }
+            queryStarted.await()
+
+            val purgeJob = async(Dispatchers.Default) {
+                coordinator.purgeAll()
+            }
+            // Allow purge call to register its generation before unblocking query
+            while (coordinator.currentGeneration < 2L) {
+                kotlinx.coroutines.yield()
+            }
+            queryRelease.complete(Unit)
+
+            rebuildJob.await()
+            purgeJob.await()
+
+            assertEquals(0, local.upsertCalls.get())
+            assertEquals(0, platform.upsertCalls.get())
+            assertEquals(0, shortcuts.publishCalls.get())
+            assertTrue(local.storedIds().isEmpty())
+            assertTrue(platform.storedIds().isEmpty())
+            assertTrue(shortcuts.publishedRecords.isEmpty())
+            assertTrue(local.purgeCalls.get() >= 1)
+            assertTrue(platform.purgeCalls.get() >= 1)
+            assertTrue(shortcuts.clearCalls.get() >= 1)
+        }
+
+        // Case B: purgeAll arrives while local.upsertRecords is ALREADY executing -> purge waits until upsert settles,
+        // older rebuild never touches platform/shortcuts, and final state is strictly empty!
+        run {
+            val local = FakeDeviceSearchBackend()
+            val platform = FakeDeviceSearchBackend()
+            val shortcuts = FakeShortcutBackend()
+            val coordinator = DeviceSearchSyncCoordinator(local, platform, shortcuts)
+
+            val upsertStarted = CompletableDeferred<Unit>()
+            val upsertRelease = CompletableDeferred<Unit>()
+            local.upsertStartedGate = upsertStarted
+            local.upsertReleaseGate = upsertRelease
+
+            val records = listOf(sampleRecord("course:cs-4120", "CS 4120"))
+            val rebuildJob = async(Dispatchers.Default) {
+                coordinator.syncRecords(records, enabled = true)
+            }
+            upsertStarted.await()
+
+            val purgeJob = async(Dispatchers.Default) {
+                coordinator.purgeAll()
+            }
+            while (coordinator.currentGeneration < 2L) {
+                kotlinx.coroutines.yield()
+            }
+            // Purge MUST remain serialized and NOT run while upsert is still in flight
+            assertEquals(0, local.purgeCalls.get())
+
+            upsertRelease.complete(Unit)
+            rebuildJob.await()
+            purgeJob.await()
+
+            assertEquals(1, local.maxConcurrentOperations.get())
+            assertEquals(0, platform.upsertCalls.get())
+            assertEquals(0, shortcuts.publishCalls.get())
+            assertTrue(local.storedIds().isEmpty())
+            assertTrue(platform.storedIds().isEmpty())
+            assertTrue(shortcuts.publishedRecords.isEmpty())
+            assertEquals(1, local.purgeCalls.get())
+            assertEquals(1, platform.purgeCalls.get())
+            assertEquals(1, shortcuts.clearCalls.get())
+        }
+    }
+
+    @Test
+    fun rapidToggleTrueFalseTrueConvergesStrictlyToLatestSnapshot() = runBlocking {
+        val local = FakeDeviceSearchBackend()
+        val platform = FakeDeviceSearchBackend()
+        val shortcuts = FakeShortcutBackend()
+        val coordinator = DeviceSearchSyncCoordinator(local, platform, shortcuts)
+
+        val queryStarted = CompletableDeferred<Unit>()
+        val queryRelease = CompletableDeferred<Unit>()
+        local.queryStartedGate = queryStarted
+        local.queryReleaseGate = queryRelease
+
+        val snap1 = listOf(sampleRecord("course:old-1"), sampleRecord("course:old-2"))
+        val snap2 = listOf(sampleRecord("course:new-1"), sampleRecord("course:new-2"))
+
+        val job1 = async(Dispatchers.Default) { coordinator.syncRecords(snap1, enabled = true) }
+        queryStarted.await()
+        // Clear gates for subsequent iterations
+        local.queryStartedGate = null
+        local.queryReleaseGate = null
+
+        val job2 = async(Dispatchers.Default) { coordinator.syncRecords(snap1, enabled = false) }
+        while (coordinator.currentGeneration < 2L) kotlinx.coroutines.yield()
+        val job3 = async(Dispatchers.Default) { coordinator.syncRecords(snap2, enabled = true) }
+        while (coordinator.currentGeneration < 3L) kotlinx.coroutines.yield()
+
+        queryRelease.complete(Unit)
+        job1.await()
+        job2.await()
+        job3.await()
+
+        val expectedIds = setOf("course:new-1", "course:new-2")
+        assertEquals(expectedIds, local.storedIds())
+        assertEquals(expectedIds, platform.storedIds())
+        assertEquals(expectedIds, shortcuts.publishedRecords.map { it.uniqueId }.toSet())
+        assertEquals(3L, coordinator.completedGeneration)
+    }
+
+    @Test
+    fun stateHolderCatalogDeletionAndSettingsToggleTriggerCoordinatorSync() = runBlocking {
+        val local = FakeDeviceSearchBackend()
+        val platform = FakeDeviceSearchBackend()
+        val shortcuts = FakeShortcutBackend()
+        val coordinator = DeviceSearchSyncCoordinator(local, platform, shortcuts)
+        val syncRequests = mutableListOf<Pair<Int, Boolean>>()
+
+        val store = InMemoryPersistenceStore()
+        val holder = NikuStateHolder(
+            dataProvider = DemoAcademicRepository(),
+            persistenceStore = store,
+            clock = fixedClock,
+            timeZone = chicagoTz,
+            onSpotlightSyncRequested = { snap, enabled ->
+                val allowlist = NikuSearchEngine.buildSpotlightAllowlist(snap)
+                syncRequests.add(allowlist.size to enabled)
+                runBlocking {
+                    coordinator.sync(snap, enabled)
+                }
+            }
+        )
+
+        val initialVersion = holder.spotlightSyncVersion
+        // Initial sync
+        coordinator.sync(holder.snapshot, holder.persisted.spotlightIndexingEnabled)
+        assertTrue(local.storedIds().contains("course:cs-4120"))
+        assertTrue(platform.storedIds().contains("course:cs-4120"))
+
+        // Remove cs-4120 from catalog snapshot -> bumps spotlightSyncVersion and removes stale records
+        val deletedCourseId = "cs-4120"
+        val reducedSnapshot = holder.snapshot.copy(
+            courses = holder.snapshot.courses.filterNot { it.id == deletedCourseId },
+            tasks = holder.snapshot.tasks.filterNot { it.courseId == deletedCourseId },
+            modules = holder.snapshot.modules.filterNot { it.courseId == deletedCourseId },
+            discussionTopics = holder.snapshot.discussionTopics.filterNot { it.courseId == deletedCourseId },
+            moreTools = holder.snapshot.moreTools.filterNot { it.courseId == deletedCourseId }
+        )
+        holder.updateSnapshot(reducedSnapshot)
+        assertTrue(holder.spotlightSyncVersion > initialVersion)
+        assertFalse(local.storedIds().any { it.contains(deletedCourseId) })
+        assertFalse(platform.storedIds().any { it.contains(deletedCourseId) })
+        assertFalse(shortcuts.publishedRecords.any { it.uniqueId.contains(deletedCourseId) })
+        assertTrue(local.storedIds().contains("course:math-3010"))
+
+        // Disable Device Search Indexing -> purges both backends and shortcuts
+        val versionBeforeDisable = holder.spotlightSyncVersion
+        holder.setSpotlightIndexingEnabled(false)
+        assertTrue(holder.spotlightSyncVersion > versionBeforeDisable)
+        assertTrue(local.storedIds().isEmpty())
+        assertTrue(platform.storedIds().isEmpty())
+        assertTrue(shortcuts.publishedRecords.isEmpty())
+
+        // Re-enable -> restores only the reduced catalog (no deleted cs-4120 resurrection!)
+        holder.setSpotlightIndexingEnabled(true)
+        assertTrue(local.storedIds().contains("course:math-3010"))
+        assertFalse(local.storedIds().any { it.contains(deletedCourseId) })
+        assertFalse(platform.storedIds().any { it.contains(deletedCourseId) })
+
+        // Verify due date simulator & clear cache also bump spotlightSyncVersion
+        val versionBeforeDueEdit = holder.spotlightSyncVersion
+        val survivingTask = holder.snapshot.tasks.first()
+        holder.simulateDueDateChange(survivingTask.id, survivingTask.dueAtMillis + 3_600_000L)
+        assertTrue(holder.spotlightSyncVersion > versionBeforeDueEdit)
+
+        val versionBeforeCacheClear = holder.spotlightSyncVersion
+        holder.clearCachedState()
+        assertTrue(holder.spotlightSyncVersion > versionBeforeCacheClear)
+        assertTrue(syncRequests.isNotEmpty())
     }
 }

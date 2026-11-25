@@ -28,6 +28,7 @@ import com.niku.app.ui.theme.isReducedMotionEnabled
 import com.niku.app.ui.viewers.PdfDemoGenerator
 import com.niku.app.ui.viewers.WebViewPool
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -37,7 +38,16 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
         persistenceStore = SharedPreferencesPersistenceStore(application),
         coroutineScope = viewModelScope,
         onViewerSessionRemoved = { sessionId -> WebViewPool.releaseSession(sessionId) },
-        pdfIndexStorageFile = File(application.filesDir, "search_index/pdf_text_index.json")
+        pdfIndexStorageFile = File(application.filesDir, "search_index/pdf_text_index.json"),
+        onSpotlightSyncRequested = { snapshot, enabled ->
+            viewModelScope.launch {
+                NikuAppSearchManager.syncDeviceSearch(
+                    context = application,
+                    snapshot = snapshot,
+                    enabled = enabled
+                )
+            }
+        }
     )
 
     override fun onCleared() {
@@ -73,10 +83,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.state.recomputeSearchResults()
             }
 
-            LaunchedEffect(
-                viewModel.state.spotlightSyncVersion,
-                viewModel.state.persisted.spotlightIndexingEnabled
-            ) {
+            LaunchedEffect(Unit) {
                 NikuAppSearchManager.syncDeviceSearch(
                     context = applicationContext,
                     snapshot = viewModel.state.snapshot,

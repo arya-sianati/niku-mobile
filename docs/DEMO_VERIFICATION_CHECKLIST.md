@@ -123,10 +123,10 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ## 9. Verification Status (`v0.2.1` + `v0.1.0-demo` Baseline)
 
-- [ ] **Android Test Suite (`v0.2.1`):** Verify `cd android && ./gradlew test --rerun-tasks` passes **117** Debug + **117** Release unit tests across **12** suites (`0` failures, `0` warnings), including `UniversalSearchTest` (`11` tests).
-- [ ] **Android Native Build (`v0.2.1`):** Verify `cd android && ./gradlew assembleDebug --rerun-tasks` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M** / **33,672,523 bytes**), and verify Light/Dark UI on `Niku_Pixel8_API34` (API 34).
-- [ ] **iOS Test Suite (`v0.2.1`, Linux):** Verify `cd ios && swift test` runs **102** unit tests across **16** suites (`91` baseline + `11` in `UniversalSearchTests.swift`) with `0` failures on Linux host.
-- [ ] **iOS Native Build (`v0.2.1`):** Verify `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**15M** / **15,695,543 bytes** total; arm64 binary **15,376,952 bytes**) targeting `iPhoneOS27.2.sdk` with `0` errors and `0` warnings.
+- [ ] **Android Test Suite (`v0.2.1`):** Verify `cd android && ./gradlew test --rerun-tasks` passes **121** Debug + **121** Release unit tests across **12** suites (`0` failures, `0` warnings), including `UniversalSearchTest` (`15` tests).
+- [ ] **Android Native Build (`v0.2.1`):** Verify `cd android && ./gradlew assembleDebug --rerun-tasks` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**), and verify Light/Dark UI on `Niku_Pixel8_API34` (API 34).
+- [ ] **iOS Test Suite (`v0.2.1`, Linux):** Verify `cd ios && swift test` runs **105** unit tests across **16** suites (`91` baseline + `14` in `UniversalSearchTests.swift`) with `0` failures on Linux host.
+- [ ] **iOS Native Build (`v0.2.1`):** Verify `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**15M** Mach-O `Niku` executable / **16M** bundle) targeting `iPhoneOS27.2.sdk` with `0` errors and `0` warnings.
 - [ ] **`v0.1.0-demo` Baseline Preservation (`main` @ `ec5b5ae`):** Baseline tag `v0.1.0-demo` (`1cb22b7`) remains intact (`106` Android / `91` Linux Swift baseline tests, defensive `DiscussionTreeBuilder` list snapshotting, and project owner manual physical-device testing recorded in `docs/BUILD_RESULTS.md`).
 - [ ] **Known Limitations & Outstanding Items:**
   - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access.

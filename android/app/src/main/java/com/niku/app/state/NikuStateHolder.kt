@@ -194,7 +194,8 @@ class NikuStateHolder(
     val timeZone: TimeZone = DateMath.defaultTimeZone(),
     val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     onViewerSessionRemoved: (String) -> Unit = {},
-    pdfIndexStorageFile: File? = null
+    pdfIndexStorageFile: File? = null,
+    private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null
 ) {
     // --- Discussion Draft Debounced Persistence & Ordered Writing ---
     private var draftDebounceJob: Job? = null
@@ -764,9 +765,7 @@ class NikuStateHolder(
         if (updatedPersonal != persisted.personalTasks) {
             updatePersisted { copy(personalTasks = updatedPersonal) }
         }
-        snapshot = snapshot.copy(tasks = updatedTasks)
-        invalidateTaskDataCaches()
-        recomputeSearchIfActive()
+        updateSnapshot(snapshot.copy(tasks = updatedTasks))
         triggerSyncIfStale("DUE_DATE_SIMULATOR", force = true)
     }
 
@@ -1332,15 +1331,16 @@ class NikuStateHolder(
         )
         val updatedMap = persisted.taskSubmissions.toMutableMap().apply { put(taskId, record) }
         updatePersisted { copy(taskSubmissions = updatedMap) }
-        snapshot = snapshot.copy(
-            tasks = snapshot.tasks.map {
-                if (it.id == taskId) it.copy(
-                    brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
-                    submittedAtMillis = nowMillis()
-                ) else it
-            }
+        updateSnapshot(
+            snapshot.copy(
+                tasks = snapshot.tasks.map {
+                    if (it.id == taskId) it.copy(
+                        brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
+                        submittedAtMillis = nowMillis()
+                    ) else it
+                }
+            )
         )
-        invalidateTaskDataCaches()
         triggerSyncIfStale("POST_SUBMISSION", force = true)
     }
 
@@ -1375,15 +1375,16 @@ class NikuStateHolder(
             val updatedMap = persisted.taskSubmissions.toMutableMap().apply { put(taskId, record) }
             updatePersisted { copy(taskSubmissions = updatedMap) }
 
-            snapshot = snapshot.copy(
-                tasks = snapshot.tasks.map {
-                    if (it.id == taskId) it.copy(
-                        brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
-                        submittedAtMillis = nowMillis()
-                    ) else it
-                }
+            updateSnapshot(
+                snapshot.copy(
+                    tasks = snapshot.tasks.map {
+                        if (it.id == taskId) it.copy(
+                            brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
+                            submittedAtMillis = nowMillis()
+                        ) else it
+                    }
+                )
             )
-            invalidateTaskDataCaches()
             clearDraftFiles(taskId)
             triggerSyncIfStale("POST_SUBMISSION", force = true)
         }
@@ -2780,7 +2781,21 @@ class NikuStateHolder(
         return null
     }
 
+    fun updateSnapshot(nextSnapshot: AcademicSnapshot) {
+        snapshot = nextSnapshot
+        invalidateTaskDataCaches()
+        spotlightSyncVersion++
+        recomputeSearchIfActive()
+        onSpotlightSyncRequested?.invoke(nextSnapshot, persisted.spotlightIndexingEnabled)
+    }
+
+    fun refreshSnapshotFromProvider() {
+        updateSnapshot(dataProvider.loadSnapshot(nowMillis()))
+    }
+
     private inline fun updatePersisted(transform: PersistedAppState.() -> PersistedAppState) {
+        val nextEnabled: Boolean
+        val currentSnapshot: AcademicSnapshot
         synchronized(persistenceLock) {
             draftDebounceJob?.cancel()
             draftDebounceJob = null
@@ -2788,6 +2803,8 @@ class NikuStateHolder(
             persisted = next
             invalidateTaskDataCaches()
             spotlightSyncVersion++
+            nextEnabled = next.spotlightIndexingEnabled
+            currentSnapshot = snapshot
             val token = writeGeneration.incrementAndGet()
             encodeCount.incrementAndGet()
             val encoded = PersistedStateCodec.encode(next)
@@ -2796,5 +2813,6 @@ class NikuStateHolder(
             lastPersistedGeneration = token
         }
         recomputeSearchIfActive()
+        onSpotlightSyncRequested?.invoke(currentSnapshot, nextEnabled)
     }
 }

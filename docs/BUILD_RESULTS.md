@@ -13,11 +13,11 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 | Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
 | :--- | :--- | :---: | :--- | :--- |
-| **Android Unit Tests & Debug APK (Clean Rerun)** | `cd android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks` | `0` | `36s` (`65` tasks executed, **0** Kotlin warnings, `0` errors) | `testDebugUnitTest`: **117 tests / 12 suites passed**; `testReleaseUnitTest`: **117 tests / 12 suites passed** (`0` failures/errors/skipped)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M** / **33,672,523 bytes**) |
-| **iOS Linux Swift Tests** | `cd ios && swift test` | `0` | `1.955s` (`x86_64-unknown-linux-gnu`) | **102 tests / 16 suites passed** (`0` failures). Excludes **6** `#if os(iOS)` `ViewerManager` lifecycle tests and `#if canImport(PDFKit/CoreSpotlight) && os(iOS)` platform adapters |
-| **iOS Mach-O App Build** | `cd ios && xtool dev build` | `0` | `2.01s` (`0` errors, `0` warnings) | `ios/xtool/Niku.app` (**15M** / **15,695,543 bytes** dir total: `Niku` arm64 executable **15,376,952 bytes**, `AppIcon.png` **316,269 bytes**, `Info.plist` **2,322 bytes**) |
+| **Android Unit Tests & Debug APK (Clean Rerun)** | `cd android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks` | `0` | `37s` (`65` tasks executed, **0** Kotlin warnings, `0` errors) | `testDebugUnitTest`: **121 tests / 12 suites passed**; `testReleaseUnitTest`: **121 tests / 12 suites passed** (`0` failures/errors/skipped)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+| **iOS Linux Swift Tests** | `cd ios && swift test` | `0` | `1.930s` (`x86_64-unknown-linux-gnu`) | **105 tests / 16 suites passed** (`0` failures). Excludes **6** `#if os(iOS)` `ViewerManager` lifecycle tests and `#if canImport(PDFKit/CoreSpotlight) && os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `cd ios && xtool dev build` | `0` | `1.70s` (`0` errors, `0` warnings) | `ios/xtool/Niku.app` (**15M** Mach-O `Niku` executable; **16M** bundle directory) |
 
-### Android Unit Test Suite Breakdown (`117` tests in `12` suites)
+### Android Unit Test Suite Breakdown (`121` tests in `12` suites)
 
 Verified in `android/app/build/test-results/testDebugUnitTest/*.xml` and `testReleaseUnitTest/*.xml` (zero `androidTest` instrumented tests on disk):
 1. `AcademicDataTest` (`5`)
@@ -29,13 +29,13 @@ Verified in `android/app/build/test-results/testDebugUnitTest/*.xml` and `testRe
 7. `Phase2b2PersistenceTest` (`8`)
 8. `Phase2b2ViewerLifecycleTest` (`15`)
 9. `PlannerAndCalendarTest` (`9`)
-10. `UniversalSearchTest` (`11`) — normalization, bounded typo tolerance, NL temporal/status queries, 6-tier ranking & discussion penalty, `mustPostFirst` / `classStatsPermitted` / `requiresLockDownBrowser` exclusions, multi-select `0 courses selected`, PDF index invalidation & occurrence-count parity (`3 == 3`), deep-link validation, and Spotlight/AppSearch allowlist exclusions (`activity:task-math3010-exam2` excluded)
+10. `UniversalSearchTest` (`15`) — normalization, bounded typo tolerance, NL temporal/status queries, 6-tier ranking & discussion penalty, `mustPostFirst` / `classStatsPermitted` / `requiresLockDownBrowser` exclusions, multi-select `0 courses selected`, PDF index invalidation & occurrence-count parity (`3 == 3`), deep-link validation, Spotlight/AppSearch allowlist exclusions (`activity:task-math3010-exam2` excluded), and `DeviceSearchSyncCoordinator` stale-record cleanup across local/platform AppSearch & serialized rapid-toggle opt-out ordering
 11. `UpdatesAndReminderTest` (`2`)
 12. `ViewerSessionAndCacheTest` (`6`)
 
-### iOS Test Coverage Note (`102` Executed on Linux + `6` `#if os(iOS)` Unexecuted)
+### iOS Test Coverage Note (`105` Executed on Linux + `6` `#if os(iOS)` Unexecuted)
 
-- **Executed & Passed on Linux (`102` / `16` suites):** All `91` baseline tests across `15` `@Suite` blocks in `ios/Tests/NikuTests/NikuTests.swift` **plus `11` new `@Test` cases** in `ios/Tests/NikuTests/UniversalSearchTests.swift` (`@Suite("v0.2.1 Universal Search & Spotlight Tests")`), covering normalization, bounded typo tolerance, NL queries, ranking & discussion penalty, PDF index metadata & disk reconciliation/invalidation, security/privacy gates, conservative `SpotlightAllowlist` & `DeepLinkValidator`, and in-session `0 courses selected` persistence across `Close -> Reopen`.
+- **Executed & Passed on Linux (`105` / `16` suites):** All `91` baseline tests across `15` `@Suite` blocks in `ios/Tests/NikuTests/NikuTests.swift` **plus `14` new `@Test` cases** in `ios/Tests/NikuTests/UniversalSearchTests.swift` (`@Suite("v0.2.1 Universal Search & Spotlight Tests")`), covering normalization, bounded typo tolerance, NL queries, ranking & discussion penalty, PDF index metadata & disk reconciliation/invalidation, security/privacy gates, conservative `SpotlightAllowlist` & `DeepLinkValidator`, in-session `0 courses selected` persistence across `Close -> Reopen`, and `SpotlightSyncCoordinator` serialization & generation guards preventing in-flight rebuilds from republishing after opt-out.
 - **Compiled Only — Unexecuted on Linux (`6` `#if os(iOS)` tests + iOS Platform Frameworks):** The `6` `#if os(iOS)` tests in `Phase2b2ViewerLifecycleTests` (`NikuTests.swift`) and the iOS-only `PDFKit` (`PdfTextExtractor.swift`) and `CoreSpotlight` (`SpotlightIndexer.swift`) adapters compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but do **not** execute on Linux.
 
 ### Live Android Emulator Verification (`Niku_Pixel8_API34`, API 34 — Light & Dark)

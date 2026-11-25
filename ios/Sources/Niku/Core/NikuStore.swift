@@ -110,6 +110,7 @@ public final class NikuStore {
 
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
+    private let spotlightSyncCoordinator: SpotlightSyncCoordinator?
     public let diskCacheDirectoryURL: URL
     public let calendar: Calendar
 
@@ -119,10 +120,16 @@ public final class NikuStore {
         diskCacheDirectoryURL: URL = DiskCacheManager.defaultViewerCacheDirectoryURL(),
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
-        preloadedSnapshot: AcademicSnapshot? = nil
+        preloadedSnapshot: AcademicSnapshot? = nil,
+        spotlightSyncCoordinator: SpotlightSyncCoordinator? = nil
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
+        #if canImport(CoreSpotlight) && os(iOS)
+        self.spotlightSyncCoordinator = spotlightSyncCoordinator ?? SpotlightIndexer.sharedCoordinator
+        #else
+        self.spotlightSyncCoordinator = spotlightSyncCoordinator
+        #endif
         self.persistenceCoordinator = PersistenceCoordinator(persistence: persistence)
         self.diskCacheDirectoryURL = diskCacheDirectoryURL
         self.referenceDate = referenceDate
@@ -1950,9 +1957,7 @@ public final class NikuStore {
     }
 
     public func syncSpotlightIndexIfEnabled() {
-        #if canImport(CoreSpotlight) && os(iOS)
-        SpotlightIndexer.rebuildIndex(from: snapshot, enabled: persistedState.spotlightIndexingEnabled)
-        #endif
+        spotlightSyncCoordinator?.rebuildIndex(from: snapshot, enabled: persistedState.spotlightIndexingEnabled)
     }
 
     /// Seeds curated demo local PDFs into `diskCacheDirectoryURL` ONLY when called from app UI startup

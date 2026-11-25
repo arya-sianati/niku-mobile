@@ -309,7 +309,7 @@ def build_section_4():
 │           │                                                # BoundedPdfPageCache=4), PdfDemoGenerator.kt, VideoViewerContent.kt,
 │           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
 │           │                                                # DocumentViewerContent.kt
-│           └── test/java/com/niku/app/                      # 117 JUnit tests across 12 test files:
+│           └── test/java/com/niku/app/                      # 121 JUnit tests across 12 test files:
 │               ├── AcademicDataTest.kt (5)
 │               ├── CourseDetailsAndMoreTest.kt (14)
 │               ├── Phase110Test.kt (3)
@@ -319,7 +319,7 @@ def build_section_4():
 │               ├── Phase2b2PersistenceTest.kt (8)
 │               ├── Phase2b2ViewerLifecycleTest.kt (15)
 │               ├── PlannerAndCalendarTest.kt (9)
-│               ├── UniversalSearchTest.kt (11)
+│               ├── UniversalSearchTest.kt (15)
 │               ├── UpdatesAndReminderTest.kt (2)
 │               └── ViewerSessionAndCacheTest.kt (6)
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
@@ -599,7 +599,7 @@ adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
 source env.sh
 cd /home/arya/projects/niku-mobile/ios
 
-# Run Linux Swift unit tests (102 Foundation/Core tests across 16 suites; 6 #if os(iOS) tests excluded on Linux):
+# Run Linux Swift unit tests (105 Foundation/Core tests across 16 suites; 6 #if os(iOS) tests excluded on Linux):
 swift test
 
 # Build native Mach-O application bundle (compiles full iOS target including #if os(iOS) tests):
@@ -693,8 +693,8 @@ All commands below were executed sequentially after the final code edits under `
 
 #### 1. Android Unit Tests & Debug APK (`./gradlew test --rerun-tasks assembleDebug --rerun-tasks`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks`
-- **Exit Code:** `0` (`BUILD SUCCESSFUL` in `36s`, `65` tasks executed, **0 Kotlin warnings**, `0` errors)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **117 Debug tests + 117 Release tests across 12 suites passed, 0 failures, 0 errors, 0 skipped**:
+- **Exit Code:** `0` (`BUILD SUCCESSFUL` in `37s`, `65` tasks executed, **0 Kotlin warnings**, `0` errors)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **121 Debug tests + 121 Release tests across 12 suites passed, 0 failures, 0 errors, 0 skipped**:
   - `com.niku.app.AcademicDataTest`: `5` tests
   - `com.niku.app.CourseDetailsAndMoreTest`: `14` tests
   - `com.niku.app.Phase110Test`: `3` tests
@@ -704,22 +704,22 @@ All commands below were executed sequentially after the final code edits under `
   - `com.niku.app.Phase2b2PersistenceTest`: `8` tests
   - `com.niku.app.Phase2b2ViewerLifecycleTest`: `15` tests
   - `com.niku.app.PlannerAndCalendarTest`: `9` tests
-  - `com.niku.app.UniversalSearchTest`: `11` tests (`v0.2.1` search core, privacy/LockDown exclusions, PDF parity `3 == 3`, deep links, Spotlight/AppSearch allowlist)
+  - `com.niku.app.UniversalSearchTest`: `15` tests (`v0.2.1` search core, privacy/LockDown exclusions, PDF parity `3 == 3`, deep links, Spotlight/AppSearch allowlist, serialized `DeviceSearchSyncCoordinator` stale removal & opt-out race guard)
   - `com.niku.app.UpdatesAndReminderTest`: `2` tests
   - `com.niku.app.ViewerSessionAndCacheTest`: `6` tests
-- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M** / **33,672,523 bytes**).
+- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
 - **Live Emulator Verification (`Niku_Pixel8_API34`, API 34):** Verified Light & Dark UI across Home/Courses search entry (top & scrolled), Recent Searches/Opened, `cs4120` ranking, Courses multi-select & `0 courses selected` banner, `eigenvalues` PDF search (`Page 1`, `3 matches`) -> viewer (`1 / 3` parity, tight word-level highlight boxes, Next), Back restoration, and untouched `Updates`/`Planner`.
 
 #### 2. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
-- **Exit Code:** `0` (`1.955s` on `x86_64-unknown-linux-gnu`)
-- **Result:** **102 tests across 16 suites passed, 0 failures** (`91` baseline tests across `15` `@Suite`s in `NikuTests.swift` + `11` new `@Test` cases in `UniversalSearchTests.swift`).
+- **Exit Code:** `0` (`1.930s` on `x86_64-unknown-linux-gnu`)
+- **Result:** **105 tests across 16 suites passed, 0 failures** (`91` baseline tests across `15` `@Suite`s in `NikuTests.swift` + `14` new `@Test` cases in `UniversalSearchTests.swift`, including serialized `SpotlightSyncCoordinator` opt-out ordering & item-removal tests).
 - **Platform-Gated Tests & Adapters (`#if os(iOS)`):** The **6** `#if os(iOS)` `ViewerManager` lifecycle tests in `NikuTests.swift` and the iOS-only `PDFKit` (`PdfTextExtractor.swift`) and `CoreSpotlight` (`SpotlightIndexer.swift`) adapters compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but remain unexecuted on Linux pending physical iOS hardware or an iOS Simulator.
 
 #### 3. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (`2.01s` build complete, `0` errors, `0` warnings)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**15M** / **15,695,543 bytes** directory total; `Niku` Mach-O arm64 executable **15,376,952 bytes**; `AppIcon.png` **316,269 bytes**; `Info.plist` **2,322 bytes**).
+- **Exit Code:** `0` (`1.70s` build complete, `0` errors, `0` warnings)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**15M** Mach-O arm64 `Niku` executable; **16M** bundle directory).
 
 ---
 
@@ -834,7 +834,7 @@ def build_section_11():
 
 ### 11.1 Milestone & Baseline Summary (`v0.2.1` on `v0.1.0-demo` Baseline)
 - **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
-- **`v0.2.1` Universal Search & Spotlight (`feature/v0.2.1-universal-search`):** Adds native cross-platform offline search, PDF full-text extraction/highlighting, and privacy-gated device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), passing **117** Android Debug/Release unit tests (`12` suites), **102** Linux Swift tests (`16` suites), both native builds, and live Light/Dark Android emulator verification (`Niku_Pixel8_API34`).
+- **`v0.2.1` Universal Search & Spotlight (`feature/v0.2.1-universal-search`):** Adds native cross-platform offline search, PDF full-text extraction/highlighting, and privacy-gated serialized device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), passing **121** Android Debug/Release unit tests (`12` suites), **105** Linux Swift tests (`16` suites), both native builds, and live Light/Dark Android emulator verification (`Niku_Pixel8_API34`).
 
 ---
 
@@ -844,7 +844,7 @@ The following limitations are explicitly recorded and must not be overstated as 
 1. **Pending UCM IT & Brightspace Authorization:**
    - Niku remains in **offline Demo Mode**. Live OAuth 2.0 PKCE authentication, approved Valence API scopes, and a non-production UCM Brightspace sandbox tenant have **not** yet been provisioned by UCM IT.
 2. **Physical iPhone Runtime Verification Pending Hardware (`v0.2.1` + `#if os(iOS)` Tests):**
-   - While `ios` compiles cleanly (`xtool dev build` -> `Niku.app`, `15M`) and passes `102` Linux `swift test` cases, physical iPhone runtime verification of `v0.2.1`—including `CoreSpotlight` (`CSSearchableIndex`) indexing/deep-link launch, `PDFKit` on-device text extraction/highlighting, iOS Spotlight UI screenshots, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests (`NikuTests.swift`)—remains unexecuted on Linux and requires physical iOS hardware or an iOS Simulator.
+   - While `ios` compiles cleanly (`xtool dev build` -> `Niku.app`, `15M`) and passes `105` Linux `swift test` cases, physical iPhone runtime verification of `v0.2.1`—including `CoreSpotlight` (`CSSearchableIndex`) indexing/deep-link launch, `PDFKit` on-device text extraction/highlighting, iOS Spotlight UI screenshots, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests (`NikuTests.swift`)—remains unexecuted on Linux and requires physical iOS hardware or an iOS Simulator.
 3. **Android Launcher-Wide `AppSearch` Surfacing:**
    - `NikuAppSearchManager` writes allowlisted items to `androidx.appsearch` (`LocalStorage` and guarded API 31+ `PlatformStorage`, `1.1.0-alpha03` preserving `compileSdk = 34` / `minSdk = 24`) and publishes `ShortcutManagerCompat` dynamic shortcuts (`ACTION_OPEN_SEARCH_URI`). Dynamic shortcuts surface on compatible API 25+ launchers, whereas launcher-wide AppSearch universal search surfacing depends on OEM launcher support.
 4. **Deferred iOS `Planner` & `Updates` Header Refinement:**
@@ -940,7 +940,7 @@ def build_section_14():
 | **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `Core/Search/`, `Platform/`, `com.niku.app.search`, `DiscussionTreeBuilder`, viewers |
 | **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
 | **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`) / `18da17a` + `feature/v0.2.1-universal-search` |
-| **Current Build & Test State** | **Verified** | Android `117/12` suites (`./gradlew test`), `app-debug.apk` (`33M`), API 34 Light/Dark emulator; iOS `102/16` suites (`swift test`) + `xtool dev build` (`Niku.app` `15M`) |
+| **Current Build & Test State** | **Verified** | Android `121/12` suites (`./gradlew test`), `app-debug.apk` (`33M`), API 34 Light/Dark emulator; iOS `105/16` suites (`swift test`) + `xtool dev build` (`Niku.app` `15M`) |
 | **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS hardware `CoreSpotlight`/`PDFKit` & Android OEM launcher caveats explicitly noted |
 
 ---

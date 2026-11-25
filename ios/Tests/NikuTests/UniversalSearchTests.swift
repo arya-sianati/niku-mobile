@@ -503,4 +503,310 @@ struct UniversalSearchTests {
         #expect(coldLaunchStore.searchSession.filter.completionFilter == .all)
         #expect(coldLaunchStore.searchSession.filter.selectedCourseIds == Set(coldLaunchStore.snapshot.courses.map(\.id)))
     }
+
+    // MARK: - 12. SpotlightSyncCoordinator Serialization & Generation-Guard Race Tests
+
+    private final class MockSpotlightIndexClient: SpotlightIndexClient, @unchecked Sendable {
+        enum Operation: Equatable {
+            case deleteAll
+            case index([String])
+        }
+
+        private let lock = NSLock()
+        private(set) var storedItemsById: [String: SpotlightAllowlist.SpotlightItem] = [:]
+        private(set) var operations: [Operation] = []
+        private(set) var deleteCallCount: Int = 0
+        private(set) var indexCallCount: Int = 0
+        private(set) var activeInFlightCount: Int = 0
+        private(set) var maxConcurrentInFlightCount: Int = 0
+
+        private var pendingDeletes: [@Sendable ((any Error)?) -> Void] = []
+        private var pendingIndexes: [([SpotlightAllowlist.SpotlightItem], @Sendable ((any Error)?) -> Void)] = []
+
+        var pendingDeleteCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return pendingDeletes.count
+        }
+
+        var pendingIndexCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return pendingIndexes.count
+        }
+
+        var storedUniqueIds: Set<String> {
+            lock.lock()
+            defer { lock.unlock() }
+            return Set(storedItemsById.keys)
+        }
+
+        var recordedOperations: [Operation] {
+            lock.lock()
+            defer { lock.unlock() }
+            return operations
+        }
+
+        func deleteAllSearchableItems(completion: @escaping @Sendable ((any Error)?) -> Void) {
+            lock.lock()
+            deleteCallCount += 1
+            activeInFlightCount += 1
+            maxConcurrentInFlightCount = max(maxConcurrentInFlightCount, activeInFlightCount)
+            operations.append(.deleteAll)
+            pendingDeletes.append(completion)
+            lock.unlock()
+        }
+
+        func indexSearchableItems(
+            _ items: [SpotlightAllowlist.SpotlightItem],
+            completion: @escaping @Sendable ((any Error)?) -> Void
+        ) {
+            lock.lock()
+            indexCallCount += 1
+            activeInFlightCount += 1
+            maxConcurrentInFlightCount = max(maxConcurrentInFlightCount, activeInFlightCount)
+            operations.append(.index(items.map(\.uniqueId)))
+            pendingIndexes.append((items, completion))
+            lock.unlock()
+        }
+
+        @discardableResult
+        func completeNextDelete(error: (any Error)? = nil) -> Bool {
+            lock.lock()
+            guard !pendingDeletes.isEmpty else {
+                lock.unlock()
+                return false
+            }
+            let completion = pendingDeletes.removeFirst()
+            if error == nil {
+                storedItemsById.removeAll()
+            }
+            activeInFlightCount -= 1
+            lock.unlock()
+
+            completion(error)
+            return true
+        }
+
+        @discardableResult
+        func completeNextIndex(error: (any Error)? = nil) -> Bool {
+            lock.lock()
+            guard !pendingIndexes.isEmpty else {
+                lock.unlock()
+                return false
+            }
+            let (items, completion) = pendingIndexes.removeFirst()
+            if error == nil {
+                for item in items {
+                    storedItemsById[item.uniqueId] = item
+                }
+            }
+            activeInFlightCount -= 1
+            lock.unlock()
+
+            completion(error)
+            return true
+        }
+
+        func drainAll() {
+            while completeNextDelete() || completeNextIndex() {}
+        }
+    }
+
+    private final class MutableAcademicDataProvider: AcademicDataProvider, @unchecked Sendable {
+        let institutionConfig: InstitutionConfig = .ucmDefault
+        private let lock = NSLock()
+        private var currentSnapshot: AcademicSnapshot
+
+        init(snapshot: AcademicSnapshot) {
+            self.currentSnapshot = snapshot
+        }
+
+        func setSnapshot(_ snapshot: AcademicSnapshot) {
+            lock.lock()
+            currentSnapshot = snapshot
+            lock.unlock()
+        }
+
+        func fetchSnapshot(referenceDate: Date) async throws -> AcademicSnapshot {
+            lock.withLock { currentSnapshot }
+        }
+    }
+
+    private func makeSpotlightItem(id: String, title: String) -> SpotlightAllowlist.SpotlightItem {
+        SpotlightAllowlist.SpotlightItem(
+            uniqueId: id,
+            title: title,
+            contentDescription: "TEST",
+            domainId: "niku.test",
+            deepLinkPath: "niku://course/\(id)"
+        )
+    }
+
+    @Test("12. SpotlightSyncCoordinator skips indexing if purgeAll arrives while deleteAll is in-flight")
+    func testSpotlightPurgeDuringInFlightDeleteSkipsIndexing() {
+        let mock = MockSpotlightIndexClient()
+        let coordinator = SpotlightSyncCoordinator(client: mock)
+        let snap1 = [makeSpotlightItem(id: "course:a", title: "Course A")]
+
+        // 1. Start rebuild while deleteAll is held in-flight
+        coordinator.rebuildIndex(items: snap1, enabled: true)
+        #expect(mock.deleteCallCount == 1)
+        #expect(mock.pendingDeleteCount == 1)
+        #expect(mock.indexCallCount == 0)
+        #expect(coordinator.isOperationInFlight == true)
+
+        // 2. Disable / purge while deleteAll #1 is still in-flight
+        coordinator.purgeAll()
+        // Serialized: no overlapping deleteAll started yet
+        #expect(mock.deleteCallCount == 1)
+        #expect(mock.indexCallCount == 0)
+
+        // 3. Complete deleteAll #1 -> older rebuild MUST NOT call indexSearchableItems; purge runs next
+        #expect(mock.completeNextDelete() == true)
+        #expect(mock.indexCallCount == 0)
+        #expect(mock.deleteCallCount == 2)
+        #expect(mock.pendingDeleteCount == 1)
+
+        // 4. Complete purge deleteAll #2 -> index stays completely empty and serialized
+        #expect(mock.completeNextDelete() == true)
+        #expect(mock.indexCallCount == 0)
+        #expect(mock.storedUniqueIds.isEmpty)
+        #expect(mock.maxConcurrentInFlightCount == 1)
+        #expect(coordinator.isOperationInFlight == false)
+    }
+
+    @Test("13. SpotlightSyncCoordinator serializes purgeAll behind an in-flight indexSearchableItems call")
+    func testSpotlightPurgeWaitsForInFlightIndexThenDeletes() {
+        let mock = MockSpotlightIndexClient()
+        let coordinator = SpotlightSyncCoordinator(client: mock)
+        let snap1 = [
+            makeSpotlightItem(id: "course:a", title: "Course A"),
+            makeSpotlightItem(id: "course:b", title: "Course B"),
+        ]
+
+        // 1. Start rebuild and complete deleteAll so indexSearchableItems is now in-flight
+        coordinator.rebuildIndex(items: snap1, enabled: true)
+        #expect(mock.completeNextDelete() == true)
+        #expect(mock.indexCallCount == 1)
+        #expect(mock.pendingIndexCount == 1)
+        #expect(mock.deleteCallCount == 1)
+
+        // 2. Disable / purge while indexSearchableItems is executing
+        coordinator.purgeAll()
+        // Purge MUST wait for in-flight indexSearchableItems to finish before calling deleteAllSearchableItems
+        #expect(mock.deleteCallCount == 1)
+        #expect(mock.pendingDeleteCount == 0)
+
+        // 3. Complete indexSearchableItems -> purge's deleteAllSearchableItems now starts
+        #expect(mock.completeNextIndex() == true)
+        #expect(mock.deleteCallCount == 2)
+        #expect(mock.pendingDeleteCount == 1)
+
+        // 4. Complete purge deleteAll -> final stored items are strictly empty
+        #expect(mock.completeNextDelete() == true)
+        #expect(mock.storedUniqueIds.isEmpty)
+        #expect(mock.recordedOperations == [
+            .deleteAll,
+            .index(["course:a", "course:b"]),
+            .deleteAll,
+        ])
+        #expect(mock.maxConcurrentInFlightCount == 1)
+        #expect(coordinator.isOperationInFlight == false)
+    }
+
+    @MainActor
+    @Test("14. SpotlightSyncCoordinator converges on latest snapshot across rapid toggles and catalog removals")
+    func testSpotlightRapidToggleAndCatalogItemRemoval() async {
+        // Part A: Rapid toggle enable(snap1) -> disable -> enable(snap2) while deleteAll #1 is in-flight
+        let mockA = MockSpotlightIndexClient()
+        let coordinatorA = SpotlightSyncCoordinator(client: mockA)
+        let snap1 = [makeSpotlightItem(id: "course:old", title: "Old Course")]
+        let snap2 = [makeSpotlightItem(id: "course:new", title: "New Course")]
+
+        coordinatorA.rebuildIndex(items: snap1, enabled: true)
+        #expect(mockA.pendingDeleteCount == 1)
+
+        coordinatorA.purgeAll()
+        coordinatorA.rebuildIndex(items: snap2, enabled: true)
+        #expect(mockA.deleteCallCount == 1)
+
+        mockA.drainAll()
+        // snap1 was superseded before indexing, so ONLY snap2 was ever indexed
+        #expect(mockA.indexCallCount == 1)
+        #expect(mockA.storedUniqueIds == ["course:new"])
+        #expect(mockA.maxConcurrentInFlightCount == 1)
+
+        // Part B: Rapid toggle while index(snap1) is already in-flight
+        let mockB = MockSpotlightIndexClient()
+        let coordinatorB = SpotlightSyncCoordinator(client: mockB)
+        coordinatorB.rebuildIndex(items: snap1, enabled: true)
+        #expect(mockB.completeNextDelete() == true)
+        #expect(mockB.pendingIndexCount == 1)
+
+        coordinatorB.purgeAll()
+        coordinatorB.rebuildIndex(items: snap2, enabled: true)
+        #expect(mockB.deleteCallCount == 1)
+
+        mockB.drainAll()
+        #expect(mockB.storedUniqueIds == ["course:new"])
+        #expect(mockB.maxConcurrentInFlightCount == 1)
+
+        // Part C: Catalog item removal (with B -> without B) + NikuStore lifecycle wiring
+        let baseSnapshot = DemoAcademicRepository().buildSnapshot(referenceDate: makeRefDate())
+        let snapshotWithB = baseSnapshot
+        let snapshotWithoutB = AcademicSnapshot(
+            config: baseSnapshot.config,
+            terms: baseSnapshot.terms,
+            courses: baseSnapshot.courses.filter { $0.id != "cs4300" },
+            announcements: baseSnapshot.announcements.filter { $0.courseId != "cs4300" },
+            modules: baseSnapshot.modules.filter { $0.courseId != "cs4300" },
+            contentItems: baseSnapshot.contentItems.filter { $0.courseId != "cs4300" },
+            activities: baseSnapshot.activities.filter { $0.courseId != "cs4300" },
+            gradeCategoryWeights: baseSnapshot.gradeCategoryWeights.filter { $0.courseId != "cs4300" },
+            gradeItems: baseSnapshot.gradeItems.filter { $0.courseId != "cs4300" },
+            classSessions: baseSnapshot.classSessions.filter { $0.courseId != "cs4300" },
+            externalEvents: baseSnapshot.externalEvents,
+            notifications: baseSnapshot.notifications.filter { $0.courseId != "cs4300" },
+            moreDataByCourseId: baseSnapshot.moreDataByCourseId.filter { $0.key != "cs4300" }
+        )
+
+        let storeMock = MockSpotlightIndexClient()
+        let storeCoordinator = SpotlightSyncCoordinator(client: storeMock)
+        let provider = MutableAcademicDataProvider(snapshot: snapshotWithB)
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NikuSpotlightStoreTests-\(UUID().uuidString)", isDirectory: true)
+        let store = NikuStore(
+            dataProvider: provider,
+            persistence: InMemoryPersistenceBackend(),
+            diskCacheDirectoryURL: tempDir,
+            referenceDate: makeRefDate(),
+            preloadedSnapshot: snapshotWithB,
+            spotlightSyncCoordinator: storeCoordinator
+        )
+
+        // NikuStore.init must remain side-effect-free
+        #expect(storeMock.deleteCallCount == 0)
+        #expect(storeMock.indexCallCount == 0)
+
+        // Initial launch sync indexes snapshotWithB (includes cs4300)
+        await store.seedDemoLocalPdfsIfNeeded()
+        storeMock.drainAll()
+        #expect(storeMock.storedUniqueIds.contains("course:cs4120"))
+        #expect(storeMock.storedUniqueIds.contains("course:cs4300"))
+
+        // Refresh after catalog drops cs4300 -> final index matches ONLY without B
+        provider.setSnapshot(snapshotWithoutB)
+        await store.refresh(at: makeRefDate())
+        storeMock.drainAll()
+        #expect(storeMock.storedUniqueIds.contains("course:cs4120"))
+        #expect(!storeMock.storedUniqueIds.contains("course:cs4300"))
+        #expect(!storeMock.storedUniqueIds.contains(where: { $0.contains("cs4300") }))
+
+        // Toggling Spotlight off purges everything cleanly
+        store.setSpotlightIndexingEnabled(false)
+        storeMock.drainAll()
+        #expect(storeMock.storedUniqueIds.isEmpty)
+        #expect(storeMock.maxConcurrentInFlightCount == 1)
+    }
 }
