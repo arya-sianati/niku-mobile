@@ -96,8 +96,11 @@ import com.niku.app.model.CourseColorToken
 import com.niku.app.model.SelectedSubmissionFile
 import com.niku.app.model.SubmissionType
 import com.niku.app.model.TaskKind
+import com.niku.app.model.TaskReminderOverride
 import com.niku.app.model.ViewerItem
 import com.niku.app.model.ViewerKind
+import com.niku.app.platform.NikuHapticEvent
+import com.niku.app.platform.rememberNikuHaptics
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.BrightspaceStatusPill
 import com.niku.app.ui.components.CourseBadgePill
@@ -151,7 +154,9 @@ fun TaskDetailScreen(
     var uploadStatusText by remember(task.id) { mutableStateOf("") }
     var showSubmitConfirmDialog by remember(task.id) { mutableStateOf(false) }
     var showLockDownDialog by remember(task.id) { mutableStateOf(false) }
+    var showReminderOverrideDialog by remember(task.id) { mutableStateOf(false) }
     var previewFile by remember(task.id) { mutableStateOf<SelectedSubmissionFile?>(null) }
+    val haptics = rememberNikuHaptics(state.persisted.hapticsEnabled)
 
     var cameraTempUri by remember { mutableStateOf<Uri?>(null) }
     var cameraTempFile by remember { mutableStateOf<File?>(null) }
@@ -323,6 +328,82 @@ fun TaskDetailScreen(
         }
     }
 
+    if (showReminderOverrideDialog) {
+        val currentOverride = state.persisted.taskReminderOverrides[task.id] ?: TaskReminderOverride()
+        val currentOffsets = currentOverride.customOffsetsMinutes
+            ?: state.persisted.notificationSettings.offsetsFor(task.kind)
+        AlertDialog(
+            onDismissRequest = { showReminderOverrideDialog = false },
+            title = { Text("Reminder Override") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Mute this activity", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = currentOverride.isMuted,
+                            onCheckedChange = { muted ->
+                                haptics(NikuHapticEvent.SELECTION)
+                                state.setTaskReminderOverride(
+                                    task.id,
+                                    currentOverride.copy(isMuted = muted)
+                                )
+                            }
+                        )
+                    }
+                    if (!currentOverride.isMuted) {
+                        Text(
+                            "Lead-time reminders:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(15 to "15m", 30 to "30m", 60 to "1h", 120 to "2h", 1440 to "24h", 10080 to "7d")
+                                .forEach { (minutes, label) ->
+                                    val selected = minutes in currentOffsets
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            haptics(NikuHapticEvent.SELECTION)
+                                            val updated = if (selected) {
+                                                currentOffsets - minutes
+                                            } else {
+                                                (currentOffsets + minutes).distinct().sortedDescending()
+                                            }
+                                            state.setTaskReminderOverride(
+                                                task.id,
+                                                currentOverride.copy(customOffsetsMinutes = updated)
+                                            )
+                                        },
+                                        label = { Text("$label before") }
+                                    )
+                                }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    haptics(NikuHapticEvent.SUCCESS)
+                    showReminderOverrideDialog = false
+                }) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    haptics(NikuHapticEvent.LIGHT_INTERACTION)
+                    state.setTaskReminderOverride(task.id, null)
+                    showReminderOverrideDialog = false
+                }) { Text("Reset Default") }
+            }
+        )
+    }
+
     if (showSubmitConfirmDialog) {
         AlertDialog(
             onDismissRequest = { if (!isSubmitting) showSubmitConfirmDialog = false },
@@ -476,6 +557,43 @@ fun TaskDetailScreen(
                             ) {
                                 Text("Open ${course.code}: ${course.title}")
                             }
+                        }
+                    }
+                }
+            }
+
+            // 1b. Reminder Override
+            item(key = "task-reminder-override") {
+                val override = state.persisted.taskReminderOverrides[task.id]
+                val effectiveOffsets = override?.customOffsetsMinutes
+                    ?: state.persisted.notificationSettings.offsetsFor(task.kind)
+                GroupedSectionCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Reminders",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = when {
+                                    override?.isMuted == true -> "Muted for this activity"
+                                    override?.customOffsetsMinutes != null ->
+                                        "Custom: ${effectiveOffsets.joinToString(", ") { formatMinutesLabel(it) }}"
+                                    else ->
+                                        "Default: ${effectiveOffsets.joinToString(", ") { formatMinutesLabel(it) }}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { showReminderOverrideDialog = true }) {
+                            Text("Customize")
                         }
                     }
                 }

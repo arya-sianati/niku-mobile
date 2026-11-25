@@ -1,6 +1,6 @@
 # Niku Demo Verification Checklist
 
-Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.1` Universal Search & Spotlight on `feature/v0.2.1-universal-search`; `v0.1.0-demo` baseline on `main` @ `ec5b5ae`).
+Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.2` Advanced Reminders & Native Haptics on `feature/v0.2.2-advanced-reminders`, building on `v0.2.1-demo` and `v0.1.0-demo` on `main`).
 
 ---
 
@@ -121,7 +121,25 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 9. Verification Status (`v0.2.1-demo` + `v0.1.0-demo` Baseline)
+## 9. Advanced Reminders & Native Haptics (`v0.2.2`)
+
+- [ ] **Morning Academic Summary:** Open **Settings -> Notifications & Reminders** (`NotificationsSettingsView` / `NotificationsSettingsScreen`), verify default **8:00 AM** customizable Morning Summary, confirm it summarizes overdue, due-today, and next-7-day unfinished items, and verify automatic suppression when 0 unfinished items remain.
+- [ ] **Deadline Offsets & Optional Class Reminders:** Verify per-activity-type offset customization (`assignment` 2h, `discussion` 2h, `quiz` 24h/2h, `exam` & `project` 7d/24h/2h + `isImportant` / time-sensitive), personal task offsets, optional class reminders **off** by default (`15m`), and skipping of already-past offsets (no retroactive notification floods).
+- [ ] **Completion Suppression & Reconciliation:** Mark an upcoming task manually complete in **Task Detail** (or submit in Demo Mode); verify its scheduled reminders cancel immediately without mutating official Brightspace submission status. Reversing completion, shifting a personal task's due date, or changing timezone (`significantTimeChangeNotification` / `TIMEZONE_CHANGED`) reconciles schedules cleanly.
+- [ ] **Quiet Hours & DST:** Verify default **10:00 PM – 7:00 AM** (`22:00–07:00`) quiet hours shift affected reminders earlier (`quietStart - 5m`) while preserving `fireAt > now` and `fireAt < dueAt` across overnight ranges and DST transitions.
+- [ ] **Simultaneous Deadline Grouping:** Verify reminders sharing `(dueAt, fireAt)` coalesce into a single grouped notification displaying item count and concise activity/course summary, routing to matching task(s).
+- [ ] **Snooze Validation (`15m` / `30m` / `1h`):** Trigger or preview snooze options (`15m`, `30m`, `1h`); confirm snooze is accepted only when strictly `< dueAt` and outside quiet hours.
+- [ ] **Lock Screen Privacy:** Verify **Hide Sensitive Lock Screen Details** defaults to `true`, redacting grades, private details, and sensitive activity titles on the Lock Screen.
+- [ ] **Per-Course Mute & Per-Task Override:** Mute or customize notifications for a course in **Settings -> Notifications & Reminders**, and open **Task Detail -> Reminder Override** to customize or snooze an individual activity.
+- [ ] **OS Permission, Settings Subpage & Actions:** Confirm disabling the master **Notifications** toggle disables dependent controls, OS permission status & system settings link work cleanly, **Reminder Preview** reflects active rules, notification actions expose only `View activity`, `Snooze 15m/30m/1h`, and `Dismiss` (no direct completion or submission), and the app icon badge reflects unread academic updates.
+- [ ] **Native Haptics Foundation:** Toggle **Settings -> Haptic Feedback** (default `true`) and verify `Selection`, `Light interaction`, `Success`, `Warning`, and `Error` semantic haptics respect the toggle without modifying unrelated existing screens.
+- [ ] **Automated Verification (`v0.2.2`):**
+  - [x] **iOS Tests & Build:** `cd ios && swift test` (**126 tests in 17 suites passed**, including `21` deterministic fake-clock tests in `AdvancedRemindersTests.swift`) and `cd ios && xtool dev build` (**Build complete! 19.71 secs**, `ios/xtool/Niku.app` **17M**).
+  - [x] **Android Tests & Build:** `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` (**142 tests in 13 suites passed** in Debug & Release, `0` failures/skipped, including `21` tests in `AdvancedRemindersV022Test.kt`; `app-debug.apk` **33M**).
+
+---
+
+## 10. Verification Status (`v0.2.2` Pending Review + `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 
 - [x] **Android Test Suite (`v0.2.1-demo`):** Verified `cd android && ./gradlew test --rerun-tasks` passes **121** Debug + **121** Release unit tests across **12** suites (`0` failures, `0` warnings), including `UniversalSearchTest` (`15` tests).
 - [x] **Android Native Build (`v0.2.1-demo`):** Verified `cd android && ./gradlew assembleDebug --rerun-tasks` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**), and verified Light/Dark UI + owner interactive review on `Niku_Pixel8_API34` (API 34).
@@ -137,7 +155,7 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 10. UCM Institutional Demonstration & Authorization Verification Gate
+## 11. UCM Institutional Demonstration & Authorization Verification Gate
 
 - [ ] **Zero Live LMS Calls:** Verify zero outbound network requests to `ucmo.brightspace.com` are initiated during demo presentation.
 - [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`demo-jordan-patel` / `UCM-DEMO-4092`, B.S. Computer Science & Mathematics) across Settings, Home header, and discussion replies.

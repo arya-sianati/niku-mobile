@@ -5,25 +5,36 @@ public struct ReminderPreviewView: View {
     public let store: NikuStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var previewBannerTask: ScheduledReminderPreview?
+    @State private var previewBannerRequest: PlannedNotificationRequest?
+    @State private var showLockScreenRedacted = false
 
     public init(store: NikuStore) {
         self.store = store
     }
 
     public var body: some View {
-        let previews = store.reminderPreviews
+        let planned = store.plannedNotifications
         let settings = store.persistedState.notificationSettings
 
         List {
-            if let previewBannerTask {
+            if let previewBannerRequest {
                 Section("Interactive Local Demo Notification") {
-                    demoBannerCard(preview: previewBannerTask)
+                    demoBannerCard(request: previewBannerRequest)
                 }
             }
 
             Section {
-                LabeledContent("Preferred Time", value: formatTime(hour: settings.preferredReminderHour, minute: settings.preferredReminderMinute))
+                LabeledContent("Master Status", value: settings.masterEnabled ? "Enabled" : "Disabled")
+                LabeledContent(
+                    "Morning Summary",
+                    value: settings.morningSummaryEnabled
+                        ? formatTime(hour: settings.morningSummaryHour, minute: settings.morningSummaryMinute)
+                        : "Off"
+                )
+                LabeledContent(
+                    "Grouping",
+                    value: settings.groupSimultaneousReminders ? "Coalesce Same Due/Fire" : "Individual"
+                )
                 if settings.quietHoursEnabled {
                     let start = formatTime(hour: settings.quietHoursStartHour, minute: settings.quietHoursStartMinute)
                     let end = formatTime(hour: settings.quietHoursEndHour, minute: settings.quietHoursEndMinute)
@@ -31,54 +42,47 @@ public struct ReminderPreviewView: View {
                 } else {
                     LabeledContent("Quiet Hours", value: "Disabled")
                 }
-                Text("Reminders are always scheduled strictly before each task's deadline and shifted out of quiet hours.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle("Preview Lock Screen Privacy", isOn: $showLockScreenRedacted)
             } header: {
                 Text("Scheduler Rules")
             }
 
-            Section("Computed Reminder Schedule (\(previews.count))") {
-                if previews.isEmpty {
-                    Text("No unfinished tasks to schedule.")
+            Section("Planned OS Notifications (\(planned.count))") {
+                if planned.isEmpty {
+                    Text("No upcoming notifications scheduled.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(previews) { preview in
+                    ForEach(planned) { item in
+                        let display = ReminderEngine.lockScreenContent(
+                            for: item,
+                            hideSensitive: showLockScreenRedacted && settings.hideSensitiveLockScreenDetails
+                        )
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text(preview.task.title)
+                                Text(display.title)
                                     .font(.subheadline.weight(.semibold))
                                 Spacer()
-                                statusPill(for: preview.status)
+                                statusPill(for: item)
                             }
-                            Text("Due: \(NikuDateFormatter.shortDateTime(preview.task.dueDate))")
+                            Text(display.body)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-
-                            switch preview.status {
-                            case .scheduled(let fireDate, let adjusted, let note):
-                                Text("Reminder: \(NikuDateFormatter.shortDateTime(fireDate))")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(adjusted ? CourseColorToken.amber.textColor : CourseColorToken.cobalt.textColor)
-                                Text(note)
+                            Text("Fires: \(NikuDateFormatter.shortDateTime(item.fireDate))")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(item.adjustedForQuietHours ? CourseColorToken.amber.textColor : CourseColorToken.cobalt.textColor)
+                            if let dueDate = item.dueDate {
+                                Text("Due: \(NikuDateFormatter.shortDateTime(dueDate))")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                Button("Preview Demo Notification") {
-                                    withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                                        previewBannerTask = preview
-                                    }
-                                }
-                                .font(.caption.weight(.semibold))
-                                .padding(.top, 2)
-                            case .skippedPastDeadline(let reason):
-                                Text(reason)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.red)
-                            case .suppressed(let reason):
-                                Text(reason)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
+                            Button("Preview Demo Notification") {
+                                store.triggerHaptic(.lightInteraction)
+                                withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                                    previewBannerRequest = item
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .padding(.top, 2)
                         }
                         .padding(.vertical, 4)
                     }
@@ -92,13 +96,17 @@ public struct ReminderPreviewView: View {
     }
 
     @ViewBuilder
-    private func demoBannerCard(preview: ScheduledReminderPreview) -> some View {
-        let accent = preview.task.courseColor?.color ?? CourseColorToken.cobalt.color
+    private func demoBannerCard(request: PlannedNotificationRequest) -> some View {
+        let settings = store.persistedState.notificationSettings
+        let display = ReminderEngine.lockScreenContent(
+            for: request,
+            hideSensitive: showLockScreenRedacted && settings.hideSensitiveLockScreenDetails
+        )
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "bell.badge.fill")
-                    .foregroundStyle(accent)
-                Text("Niku • \(preview.task.courseCode)")
+                Image(systemName: request.isImportant ? "exclamationmark.triangle.fill" : "bell.badge.fill")
+                    .foregroundStyle(request.isImportant ? CourseColorToken.amber.color : CourseColorToken.cobalt.color)
+                Text("Niku")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -107,56 +115,56 @@ public struct ReminderPreviewView: View {
                     .foregroundStyle(.secondary)
                 Button("Dismiss") {
                     withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
-                        previewBannerTask = nil
+                        previewBannerRequest = nil
                     }
                 }
                 .font(.caption2)
             }
-            Text("Upcoming Deadline: \(preview.task.title)")
+            Text(display.title)
                 .font(.subheadline.weight(.semibold))
-            Text("Due \(NikuDateFormatter.deadlineLabel(for: preview.task.dueDate, relativeTo: store.referenceDate, isCompleted: false, calendar: store.calendar))")
+            Text(display.body)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Demo notification preview for \(preview.task.title)")
+        .accessibilityLabel("Demo notification preview: \(display.title)")
     }
 
     @ViewBuilder
-    private func statusPill(for status: ReminderStatus) -> some View {
-        switch status {
-        case .scheduled(_, let adjusted, _):
-            Text(adjusted ? "Quiet-Adjusted" : "Scheduled")
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background((adjusted ? CourseColorToken.amber.color : CourseColorToken.emerald.color).opacity(0.15))
-                .foregroundStyle(adjusted ? CourseColorToken.amber.textColor : CourseColorToken.emerald.textColor)
-                .clipShape(Capsule())
-        case .skippedPastDeadline:
-            Text("Past Deadline")
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.red.opacity(0.14))
-                .foregroundStyle(Color.red)
-                .clipShape(Capsule())
-        case .suppressed:
-            Text("Suppressed")
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(NikuTheme.subtleFill)
-                .foregroundStyle(.secondary)
-                .clipShape(Capsule())
-        }
+    private func statusPill(for item: PlannedNotificationRequest) -> some View {
+        let label: String = {
+            if item.adjustedForQuietHours { return "Quiet-Adjusted" }
+            switch item.kind {
+            case .morningSummary: return "Summary"
+            case .groupedDeadline: return "Grouped"
+            case .snoozedReminder: return "Snoozed"
+            case .classReminder: return "Class"
+            case .deadlineReminder: return item.isImportant ? "Important" : "Scheduled"
+            }
+        }()
+        let color: Color = item.adjustedForQuietHours || item.isImportant
+            ? CourseColorToken.amber.color
+            : CourseColorToken.emerald.color
+        let textColor: Color = item.adjustedForQuietHours || item.isImportant
+            ? CourseColorToken.amber.textColor
+            : CourseColorToken.emerald.textColor
+
+        Text(label)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.15))
+            .foregroundStyle(textColor)
+            .clipShape(Capsule())
     }
 
     private func formatTime(hour: Int, minute: Int) -> String {
-        let comps = DateComponents(hour: hour, minute: minute)
+        var comps = store.calendar.dateComponents([.year, .month, .day], from: store.referenceDate)
+        comps.hour = hour
+        comps.minute = minute
         let date = store.calendar.date(from: comps) ?? store.referenceDate
-        return date.formatted(.dateTime.hour().minute())
+        return NikuDateFormatter.timeOnly(date)
     }
 }
 #endif

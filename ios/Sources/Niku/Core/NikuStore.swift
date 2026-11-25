@@ -111,8 +111,11 @@ public final class NikuStore {
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
     private let spotlightSyncCoordinator: SpotlightSyncCoordinator?
+    private var notificationClient: (any NotificationCenterClient)?
+    public let hapticService: HapticService
+    public private(set) var lastPlannedNotifications: [PlannedNotificationRequest] = []
     public let diskCacheDirectoryURL: URL
-    public let calendar: Calendar
+    public var calendar: Calendar
 
     public init(
         dataProvider: any AcademicDataProvider = DemoAcademicRepository(),
@@ -121,7 +124,9 @@ public final class NikuStore {
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
         preloadedSnapshot: AcademicSnapshot? = nil,
-        spotlightSyncCoordinator: SpotlightSyncCoordinator? = nil
+        spotlightSyncCoordinator: SpotlightSyncCoordinator? = nil,
+        notificationClient: (any NotificationCenterClient)? = nil,
+        hapticDriver: (any HapticFeedbackDriver)? = nil
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
@@ -130,6 +135,9 @@ public final class NikuStore {
         #else
         self.spotlightSyncCoordinator = spotlightSyncCoordinator
         #endif
+        self.notificationClient = notificationClient
+        var isHapticsEnabled: () -> Bool = { true }
+        self.hapticService = HapticService(driver: hapticDriver, isEnabledProvider: { isHapticsEnabled() })
         self.persistenceCoordinator = PersistenceCoordinator(persistence: persistence)
         self.diskCacheDirectoryURL = diskCacheDirectoryURL
         self.referenceDate = referenceDate
@@ -188,6 +196,10 @@ public final class NikuStore {
         if needsPersist {
             persist()
         }
+        isHapticsEnabled = { [weak self] in
+            self?.persistedState.hapticsEnabled ?? true
+        }
+        self.lastPlannedNotifications = computePlannedNotifications(now: referenceDate)
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
         self.searchSession = SearchSessionState(
@@ -227,6 +239,7 @@ public final class NikuStore {
                 performSearch()
             }
             syncSpotlightIndexIfEnabled()
+            reconcileReminders(now: newReferenceDate)
         }
     }
 
@@ -1382,8 +1395,15 @@ public final class NikuStore {
     // MARK: - Updates & Reminder Queries
 
     public var notificationGroups: [NotificationGroup] {
-        NotificationGroupingLogic.groupedNotifications(
+        var settingsForFeed = persistedState.notificationSettings
+        settingsForFeed.masterEnabled = true
+        let scoped = ReminderEngine.filteredAcademicUpdates(
             notifications: snapshot.notifications,
+            settings: settingsForFeed,
+            coursePrefs: persistedState.courseNotificationPreferences
+        )
+        return NotificationGroupingLogic.groupedNotifications(
+            notifications: scoped,
             readNotificationIds: persistedState.readNotificationIds,
             filter: updatesFilter,
             importanceFilter: persistedState.notificationSettings.importanceFilter
@@ -1391,11 +1411,78 @@ public final class NikuStore {
     }
 
     public var unreadNotificationsCount: Int {
-        NotificationGroupingLogic.unreadCount(
+        let scoped = ReminderEngine.filteredAcademicUpdates(
             notifications: snapshot.notifications,
+            settings: persistedState.notificationSettings,
+            coursePrefs: persistedState.courseNotificationPreferences
+        )
+        return NotificationGroupingLogic.unreadCount(
+            notifications: scoped,
             readNotificationIds: persistedState.readNotificationIds,
             importanceFilter: persistedState.notificationSettings.importanceFilter
         )
+    }
+
+    public var plannedNotifications: [PlannedNotificationRequest] {
+        computePlannedNotifications(now: referenceDate)
+    }
+
+    private func computePlannedNotifications(now: Date) -> [PlannedNotificationRequest] {
+        let coursesById = Dictionary(uniqueKeysWithValues: snapshot.courses.map { ($0.id, $0) })
+        return ReminderEngine.planNotifications(
+            tasks: allPlannerTasks(includeArchivedTerms: false),
+            classSessions: snapshot.classSessions,
+            coursesById: coursesById,
+            persistedState: persistedState,
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    @discardableResult
+    public func reconcileReminders(now: Date? = nil) -> [PlannedNotificationRequest] {
+        let effectiveNow = now ?? referenceDate
+        let prunedSnoozes = persistedState.snoozedReminders.filter { $0.fireAt > effectiveNow && $0.fireAt < $0.dueAt }
+        if prunedSnoozes.count != persistedState.snoozedReminders.count {
+            persistedState.snoozedReminders = prunedSnoozes
+        }
+        let planned = computePlannedNotifications(now: effectiveNow)
+        lastPlannedNotifications = planned
+
+        if let client = notificationClient {
+            let hideSensitive = persistedState.notificationSettings.hideSensitiveLockScreenDetails
+            let masterEnabled = persistedState.notificationSettings.masterEnabled
+            let badge = masterEnabled ? unreadNotificationsCount : 0
+            Task { @MainActor in
+                if masterEnabled {
+                    await client.reconcile(
+                        requests: planned,
+                        hideSensitiveLockScreenDetails: hideSensitive,
+                        badgeCount: badge
+                    )
+                } else {
+                    await client.cancelAllManagedNotifications()
+                }
+            }
+        }
+        return planned
+    }
+
+    public func attachNotificationClient(_ client: any NotificationCenterClient) {
+        self.notificationClient = client
+        reconcileReminders()
+    }
+
+    public func requestNotificationPermission() async -> Bool {
+        guard let client = notificationClient else { return false }
+        let granted = await client.requestAuthorization()
+        reconcileReminders()
+        return granted
+    }
+
+    public func notificationAuthorizationStatus() async -> NotificationAuthorizationState {
+        guard let client = notificationClient else { return .unavailable }
+        return await client.authorizationStatus()
     }
 
     public var reminderPreviews: [ScheduledReminderPreview] {
@@ -1725,6 +1812,7 @@ public final class NikuStore {
             if searchSession.isActive {
                 performSearch()
             }
+            reconcileReminders()
         }
     }
 
@@ -1805,6 +1893,86 @@ public final class NikuStore {
         update(&settings)
         persistedState.notificationSettings = settings
         persist()
+    }
+
+    public func setHapticsEnabled(_ enabled: Bool) {
+        persistedState.hapticsEnabled = enabled
+        persist()
+        if enabled {
+            hapticService.trigger(.selection)
+        }
+    }
+
+    @discardableResult
+    public func triggerHaptic(_ event: HapticEvent) -> Bool {
+        hapticService.trigger(event)
+    }
+
+    public func taskReminderOverride(for taskId: String) -> TaskReminderOverride {
+        persistedState.taskReminderOverrides[taskId] ?? TaskReminderOverride()
+    }
+
+    public func updateTaskReminderOverride(taskId: String, _ update: (inout TaskReminderOverride) -> Void) {
+        var current = persistedState.taskReminderOverrides[taskId] ?? TaskReminderOverride()
+        update(&current)
+        if !current.isMuted && current.customOffsetsMinutes == nil && current.exactReminderAt == nil {
+            persistedState.taskReminderOverrides.removeValue(forKey: taskId)
+        } else {
+            persistedState.taskReminderOverrides[taskId] = current
+        }
+        persist()
+    }
+
+    public func clearTaskReminderOverride(taskId: String) {
+        persistedState.taskReminderOverrides.removeValue(forKey: taskId)
+        persist()
+    }
+
+    public func courseNotificationPreference(for courseId: String) -> CourseNotificationPreference {
+        persistedState.courseNotificationPreferences[courseId] ?? .default
+    }
+
+    public func updateCourseNotificationPreference(courseId: String, _ update: (inout CourseNotificationPreference) -> Void) {
+        var current = persistedState.courseNotificationPreferences[courseId] ?? .default
+        update(&current)
+        if current == .default {
+            persistedState.courseNotificationPreferences.removeValue(forKey: courseId)
+        } else {
+            persistedState.courseNotificationPreferences[courseId] = current
+        }
+        persist()
+    }
+
+    @discardableResult
+    public func snoozeTaskReminder(taskId: String, durationMinutes: Int, now: Date? = nil) -> SnoozeValidationResult {
+        guard let task = plannerTaskItem(id: taskId) else {
+            return .rejected(reason: "Activity not found.")
+        }
+        let effectiveNow = now ?? referenceDate
+        let result = ReminderEngine.validateAndCreateSnooze(
+            task: task,
+            durationMinutes: durationMinutes,
+            now: effectiveNow,
+            settings: persistedState.notificationSettings,
+            calendar: calendar
+        )
+        if case .scheduled(let record) = result {
+            persistedState.snoozedReminders.removeAll { $0.taskId == taskId }
+            persistedState.snoozedReminders.append(record)
+            persist()
+        }
+        return result
+    }
+
+    public func cancelSnooze(id: String) {
+        persistedState.snoozedReminders.removeAll { $0.id == id }
+        persist()
+    }
+
+    public func updateTimeZone(_ timeZone: TimeZone) {
+        calendar.timeZone = timeZone
+        invalidateTaskDataCaches()
+        reconcileReminders()
     }
 
     public func clearCache() {
@@ -2031,6 +2199,7 @@ public final class NikuStore {
         DeepLinkValidator.resolve(
             identifierOrURL: identifierOrURL,
             snapshot: snapshot,
+            personalTasks: persistedState.personalTasks,
             topicsByCourseId: allTopicsByCourseId(),
             hasUserPostedInTopic: { [weak self] topicId in
                 self?.hasUserPosted(inTopic: topicId) ?? false
@@ -2066,6 +2235,7 @@ public final class NikuStore {
         if searchSession.isActive {
             performSearch()
         }
+        reconcileReminders()
         persistImmediate()
     }
 }

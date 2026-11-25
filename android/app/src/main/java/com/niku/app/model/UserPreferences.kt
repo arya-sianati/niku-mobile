@@ -29,6 +29,25 @@ enum class NotificationFilterMode(val label: String) {
     IMPORTANT_ONLY("Important Only")
 }
 
+data class TaskReminderOverride(
+    val isMuted: Boolean = false,
+    val customOffsetsMinutes: List<Int>? = null,
+    val exactReminderAtMillis: Long? = null
+)
+
+data class CourseNotificationPreference(
+    val isMuted: Boolean = false,
+    val updatesEnabled: Boolean = true,
+    val deadlinesEnabled: Boolean = true
+)
+
+data class SnoozedReminderRecord(
+    val id: String,
+    val taskId: String,
+    val fireAtMillis: Long,
+    val dueAtMillis: Long
+)
+
 data class NotificationSettings(
     val enabled: Boolean = true,
     val filterMode: NotificationFilterMode = NotificationFilterMode.ALL,
@@ -39,8 +58,33 @@ data class NotificationSettings(
     val quietHoursStartHour: Int = 22,
     val quietHoursStartMinute: Int = 0,
     val quietHoursEndHour: Int = 7,
-    val quietHoursEndMinute: Int = 0
-)
+    val quietHoursEndMinute: Int = 0,
+    val morningSummaryEnabled: Boolean = true,
+    val morningSummaryHour: Int = 8,
+    val morningSummaryMinute: Int = 0,
+    val typeOffsetsMinutes: Map<TaskKind, List<Int>> = defaultTypeOffsetsMinutes(),
+    val groupSimultaneousReminders: Boolean = true,
+    val classRemindersEnabled: Boolean = false,
+    val classReminderOffsetMinutes: Int = 15,
+    val updatesGradesEnabled: Boolean = true,
+    val updatesAnnouncementsEnabled: Boolean = true,
+    val updatesContentEnabled: Boolean = true,
+    val hideSensitiveLockScreenDetails: Boolean = true
+) {
+    fun offsetsFor(kind: TaskKind): List<Int> =
+        typeOffsetsMinutes[kind] ?: defaultTypeOffsetsMinutes()[kind] ?: listOf(120)
+
+    companion object {
+        fun defaultTypeOffsetsMinutes(): Map<TaskKind, List<Int>> = mapOf(
+            TaskKind.ASSIGNMENT to listOf(120),
+            TaskKind.DISCUSSION to listOf(120),
+            TaskKind.QUIZ to listOf(1440, 120),
+            TaskKind.EXAM to listOf(10080, 1440, 120),
+            TaskKind.PROJECT to listOf(10080, 1440, 120),
+            TaskKind.PERSONAL to listOf(120)
+        )
+    }
+}
 
 data class PersistedAppState(
     val plannerLastSegment: PlannerSegment = PlannerSegment.TODO,
@@ -70,7 +114,11 @@ data class PersistedAppState(
     val cacheClearedAtMillis: Long? = null,
     val spotlightIndexingEnabled: Boolean = true,
     val recentSearchQueries: List<RecentSearchEntry> = emptyList(),
-    val recentlyOpenedItems: List<RecentlyOpenedEntry> = emptyList()
+    val recentlyOpenedItems: List<RecentlyOpenedEntry> = emptyList(),
+    val taskReminderOverrides: Map<String, TaskReminderOverride> = emptyMap(),
+    val courseNotificationPreferences: Map<String, CourseNotificationPreference> = emptyMap(),
+    val snoozedReminders: List<SnoozedReminderRecord> = emptyList(),
+    val hapticsEnabled: Boolean = true
 ) {
     val showCompletedInTodo: Boolean get() = showCompletedInPlanner
 }

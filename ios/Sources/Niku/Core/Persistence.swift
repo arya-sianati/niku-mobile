@@ -82,7 +82,69 @@ public struct CoursePreference: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct TaskReminderOverride: Codable, Equatable, Hashable, Sendable {
+    public var isMuted: Bool
+    public var customOffsetsMinutes: [Int]?
+    public var exactReminderAt: Date?
+
+    public init(
+        isMuted: Bool = false,
+        customOffsetsMinutes: [Int]? = nil,
+        exactReminderAt: Date? = nil
+    ) {
+        self.isMuted = isMuted
+        self.customOffsetsMinutes = customOffsetsMinutes
+        self.exactReminderAt = exactReminderAt
+    }
+}
+
+public struct CourseNotificationPreference: Codable, Equatable, Hashable, Sendable {
+    public var isMuted: Bool
+    public var updatesEnabled: Bool
+    public var deadlinesEnabled: Bool
+
+    public init(
+        isMuted: Bool = false,
+        updatesEnabled: Bool = true,
+        deadlinesEnabled: Bool = true
+    ) {
+        self.isMuted = isMuted
+        self.updatesEnabled = updatesEnabled
+        self.deadlinesEnabled = deadlinesEnabled
+    }
+
+    public static let `default` = CourseNotificationPreference()
+}
+
+public struct SnoozedReminderRecord: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let taskId: String
+    public let fireAt: Date
+    public let dueAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        taskId: String,
+        fireAt: Date,
+        dueAt: Date
+    ) {
+        self.id = id
+        self.taskId = taskId
+        self.fireAt = fireAt
+        self.dueAt = dueAt
+    }
+}
+
 public struct NotificationSettings: Codable, Equatable, Hashable, Sendable {
+    public static let defaultTypeOffsetsMinutes: [ActivityType: [Int]] = [
+        .assignment: [120],
+        .discussion: [120],
+        .quiz: [1440, 120],
+        .exam: [10080, 1440, 120],
+        .project: [10080, 1440, 120],
+        .personal: [120],
+    ]
+
     public var masterEnabled: Bool
     public var importanceFilter: NotificationImportanceFilter
     public var deadlineRemindersEnabled: Bool
@@ -94,6 +156,19 @@ public struct NotificationSettings: Codable, Equatable, Hashable, Sendable {
     public var quietHoursEndHour: Int
     public var quietHoursEndMinute: Int
 
+    // v0.2.2 Advanced Reminders
+    public var morningSummaryEnabled: Bool
+    public var morningSummaryHour: Int
+    public var morningSummaryMinute: Int
+    public var typeOffsetsMinutes: [ActivityType: [Int]]
+    public var groupSimultaneousReminders: Bool
+    public var classRemindersEnabled: Bool
+    public var classReminderOffsetMinutes: Int
+    public var updatesGradesEnabled: Bool
+    public var updatesAnnouncementsEnabled: Bool
+    public var updatesContentEnabled: Bool
+    public var hideSensitiveLockScreenDetails: Bool
+
     public init(
         masterEnabled: Bool = true,
         importanceFilter: NotificationImportanceFilter = .all,
@@ -104,7 +179,18 @@ public struct NotificationSettings: Codable, Equatable, Hashable, Sendable {
         quietHoursStartHour: Int = 22,
         quietHoursStartMinute: Int = 0,
         quietHoursEndHour: Int = 7,
-        quietHoursEndMinute: Int = 0
+        quietHoursEndMinute: Int = 0,
+        morningSummaryEnabled: Bool = true,
+        morningSummaryHour: Int? = nil,
+        morningSummaryMinute: Int? = nil,
+        typeOffsetsMinutes: [ActivityType: [Int]] = NotificationSettings.defaultTypeOffsetsMinutes,
+        groupSimultaneousReminders: Bool = true,
+        classRemindersEnabled: Bool = false,
+        classReminderOffsetMinutes: Int = 15,
+        updatesGradesEnabled: Bool = true,
+        updatesAnnouncementsEnabled: Bool = true,
+        updatesContentEnabled: Bool = true,
+        hideSensitiveLockScreenDetails: Bool = true
     ) {
         self.masterEnabled = masterEnabled
         self.importanceFilter = importanceFilter
@@ -116,6 +202,51 @@ public struct NotificationSettings: Codable, Equatable, Hashable, Sendable {
         self.quietHoursStartMinute = quietHoursStartMinute
         self.quietHoursEndHour = quietHoursEndHour
         self.quietHoursEndMinute = quietHoursEndMinute
+        self.morningSummaryEnabled = morningSummaryEnabled
+        self.morningSummaryHour = morningSummaryHour ?? preferredReminderHour
+        self.morningSummaryMinute = morningSummaryMinute ?? preferredReminderMinute
+        self.typeOffsetsMinutes = typeOffsetsMinutes
+        self.groupSimultaneousReminders = groupSimultaneousReminders
+        self.classRemindersEnabled = classRemindersEnabled
+        self.classReminderOffsetMinutes = classReminderOffsetMinutes
+        self.updatesGradesEnabled = updatesGradesEnabled
+        self.updatesAnnouncementsEnabled = updatesAnnouncementsEnabled
+        self.updatesContentEnabled = updatesContentEnabled
+        self.hideSensitiveLockScreenDetails = hideSensitiveLockScreenDetails
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        masterEnabled = try container.decodeIfPresent(Bool.self, forKey: .masterEnabled) ?? true
+        importanceFilter = try container.decodeIfPresent(NotificationImportanceFilter.self, forKey: .importanceFilter) ?? .all
+        deadlineRemindersEnabled = try container.decodeIfPresent(Bool.self, forKey: .deadlineRemindersEnabled) ?? true
+        preferredReminderHour = try container.decodeIfPresent(Int.self, forKey: .preferredReminderHour) ?? 8
+        preferredReminderMinute = try container.decodeIfPresent(Int.self, forKey: .preferredReminderMinute) ?? 0
+        quietHoursEnabled = try container.decodeIfPresent(Bool.self, forKey: .quietHoursEnabled) ?? true
+        quietHoursStartHour = try container.decodeIfPresent(Int.self, forKey: .quietHoursStartHour) ?? 22
+        quietHoursStartMinute = try container.decodeIfPresent(Int.self, forKey: .quietHoursStartMinute) ?? 0
+        quietHoursEndHour = try container.decodeIfPresent(Int.self, forKey: .quietHoursEndHour) ?? 7
+        quietHoursEndMinute = try container.decodeIfPresent(Int.self, forKey: .quietHoursEndMinute) ?? 0
+        morningSummaryEnabled = try container.decodeIfPresent(Bool.self, forKey: .morningSummaryEnabled) ?? true
+        morningSummaryHour = try container.decodeIfPresent(Int.self, forKey: .morningSummaryHour) ?? preferredReminderHour
+        morningSummaryMinute = try container.decodeIfPresent(Int.self, forKey: .morningSummaryMinute) ?? preferredReminderMinute
+        typeOffsetsMinutes = try container.decodeIfPresent([ActivityType: [Int]].self, forKey: .typeOffsetsMinutes) ?? Self.defaultTypeOffsetsMinutes
+        groupSimultaneousReminders = try container.decodeIfPresent(Bool.self, forKey: .groupSimultaneousReminders) ?? true
+        classRemindersEnabled = try container.decodeIfPresent(Bool.self, forKey: .classRemindersEnabled) ?? false
+        classReminderOffsetMinutes = try container.decodeIfPresent(Int.self, forKey: .classReminderOffsetMinutes) ?? 15
+        updatesGradesEnabled = try container.decodeIfPresent(Bool.self, forKey: .updatesGradesEnabled) ?? true
+        updatesAnnouncementsEnabled = try container.decodeIfPresent(Bool.self, forKey: .updatesAnnouncementsEnabled) ?? true
+        updatesContentEnabled = try container.decodeIfPresent(Bool.self, forKey: .updatesContentEnabled) ?? true
+        hideSensitiveLockScreenDetails = try container.decodeIfPresent(Bool.self, forKey: .hideSensitiveLockScreenDetails) ?? true
+    }
+
+    public func offsets(for type: ActivityType) -> [Int] {
+        typeOffsetsMinutes[type] ?? Self.defaultTypeOffsetsMinutes[type] ?? [120]
+    }
+
+    public mutating func setOffsets(_ offsets: [Int], for type: ActivityType) {
+        let normalized = Array(Set(offsets.filter { $0 > 0 })).sorted(by: >)
+        typeOffsetsMinutes[type] = normalized
     }
 
     public static let `default` = NotificationSettings()
@@ -262,6 +393,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var cacheClearedAt: Date?
     public var recentSearches: [RecentSearchEntry]
     public var recentlyOpenedItems: [RecentlyOpenedEntry]
+    public var taskReminderOverrides: [String: TaskReminderOverride]
+    public var courseNotificationPreferences: [String: CourseNotificationPreference]
+    public var snoozedReminders: [SnoozedReminderRecord]
+    public var hapticsEnabled: Bool
 
     public init(
         plannerSelectedSegment: PlannerSegment = .toDo,
@@ -291,7 +426,11 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         spotlightIndexingEnabled: Bool = true,
         cacheClearedAt: Date? = nil,
         recentSearches: [RecentSearchEntry] = [],
-        recentlyOpenedItems: [RecentlyOpenedEntry] = []
+        recentlyOpenedItems: [RecentlyOpenedEntry] = [],
+        taskReminderOverrides: [String: TaskReminderOverride] = [:],
+        courseNotificationPreferences: [String: CourseNotificationPreference] = [:],
+        snoozedReminders: [SnoozedReminderRecord] = [],
+        hapticsEnabled: Bool = true
     ) {
         self.plannerSelectedSegment = plannerSelectedSegment
         self.toDoGrouping = toDoGrouping
@@ -321,6 +460,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.cacheClearedAt = cacheClearedAt
         self.recentSearches = recentSearches
         self.recentlyOpenedItems = recentlyOpenedItems
+        self.taskReminderOverrides = taskReminderOverrides
+        self.courseNotificationPreferences = courseNotificationPreferences
+        self.snoozedReminders = snoozedReminders
+        self.hapticsEnabled = hapticsEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -353,6 +496,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         cacheClearedAt = try container.decodeIfPresent(Date.self, forKey: .cacheClearedAt)
         recentSearches = try container.decodeIfPresent([RecentSearchEntry].self, forKey: .recentSearches) ?? []
         recentlyOpenedItems = try container.decodeIfPresent([RecentlyOpenedEntry].self, forKey: .recentlyOpenedItems) ?? []
+        taskReminderOverrides = try container.decodeIfPresent([String: TaskReminderOverride].self, forKey: .taskReminderOverrides) ?? [:]
+        courseNotificationPreferences = try container.decodeIfPresent([String: CourseNotificationPreference].self, forKey: .courseNotificationPreferences) ?? [:]
+        snoozedReminders = try container.decodeIfPresent([SnoozedReminderRecord].self, forKey: .snoozedReminders) ?? []
+        hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
     }
 }
 
