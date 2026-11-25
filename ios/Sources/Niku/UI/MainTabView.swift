@@ -117,7 +117,7 @@ public struct MainTabView: View {
             }
             #endif
         }
-        .ignoresSafeArea(store.activeDiscussionThreadId != nil ? [] : .keyboard, edges: .bottom)
+        .ignoresSafeArea((store.activeDiscussionThreadId != nil || store.searchSession.isActive) ? [] : .keyboard, edges: .bottom)
         .preferredColorScheme(store.persistedState.appearanceMode.preferredColorScheme)
         #if os(iOS)
         .fullScreenCover(

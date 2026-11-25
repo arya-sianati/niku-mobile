@@ -65,7 +65,7 @@ fun DocumentViewerContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(20.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 84.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(

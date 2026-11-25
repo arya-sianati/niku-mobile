@@ -12,11 +12,13 @@ struct NativePDFViewer: View {
     let session: ViewerSession
     let viewerManager: ViewerManager
     let store: NikuStore
+    @Binding var isChromeVisible: Bool
+    @Binding var isSearchBarPresented: Bool
 
     @State private var fileURL: URL?
     @State private var loadError: String?
-    @State private var isTopToolbarVisible: Bool = true
     @State private var activeSearchQuery: String = ""
+    @State private var draftSearchQuery: String = ""
     @State private var currentMatchIndex: Int = 0
     @State private var totalMatches: Int = 0
     @State private var pdfHasNoExtractableText: Bool = false
@@ -39,150 +41,40 @@ struct NativePDFViewer: View {
                     externalURLString: session.resource.urlString
                 )
             } else if let fileURL {
-                ZStack(alignment: .top) {
-                    VStack(spacing: 0) {
-                        PDFKitRepresentableView(
-                            url: fileURL,
-                            initialPageIndex: session.state.pdfPageIndex,
-                            searchQuery: activeSearchQuery,
-                            activeMatchIndex: currentMatchIndex,
-                            onPageChange: { pageIndex, totalPages in
-                                viewerManager.updateState(for: session.id) { state in
-                                    state.pdfPageIndex = pageIndex
-                                    state.pdfTotalPages = max(1, totalPages)
-                                }
-                            },
-                            onSearchResultsChange: { total, isEncrypted, hasNoText in
-                                totalMatches = total
-                                pdfIsEncrypted = isEncrypted
-                                pdfHasNoExtractableText = hasNoText
-                                if currentMatchIndex >= max(1, total) {
-                                    currentMatchIndex = 0
-                                }
-                            },
-                            onScrollDirectionChange: { isScrollingDown in
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    isTopToolbarVisible = !isScrollingDown
-                                }
-                            },
-                            onTap: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    isTopToolbarVisible.toggle()
-                                }
+                ZStack(alignment: .bottom) {
+                    PDFKitRepresentableView(
+                        url: fileURL,
+                        initialPageIndex: session.state.pdfPageIndex,
+                        searchQuery: activeSearchQuery,
+                        activeMatchIndex: currentMatchIndex,
+                        onPageChange: { pageIndex, totalPages in
+                            viewerManager.updateState(for: session.id) { state in
+                                state.pdfPageIndex = pageIndex
+                                state.pdfTotalPages = max(1, totalPages)
                             }
-                        )
-
-                        if !activeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            HStack(spacing: 10) {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-
-                                Text(activeSearchQuery)
-                                    .font(.caption.weight(.semibold))
-                                    .lineLimit(1)
-
-                                Spacer()
-
-                                if pdfIsEncrypted {
-                                    Text("Encrypted PDF")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                } else if pdfHasNoExtractableText {
-                                    Text("No extractable text")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                } else if totalMatches == 0 {
-                                    Text("0 / 0")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("\(min(currentMatchIndex + 1, totalMatches)) / \(totalMatches)")
-                                        .font(.caption2.weight(.bold))
-                                        .monospacedDigit()
-                                }
-
-                                Button {
-                                    guard totalMatches > 0 else { return }
-                                    currentMatchIndex = (currentMatchIndex - 1 + totalMatches) % totalMatches
-                                } label: {
-                                    Image(systemName: "chevron.up")
-                                        .font(.caption.weight(.bold))
-                                        .frame(width: 28, height: 28)
-                                }
-                                .disabled(totalMatches == 0)
-                                .accessibilityLabel("Previous match")
-
-                                Button {
-                                    guard totalMatches > 0 else { return }
-                                    currentMatchIndex = (currentMatchIndex + 1) % totalMatches
-                                } label: {
-                                    Image(systemName: "chevron.down")
-                                        .font(.caption.weight(.bold))
-                                        .frame(width: 28, height: 28)
-                                }
-                                .disabled(totalMatches == 0)
-                                .accessibilityLabel("Next match")
-
-                                Button("Clear") {
-                                    activeSearchQuery = ""
-                                    totalMatches = 0
-                                    currentMatchIndex = 0
-                                    viewerManager.updateState(for: session.id) { state in
-                                        state.pdfSearchQuery = nil
-                                    }
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(NikuTheme.accentBlue)
+                        },
+                        onSearchResultsChange: { total, isEncrypted, hasNoText in
+                            totalMatches = total
+                            pdfIsEncrypted = isEncrypted
+                            pdfHasNoExtractableText = hasNoText
+                            if currentMatchIndex >= max(1, total) {
+                                currentMatchIndex = 0
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(.bar)
+                        },
+                        onScrollDirectionChange: { isScrollingDown in
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                isChromeVisible = !isScrollingDown
+                            }
+                        },
+                        onTap: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                isChromeVisible.toggle()
+                            }
                         }
+                    )
+                    .ignoresSafeArea(edges: .bottom)
 
-                        HStack(spacing: 12) {
-                            Label(
-                                "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
-                                systemImage: "doc.richtext"
-                            )
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("Cached offline")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(.bar)
-                    }
-
-                    // Compact top toolbar hiding on scroll down and revealing on scroll up/tap
-                    if isTopToolbarVisible {
-                        HStack(spacing: 10) {
-                            Text(session.resource.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-
-                            Spacer()
-
-                            Text("Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages))/\(session.state.pdfTotalPages)")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.secondary.opacity(0.15))
-                                .clipShape(Capsule())
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                        .shadow(color: Color.black.opacity(0.1), radius: 6, x: 0, y: 2)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+                    floatingBottomControls
                 }
             } else {
                 ProgressView("Preparing sample PDF…")
@@ -192,6 +84,7 @@ struct NativePDFViewer: View {
         .task(id: "\(session.id)|\(session.state.pdfSearchQuery ?? "")") {
             loadError = nil
             activeSearchQuery = session.state.pdfSearchQuery ?? ""
+            draftSearchQuery = activeSearchQuery
             currentMatchIndex = 0
             do {
                 let url = try DemoMediaCacheService.demoPDFURL(
@@ -208,6 +101,150 @@ struct NativePDFViewer: View {
             } catch {
                 loadError = error.localizedDescription
             }
+        }
+    }
+
+    private var floatingBottomControls: some View {
+        NikuGlassContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                if isSearchBarPresented {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        TextField("Find in PDF…", text: $draftSearchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                            .submitLabel(.search)
+                            .onSubmit {
+                                applyDraftPdfSearch()
+                            }
+                            .onChange(of: draftSearchQuery) { _, newValue in
+                                activeSearchQuery = newValue
+                                currentMatchIndex = 0
+                            }
+
+                        Button("Done") {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isSearchBarPresented = false
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(NikuTheme.accentBlue)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .nikuGlassCapsule(interactive: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                if !activeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        Text(activeSearchQuery)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+
+                        Spacer()
+
+                        if pdfIsEncrypted {
+                            Text("Encrypted PDF")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        } else if pdfHasNoExtractableText {
+                            Text("No extractable text")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        } else if totalMatches == 0 {
+                            Text("0 / 0")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("\(min(currentMatchIndex + 1, totalMatches)) / \(totalMatches)")
+                                .font(.caption2.weight(.bold))
+                                .monospacedDigit()
+                        }
+
+                        Button {
+                            guard totalMatches > 0 else { return }
+                            currentMatchIndex = (currentMatchIndex - 1 + totalMatches) % totalMatches
+                        } label: {
+                            Image(systemName: "chevron.up")
+                                .font(.caption.weight(.bold))
+                                .frame(width: 28, height: 28)
+                        }
+                        .disabled(totalMatches == 0)
+                        .accessibilityLabel("Previous match")
+
+                        Button {
+                            guard totalMatches > 0 else { return }
+                            currentMatchIndex = (currentMatchIndex + 1) % totalMatches
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.bold))
+                                .frame(width: 28, height: 28)
+                        }
+                        .disabled(totalMatches == 0)
+                        .accessibilityLabel("Next match")
+
+                        Button("Clear") {
+                            activeSearchQuery = ""
+                            draftSearchQuery = ""
+                            totalMatches = 0
+                            currentMatchIndex = 0
+                            isSearchBarPresented = false
+                            viewerManager.updateState(for: session.id) { state in
+                                state.pdfSearchQuery = nil
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(NikuTheme.accentBlue)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .nikuGlassCapsule(interactive: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                if isChromeVisible {
+                    HStack(spacing: 10) {
+                        Label(
+                            "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
+                            systemImage: "doc.richtext"
+                        )
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+
+                        Text("•")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+
+                        Text("Cached offline")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .nikuGlassCapsule(interactive: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+
+    private func applyDraftPdfSearch() {
+        activeSearchQuery = draftSearchQuery
+        currentMatchIndex = 0
+        viewerManager.updateState(for: session.id) { state in
+            let trimmed = draftSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            state.pdfSearchQuery = trimmed.isEmpty ? nil : trimmed
         }
     }
 }
@@ -429,6 +466,7 @@ struct PDFKitRepresentableView: UIViewRepresentable {
 struct NativeDocumentViewer: View {
     let session: ViewerSession
     let viewerManager: ViewerManager
+    @Binding var isChromeVisible: Bool
 
     var body: some View {
         let rawText = session.resource.bodyNotes.isEmpty
@@ -443,7 +481,7 @@ struct NativeDocumentViewer: View {
                 externalURLString: session.resource.urlString
             )
         } else {
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 RichDocumentTextView(
                     title: session.resource.title,
                     subtitle: session.resource.subtitle,
@@ -453,23 +491,43 @@ struct NativeDocumentViewer: View {
                         viewerManager.updateState(for: session.id) { state in
                             state.documentScrollOffset = newY
                         }
+                    },
+                    onScrollDirectionChange: { isScrollingDown in
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            isChromeVisible = !isScrollingDown
+                        }
+                    },
+                    onTap: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            isChromeVisible.toggle()
+                        }
                     }
                 )
+                .ignoresSafeArea(edges: .bottom)
 
-                HStack {
-                    Label("Document Reader", systemImage: "doc.text")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if session.state.documentScrollOffset > 10 {
-                        Text("Scroll position saved")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                if isChromeVisible {
+                    NikuGlassContainer {
+                        HStack(spacing: 10) {
+                            Label("Document Reader", systemImage: "doc.text")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+
+                            if session.state.documentScrollOffset > 10 {
+                                Text("•")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                Text("Position saved")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .nikuGlassCapsule(interactive: true)
                     }
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.bar)
             }
         }
     }
@@ -481,9 +539,16 @@ private struct RichDocumentTextView: UIViewRepresentable {
     let markdownBody: String
     let initialOffsetY: Double
     let onScrollOffsetChange: @MainActor (Double) -> Void
+    let onScrollDirectionChange: @MainActor (Bool) -> Void
+    let onTap: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(initialOffsetY: initialOffsetY, onScrollOffsetChange: onScrollOffsetChange)
+        Coordinator(
+            initialOffsetY: initialOffsetY,
+            onScrollOffsetChange: onScrollOffsetChange,
+            onScrollDirectionChange: onScrollDirectionChange,
+            onTap: onTap
+        )
     }
 
     func makeUIView(context: Context) -> UITextView {
@@ -491,9 +556,14 @@ private struct RichDocumentTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .systemBackground
-        textView.textContainerInset = UIEdgeInsets(top: 20, left: 18, bottom: 32, right: 18)
+        textView.textContainerInset = UIEdgeInsets(top: 68, left: 18, bottom: 72, right: 18)
         textView.attributedText = buildAttributedContent()
         textView.delegate = context.coordinator
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        textView.addGestureRecognizer(tap)
 
         let targetY = max(0, initialOffsetY)
         if targetY > 0 {
@@ -510,6 +580,8 @@ private struct RichDocumentTextView: UIViewRepresentable {
 
     func updateUIView(_ uiView: UITextView, context: Context) {
         context.coordinator.onScrollOffsetChange = onScrollOffsetChange
+        context.coordinator.onScrollDirectionChange = onScrollDirectionChange
+        context.coordinator.onTap = onTap
     }
 
     private func buildAttributedContent() -> NSAttributedString {
@@ -576,20 +648,48 @@ private struct RichDocumentTextView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var didApplyInitialOffset = false
         let initialOffsetY: Double
         var onScrollOffsetChange: @MainActor (Double) -> Void
+        var onScrollDirectionChange: @MainActor (Bool) -> Void
+        var onTap: @MainActor () -> Void
+        private var lastOffsetY: CGFloat = 0
 
-        init(initialOffsetY: Double, onScrollOffsetChange: @MainActor @escaping (Double) -> Void) {
+        init(
+            initialOffsetY: Double,
+            onScrollOffsetChange: @MainActor @escaping (Double) -> Void,
+            onScrollDirectionChange: @MainActor @escaping (Bool) -> Void,
+            onTap: @MainActor @escaping () -> Void
+        ) {
             self.initialOffsetY = initialOffsetY
             self.onScrollOffsetChange = onScrollOffsetChange
+            self.onScrollDirectionChange = onScrollDirectionChange
+            self.onTap = onTap
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard didApplyInitialOffset else { return }
-            let y = max(0, Double(scrollView.contentOffset.y))
+            let currentY = scrollView.contentOffset.y
+            let y = max(0, Double(currentY))
             onScrollOffsetChange(y)
+
+            let diff = currentY - lastOffsetY
+            if diff > 12 && currentY > 24 {
+                onScrollDirectionChange(true)
+                lastOffsetY = currentY
+            } else if diff < -12 {
+                onScrollDirectionChange(false)
+                lastOffsetY = currentY
+            }
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
         }
     }
 }
@@ -923,69 +1023,100 @@ struct NativeVideoViewer: View {
 struct NativeWebViewer: View {
     let session: ViewerSession
     let viewerManager: ViewerManager
+    @Binding var isChromeVisible: Bool
 
     @State private var webSnapshotState = WebNavigationSnapshot()
 
     var body: some View {
         if session.resource.requiresLockDownBrowser {
             LockDownBrowserRestrictedView(resource: session.resource)
+                .padding(.top, 56)
         } else {
-            VStack(spacing: 0) {
-                if webSnapshotState.isLoading {
-                    ProgressView(value: webSnapshotState.estimatedProgress)
-                        .progressViewStyle(.linear)
-                }
-
-                if let errorDescription = webSnapshotState.offlineErrorMessage {
-                    ViewerFallbackView(
-                        icon: "wifi.slash",
-                        title: "Page Unavailable Offline",
-                        message: "\(errorDescription)\n\nYou can load a local Brightspace offline preview or open the link in the system browser.",
-                        externalURLString: session.resource.urlString,
-                        secondaryButtonTitle: "Load Offline Preview",
-                        onSecondaryAction: {
-                            viewerManager.loadOfflineFallbackHTML(for: session)
-                            webSnapshotState.offlineErrorMessage = nil
-                        }
-                    )
-                } else {
-                    RetainedWKWebViewRepresentable(
-                        session: session,
-                        viewerManager: viewerManager,
-                        navigationSnapshot: $webSnapshotState
-                    )
-                }
-
-                Divider()
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        webNavButtons
-                        Spacer(minLength: 8)
-                        webStatusAndExternalActions
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if webSnapshotState.isLoading {
+                        ProgressView(value: webSnapshotState.estimatedProgress)
+                            .progressViewStyle(.linear)
+                            .padding(.top, isChromeVisible ? 56 : 0)
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 12) {
-                            webNavButtons
-                            Spacer()
-                        }
-                        webStatusAndExternalActions
+
+                    if let errorDescription = webSnapshotState.offlineErrorMessage {
+                        ViewerFallbackView(
+                            icon: "wifi.slash",
+                            title: "Page Unavailable Offline",
+                            message: "\(errorDescription)\n\nYou can load a local Brightspace offline preview or open the link in the system browser.",
+                            externalURLString: session.resource.urlString,
+                            secondaryButtonTitle: "Load Offline Preview",
+                            onSecondaryAction: {
+                                viewerManager.loadOfflineFallbackHTML(for: session)
+                                webSnapshotState.offlineErrorMessage = nil
+                            }
+                        )
+                    } else {
+                        RetainedWKWebViewRepresentable(
+                            session: session,
+                            viewerManager: viewerManager,
+                            navigationSnapshot: $webSnapshotState,
+                            onScrollDirectionChange: { isScrollingDown in
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    isChromeVisible = !isScrollingDown
+                                }
+                            }
+                        )
+                        .ignoresSafeArea(edges: .bottom)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.bar)
+
+                if isChromeVisible || session.state.hasActiveQuizOrForm {
+                    floatingBottomToolbar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
     }
 
+    private var floatingBottomToolbar: some View {
+        NikuGlassContainer(spacing: 8) {
+            HStack(spacing: 10) {
+                webNavButtons
+
+                if session.state.hasActiveQuizOrForm {
+                    Label("Form Active", systemImage: "exclamationmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(CourseColorToken.amber.textColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(CourseColorToken.amber.softBackgroundColor, in: Capsule())
+                }
+
+                if let externalURL = systemBrowserURL(for: session) {
+                    Button {
+                        UIApplication.shared.open(externalURL)
+                    } label: {
+                        Image(systemName: "safari")
+                            .font(.subheadline.weight(.medium))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Open in Safari")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .nikuGlassCapsule(interactive: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+
     @ViewBuilder
     private var webNavButtons: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Button {
                 viewerManager.webView(for: session.id)?.goBack()
             } label: {
                 Image(systemName: "chevron.backward")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .disabled(!webSnapshotState.canGoBack)
@@ -995,7 +1126,7 @@ struct NativeWebViewer: View {
                 viewerManager.webView(for: session.id)?.goForward()
             } label: {
                 Image(systemName: "chevron.forward")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .disabled(!webSnapshotState.canGoForward)
@@ -1006,32 +1137,10 @@ struct NativeWebViewer: View {
                 webSnapshotState.offlineErrorMessage = nil
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Reload")
-        }
-    }
-
-    @ViewBuilder
-    private var webStatusAndExternalActions: some View {
-        HStack(spacing: 12) {
-            if session.state.hasActiveQuizOrForm {
-                Label("Form Active", systemImage: "exclamationmark.circle.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(CourseColorToken.amber.textColor)
-            }
-
-            if let externalURL = systemBrowserURL(for: session) {
-                Button {
-                    UIApplication.shared.open(externalURL)
-                } label: {
-                    Label("System Browser", systemImage: "safari")
-                        .font(.subheadline.weight(.medium))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-            }
         }
     }
 
@@ -1058,17 +1167,30 @@ private struct RetainedWKWebViewRepresentable: UIViewRepresentable {
     let session: ViewerSession
     let viewerManager: ViewerManager
     @Binding var navigationSnapshot: WebNavigationSnapshot
+    var onScrollDirectionChange: (@MainActor (Bool) -> Void)? = nil
 
     func makeUIView(context: Context) -> WKWebView {
-        viewerManager.acquireWebView(for: session) { updatedSnapshot in
+        let webView = viewerManager.acquireWebView(for: session) { updatedSnapshot in
             navigationSnapshot = updatedSnapshot
         }
+        viewerManager.bindNavigationSnapshotCallback(
+            for: session.id,
+            onSnapshotChange: { updatedSnapshot in
+                navigationSnapshot = updatedSnapshot
+            },
+            onScrollDirectionChange: onScrollDirectionChange
+        )
+        return webView
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        viewerManager.bindNavigationSnapshotCallback(for: session.id) { updatedSnapshot in
-            navigationSnapshot = updatedSnapshot
-        }
+        viewerManager.bindNavigationSnapshotCallback(
+            for: session.id,
+            onSnapshotChange: { updatedSnapshot in
+                navigationSnapshot = updatedSnapshot
+            },
+            onScrollDirectionChange: onScrollDirectionChange
+        )
     }
 }
 

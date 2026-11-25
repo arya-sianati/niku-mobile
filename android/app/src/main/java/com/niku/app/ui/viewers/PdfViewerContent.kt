@@ -36,14 +36,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +73,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,7 +84,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -185,10 +191,16 @@ fun PdfViewerContent(
     onUpdateItem: ((ViewerItem) -> ViewerItem) -> Unit,
     pdfIndexCoordinator: PdfSearchIndexCoordinator? = null,
     onPdfCached: (String, File, PdfTextExtractor) -> Unit = { _, _, _ -> },
+    isChromeVisible: Boolean = true,
+    onToggleChrome: () -> Unit = {},
+    onChromeScrollVisibility: (Boolean) -> Unit = {},
+    showFindBar: Boolean = false,
+    onDismissFindBar: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
     var pdfHandle by remember(item.id) { mutableStateOf<PdfHandle?>(null) }
     var loadError by remember(item.id) { mutableStateOf<String?>(null) }
@@ -286,14 +298,13 @@ fun PdfViewerContent(
         }
     }
 
-    var isToolbarVisible by remember { mutableStateOf(true) }
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y < -12f) {
-                    isToolbarVisible = false
+                    onChromeScrollVisibility(false)
                 } else if (available.y > 12f) {
-                    isToolbarVisible = true
+                    onChromeScrollVisibility(true)
                 }
                 return Offset.Zero
             }
@@ -302,118 +313,11 @@ fun PdfViewerContent(
 
     // Page bitmap cache
     val pageBitmapCache = remember(pdfHandle) { BoundedPdfPageCache(maxPages = 4) }
+    var draftFindQuery by remember(item.id, item.pdfSearchQuery) {
+        mutableStateOf(item.pdfSearchQuery.orEmpty())
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Compact top toolbar hiding on scroll down and revealing on scroll up / tap
-        AnimatedVisibility(
-            visible = isToolbarVisible,
-            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { -it }) + shrinkVertically() + fadeOut()
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                shadowElevation = 3.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Page ${lazyListState.firstVisibleItemIndex + 1} of $pageCount",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.dp)
-                    )
-                }
-                HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
-
-        if (!item.pdfSearchQuery.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    val statusLabel = when {
-                        extractionStatus == PdfTextExtractionStatus.ENCRYPTED -> "Encrypted PDF — text unavailable"
-                        extractionStatus == PdfTextExtractionStatus.NO_EXTRACTABLE_TEXT -> "No searchable text"
-                        searchMatches.isEmpty() -> "No matches for \"${item.pdfSearchQuery}\""
-                        else -> "\"${item.pdfSearchQuery}\" • ${activeMatchIdx + 1} / ${searchMatches.size}"
-                    }
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (searchMatches.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                val next = if (activeMatchIdx <= 0) searchMatches.lastIndex else activeMatchIdx - 1
-                                activeMatchIdx = next
-                                val targetPage = searchMatches[next].pageIndex
-                                coroutineScope.launch {
-                                    lazyListState.animateScrollToItem(targetPage)
-                                }
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Previous match"
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val next = (activeMatchIdx + 1) % searchMatches.size
-                                activeMatchIdx = next
-                                val targetPage = searchMatches[next].pageIndex
-                                coroutineScope.launch {
-                                    lazyListState.animateScrollToItem(targetPage)
-                                }
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Next match"
-                            )
-                        }
-                    }
-                    TextButton(
-                        onClick = {
-                            onUpdateItem { it.copy(pdfSearchQuery = null, pdfSearchJumpTrigger = 0) }
-                        }
-                    ) {
-                        Text("Clear")
-                    }
-                }
-            }
-            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        }
-
+    Box(modifier = modifier.fillMaxSize()) {
         if (loadError != null) {
             Box(
                 modifier = Modifier
@@ -423,7 +327,8 @@ fun PdfViewerContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 2.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -481,8 +386,7 @@ fun PdfViewerContent(
 
         BoxWithConstraints(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
         ) {
             val viewportWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(320f)
@@ -513,7 +417,7 @@ fun PdfViewerContent(
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { isToolbarVisible = !isToolbarVisible },
+                            onTap = { onToggleChrome() },
                             onDoubleTap = {
                                 if (zoomScale > 1.2f) {
                                     zoomScale = 1f
@@ -540,7 +444,12 @@ fun PdfViewerContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(nestedScrollConnection),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = if (!item.pdfSearchQuery.isNullOrBlank() || showFindBar) 136.dp else 84.dp,
+                        bottom = 92.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -559,6 +468,196 @@ fun PdfViewerContent(
                         )
                     }
                 }
+            }
+        }
+
+        // Floating M3 PDF Search Bar (when active search query or Find in PDF opened)
+        if (!item.pdfSearchQuery.isNullOrBlank() || showFindBar) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                tonalElevation = 3.dp,
+                shadowElevation = 3.dp,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = if (isChromeVisible) 80.dp else 16.dp)
+            ) {
+                if (item.pdfSearchQuery.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (draftFindQuery.isEmpty()) {
+                                Text(
+                                    text = "Find in PDF...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                                )
+                            }
+                            BasicTextField(
+                                value = draftFindQuery,
+                                onValueChange = { draftFindQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        val trimmed = draftFindQuery.trim()
+                                        if (trimmed.isNotEmpty()) {
+                                            onUpdateItem {
+                                                it.copy(
+                                                    pdfSearchQuery = trimmed,
+                                                    pdfSearchJumpTrigger = it.pdfSearchJumpTrigger + 1
+                                                )
+                                            }
+                                            focusManager.clearFocus()
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val trimmed = draftFindQuery.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onUpdateItem {
+                                        it.copy(
+                                            pdfSearchQuery = trimmed,
+                                            pdfSearchJumpTrigger = it.pdfSearchJumpTrigger + 1
+                                        )
+                                    }
+                                    focusManager.clearFocus()
+                                }
+                            }
+                        ) {
+                            Text("Find")
+                        }
+                        IconButton(
+                            onClick = {
+                                draftFindQuery = ""
+                                onDismissFindBar()
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close Find in PDF",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val statusLabel = when {
+                            extractionStatus == PdfTextExtractionStatus.ENCRYPTED -> "Encrypted PDF — text unavailable"
+                            extractionStatus == PdfTextExtractionStatus.NO_EXTRACTABLE_TEXT -> "No searchable text"
+                            searchMatches.isEmpty() -> "No matches for \"${item.pdfSearchQuery}\""
+                            else -> "\"${item.pdfSearchQuery}\" • ${activeMatchIdx + 1} / ${searchMatches.size}"
+                        }
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (searchMatches.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    val next = if (activeMatchIdx <= 0) searchMatches.lastIndex else activeMatchIdx - 1
+                                    activeMatchIdx = next
+                                    val targetPage = searchMatches[next].pageIndex
+                                    coroutineScope.launch {
+                                        lazyListState.animateScrollToItem(targetPage)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Previous match"
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val next = (activeMatchIdx + 1) % searchMatches.size
+                                    activeMatchIdx = next
+                                    val targetPage = searchMatches[next].pageIndex
+                                    coroutineScope.launch {
+                                        lazyListState.animateScrollToItem(targetPage)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Next match"
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                draftFindQuery = ""
+                                onDismissFindBar()
+                                onUpdateItem { it.copy(pdfSearchQuery = null, pdfSearchJumpTrigger = 0) }
+                            }
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating M3 PDF Page Counter Pill
+        AnimatedVisibility(
+            visible = isChromeVisible,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 84.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                tonalElevation = 3.dp,
+                shadowElevation = 2.dp
+            ) {
+                Text(
+                    text = "Page ${lazyListState.firstVisibleItemIndex + 1} of $pageCount",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
             }
         }
     }

@@ -304,9 +304,13 @@ public final class ViewerManager {
 
     func bindNavigationSnapshotCallback(
         for sessionId: String,
-        onSnapshotChange: @escaping @MainActor (WebNavigationSnapshot) -> Void
+        onSnapshotChange: @escaping @MainActor (WebNavigationSnapshot) -> Void,
+        onScrollDirectionChange: (@MainActor (Bool) -> Void)? = nil
     ) {
         webCoordinators[sessionId]?.onSnapshotChange = onSnapshotChange
+        if let onScrollDirectionChange {
+            webCoordinators[sessionId]?.onScrollDirectionChange = onScrollDirectionChange
+        }
     }
 
     func reloadWebView(for session: ViewerSession) {
@@ -435,6 +439,9 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
     private weak var webView: WKWebView?
     private var snapshot = WebNavigationSnapshot()
     private var observations: [NSKeyValueObservation] = []
+    private var lastScrollY: CGFloat = 0
+    var onScrollDirectionChange: (@MainActor (Bool) -> Void)?
+    var onTap: (@MainActor () -> Void)?
 
     init(
         sessionId: String,
@@ -471,6 +478,19 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
                     let title = wv.title
                     self.manager?.updateState(for: self.sessionId) { state in
                         state.webPageTitle = title
+                    }
+                }
+            },
+            webView.scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
+                guard let oldY = change.oldValue?.y, let newY = change.newValue?.y else { return }
+                let diff = newY - oldY
+                if diff > 12 && newY > 24 {
+                    Task { @MainActor in
+                        self?.onScrollDirectionChange?(true)
+                    }
+                } else if diff < -12 {
+                    Task { @MainActor in
+                        self?.onScrollDirectionChange?(false)
                     }
                 }
             }
@@ -540,92 +560,132 @@ struct UnifiedViewerOverlay: View {
     let store: NikuStore
 
     @State private var dragOffsetY: CGFloat = 0
+    @State private var isChromeVisible: Bool = true
+    @State private var isPdfSearchPresented: Bool = false
+    @State private var shareItems: [Any]? = nil
 
     private var canMinimize: Bool {
         !session.resource.requiresLockDownBrowser
     }
 
+    private var effectiveChromeVisible: Bool {
+        session.resource.requiresLockDownBrowser ? true : isChromeVisible
+    }
+
+    private var headerTitle: String {
+        if session.resource.kind == .web,
+           let pageTitle = session.state.webPageTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !pageTitle.isEmpty {
+            return pageTitle
+        }
+        return session.resource.title
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            viewerChromeHeader
-
-            Divider()
-
+        ZStack(alignment: .top) {
             Group {
                 switch session.resource.kind {
                 case .pdf:
-                    NativePDFViewer(session: session, viewerManager: viewerManager, store: store)
+                    NativePDFViewer(
+                        session: session,
+                        viewerManager: viewerManager,
+                        store: store,
+                        isChromeVisible: $isChromeVisible,
+                        isSearchBarPresented: $isPdfSearchPresented
+                    )
                 case .document:
-                    NativeDocumentViewer(session: session, viewerManager: viewerManager)
+                    NativeDocumentViewer(
+                        session: session,
+                        viewerManager: viewerManager,
+                        isChromeVisible: $isChromeVisible
+                    )
                 case .video:
                     NativeVideoViewer(session: session, viewerManager: viewerManager, store: store)
+                        .padding(.top, 56)
                 case .web:
-                    NativeWebViewer(session: session, viewerManager: viewerManager)
+                    NativeWebViewer(
+                        session: session,
+                        viewerManager: viewerManager,
+                        isChromeVisible: $isChromeVisible
+                    )
                 case .discussionDraft:
                     EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if effectiveChromeVisible {
+                floatingTopBar
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .background(Color(.systemBackground))
         .offset(y: dragOffsetY)
         .activeQuizCloseAlert(viewerManager: viewerManager, isActiveContext: true)
+        .sheet(isPresented: Binding(
+            get: { shareItems != nil },
+            set: { if !$0 { shareItems = nil } }
+        )) {
+            if let shareItems {
+                ViewerActivityShareSheet(items: shareItems)
+                    .presentationDetents([.medium, .large])
+            }
+        }
     }
 
-    private var viewerChromeHeader: some View {
-        VStack(spacing: 6) {
-            if canMinimize {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.4))
-                    .frame(width: 38, height: 5)
-                    .padding(.top, 8)
-            } else {
-                Spacer().frame(height: 8)
-            }
-
+    private var floatingTopBar: some View {
+        NikuGlassContainer(spacing: 8) {
             HStack(spacing: 8) {
                 if canMinimize {
                     Button {
                         viewerManager.minimizeActive()
                     } label: {
-                        Image(systemName: "chevron.down.circle.fill")
-                            .font(.title3)
-                            .symbolRenderingMode(.hierarchical)
+                        Image(systemName: "chevron.down")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 38, height: 38)
+                            .nikuGlassCircle(interactive: true)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Minimize viewer")
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.resource.title)
+                HStack(spacing: 8) {
+                    Image(systemName: session.resource.kind.systemImageName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle((session.resource.courseColor ?? .cobalt).textColor)
+
+                    Text(headerTitle)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(session.resource.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .nikuGlassCapsule(interactive: true)
 
-                Spacer()
+                overflowMenuButton
 
                 Button {
                     viewerManager.requestClose(sessionId: session.id)
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                        .nikuGlassCircle(interactive: true)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Close viewer")
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
         }
-        .background(.bar)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
         .gesture(
             DragGesture(minimumDistance: 12)
                 .onChanged { value in
@@ -648,6 +708,114 @@ struct UnifiedViewerOverlay: View {
                 }
         )
     }
+
+    @ViewBuilder
+    private var overflowMenuButton: some View {
+        Menu {
+            if session.resource.kind == .pdf {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isChromeVisible = true
+                        isPdfSearchPresented.toggle()
+                    }
+                } label: {
+                    Label(isPdfSearchPresented ? "Hide Find in PDF" : "Find in PDF", systemImage: "doc.text.magnifyingglass")
+                }
+            }
+
+            if session.resource.kind == .web && !session.resource.requiresLockDownBrowser {
+                Button {
+                    viewerManager.reloadWebView(for: session)
+                } label: {
+                    Label("Reload Page", systemImage: "arrow.clockwise")
+                }
+
+                if let externalURL = currentExternalURL() {
+                    Button {
+                        UIApplication.shared.open(externalURL)
+                    } label: {
+                        Label("Open in Safari", systemImage: "safari")
+                    }
+                }
+            }
+
+            if !viewerManager.stack.minimizedSessions.isEmpty {
+                Button {
+                    viewerManager.showSwitcherSheet = true
+                } label: {
+                    Label("Switch Session (\(viewerManager.stack.minimizedSessions.count))", systemImage: "square.stack")
+                }
+            }
+
+            if !session.resource.requiresLockDownBrowser {
+                Button {
+                    prepareShareItems()
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 38, height: 38)
+                .nikuGlassCircle(interactive: true)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Viewer actions")
+    }
+
+    private func currentExternalURL() -> URL? {
+        let raw = session.state.webCurrentURLString ?? session.resource.urlString
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+
+    private func prepareShareItems() {
+        switch session.resource.kind {
+        case .pdf:
+            if let pdfURL = try? DemoMediaCacheService.demoPDFURL(
+                for: session.resource,
+                cacheDirectory: viewerManager.cacheDirectoryURL
+            ) {
+                shareItems = [pdfURL]
+            } else if let url = currentExternalURL() {
+                shareItems = [url]
+            } else {
+                shareItems = [session.resource.title]
+            }
+        case .web:
+            if let url = currentExternalURL() {
+                shareItems = [url]
+            } else {
+                shareItems = [session.resource.title]
+            }
+        case .document:
+            let text = session.resource.bodyNotes.isEmpty ? session.resource.summary : session.resource.bodyNotes
+            shareItems = ["\(session.resource.title)\n\n\(text)"]
+        case .video, .discussionDraft:
+            if let url = currentExternalURL() {
+                shareItems = [url]
+            } else {
+                shareItems = [session.resource.title]
+            }
+        }
+    }
+}
+
+private struct ViewerActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Telegram-Style Minimized Viewer Bar & Switcher Sheet
@@ -672,80 +840,77 @@ public struct TelegramMinimizedViewerDock: View {
         let totalCount = minimized.count
 
         if let recent = minimized.first {
-            HStack(spacing: 12) {
-                Button {
-                    viewerManager.restore(sessionId: recent.id)
-                } label: {
-                    HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill((recent.resource.courseColor ?? .cobalt).color)
-                            .frame(width: 4, height: 26)
+            NikuGlassContainer(spacing: 10) {
+                HStack(spacing: 12) {
+                    Button {
+                        viewerManager.restore(sessionId: recent.id)
+                    } label: {
+                        HStack(spacing: 10) {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill((recent.resource.courseColor ?? .cobalt).color)
+                                .frame(width: 4, height: 26)
 
-                        Image(systemName: recent.resource.kind.systemImageName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle((recent.resource.courseColor ?? .cobalt).textColor)
+                            Image(systemName: recent.resource.kind.systemImageName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle((recent.resource.courseColor ?? .cobalt).textColor)
 
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(recent.resource.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(recent.resource.kind == .discussionDraft ? recent.resource.subtitle : (recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle))
-                                .font(.caption2)
-                                .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 4)
-
-                        if totalCount > 1 {
-                            Button {
-                                viewerManager.showSwitcherSheet = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "square.stack.fill")
-                                        .font(.caption2)
-                                    Text("\(totalCount)")
-                                        .font(.caption2.weight(.bold))
-                                }
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.12))
-                                .foregroundStyle(Color.accentColor)
-                                .clipShape(Capsule())
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(recent.resource.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(recent.resource.kind == .discussionDraft ? recent.resource.subtitle : (recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle))
+                                    .font(.caption2)
+                                    .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
+                                    .lineLimit(1)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open multi-session switcher (\(totalCount) sessions)")
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dock item: \(recent.resource.title). Tap to restore.")
 
-                Button {
-                    viewerManager.requestClose(sessionId: recent.id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color(uiColor: .tertiarySystemFill))
-                        .clipShape(Circle())
-                        .frame(minWidth: 44, minHeight: 44)
+                            Spacer(minLength: 4)
+
+                            if totalCount > 1 {
+                                Button {
+                                    viewerManager.showSwitcherSheet = true
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "square.stack.fill")
+                                            .font(.caption2)
+                                        Text("\(totalCount)")
+                                            .font(.caption2.weight(.bold))
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.accentColor.opacity(0.14))
+                                    .foregroundStyle(Color.accentColor)
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Open multi-session switcher (\(totalCount) sessions)")
+                            }
+                        }
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dock item: \(recent.resource.title). Tap to restore.")
+
+                    Button {
+                        viewerManager.requestClose(sessionId: recent.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Circle())
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close or discard \(recent.resource.title)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close or discard \(recent.resource.title)")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .nikuGlassCapsule(interactive: true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
-            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
         }
     }
 }

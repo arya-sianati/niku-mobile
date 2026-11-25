@@ -3,6 +3,7 @@ package com.niku.app.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -126,9 +127,13 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item(key = "home-search-bar") {
+                val triggerAlpha by animateFloatAsState(
+                    targetValue = if (showCollapsedSearch) 0f else 1f,
+                    label = "homeSearchTriggerAlpha"
+                )
                 InlineSearchBarTrigger(
                     onClick = { state.openSearch(SearchOrigin.HOME) },
-                    modifier = Modifier.alpha(if (showCollapsedSearch) 0f else 1f)
+                    modifier = Modifier.alpha(if (reducedMotion) (if (showCollapsedSearch) 0f else 1f) else triggerAlpha)
                 )
             }
 

@@ -56,20 +56,29 @@ public struct SearchEntryBar: View {
 
                 Spacer()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minHeight: 44)
-            .background(NikuTheme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
-            .contentShape(Rectangle())
+            .modifier(SearchEntryCapsuleBackgroundModifier())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Search")
         .accessibilityHint("Opens Universal Search")
+    }
+}
+
+private struct SearchEntryCapsuleBackgroundModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content.background(NikuTheme.cardBackground, in: Capsule())
+        }
+        #else
+        content.background(NikuTheme.cardBackground, in: Capsule())
+        #endif
     }
 }
 

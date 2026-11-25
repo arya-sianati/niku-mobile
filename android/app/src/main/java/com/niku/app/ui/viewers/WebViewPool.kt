@@ -349,6 +349,22 @@ object WebViewPool {
     }
 
     @Synchronized
+    fun goBack(sessionId: String) {
+        val entry = entries[sessionId] ?: return
+        if (entry.webView.canGoBack()) {
+            entry.webView.goBack()
+        }
+    }
+
+    @Synchronized
+    fun goForward(sessionId: String) {
+        val entry = entries[sessionId] ?: return
+        if (entry.webView.canGoForward()) {
+            entry.webView.goForward()
+        }
+    }
+
+    @Synchronized
     fun reloadSession(sessionId: String) {
         val entry = entries[sessionId] ?: return
         tracker.onSessionReloaded(sessionId)

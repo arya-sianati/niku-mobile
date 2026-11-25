@@ -2258,13 +2258,14 @@ class NikuStateHolder(
 
     fun openSearch(origin: SearchOrigin) {
         val allCourseIds = snapshot.courses.map { it.id }.toSet()
-        val initialized = searchSession.coursesInitialized
         searchSession = searchSession.copy(
             isOpen = true,
             origin = origin,
-            selectedCourseIds = if (initialized) searchSession.selectedCourseIds else allCourseIds,
+            selectedCourseIds = allCourseIds,
             coursesInitialized = true,
-            zeroCoursesSelected = initialized && searchSession.selectedCourseIds.isEmpty()
+            termFilter = com.niku.app.search.SearchTermFilter.ALL,
+            completionFilter = com.niku.app.search.SearchCompletionFilter.ALL,
+            zeroCoursesSelected = false
         )
         recomputeSearchResults()
     }

@@ -377,4 +377,85 @@ public enum NikuDateFormatter {
         return dueDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
     }
 }
+
+// MARK: - Native Liquid Glass Helpers (iOS 26+ with iOS 17-25 Material Fallback)
+
+public struct NikuGlassContainer<Content: View>: View {
+    public let spacing: CGFloat?
+    @ViewBuilder public let content: () -> Content
+
+    public init(spacing: CGFloat? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.spacing = spacing
+        self.content = content
+    }
+
+    public var body: some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
+    }
+}
+
+public extension View {
+    @ViewBuilder
+    func nikuGlassCapsule(interactive: Bool = true, tint: Color? = nil) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            if let tint {
+                self.glassEffect(
+                    interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
+                    in: Capsule()
+                )
+            } else {
+                self.glassEffect(
+                    interactive ? .regular.interactive() : .regular,
+                    in: Capsule()
+                )
+            }
+        } else {
+            if let tint {
+                self.background(tint, in: Capsule())
+            } else {
+                self.background(.regularMaterial, in: Capsule())
+            }
+        }
+        #else
+        self.background(tint ?? Color.gray.opacity(0.15), in: Capsule())
+        #endif
+    }
+
+    @ViewBuilder
+    func nikuGlassCircle(interactive: Bool = true) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: Circle())
+        } else {
+            self.background(.regularMaterial, in: Circle())
+        }
+        #else
+        self.background(Color.gray.opacity(0.15), in: Circle())
+        #endif
+    }
+
+    @ViewBuilder
+    func nikuGlassButtonStyle() -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glass)
+        } else {
+            self.buttonStyle(.plain)
+        }
+        #else
+        self.buttonStyle(.plain)
+        #endif
+    }
+}
 #endif

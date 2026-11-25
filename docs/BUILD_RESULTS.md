@@ -13,9 +13,9 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 | Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
 | :--- | :--- | :---: | :--- | :--- |
-| **Android Unit Tests & Debug APK (Clean Rerun)** | `cd android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks` | `0` | `37s` (`65` tasks executed, **0** Kotlin warnings, `0` errors) | `testDebugUnitTest`: **121 tests / 12 suites passed**; `testReleaseUnitTest`: **121 tests / 12 suites passed** (`0` failures/errors/skipped)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
-| **iOS Linux Swift Tests** | `cd ios && swift test` | `0` | `1.930s` (`x86_64-unknown-linux-gnu`) | **105 tests / 16 suites passed** (`0` failures). Excludes **6** `#if os(iOS)` `ViewerManager` lifecycle tests and `#if canImport(PDFKit/CoreSpotlight) && os(iOS)` platform adapters |
-| **iOS Mach-O App Build** | `cd ios && xtool dev build` | `0` | `1.70s` (`0` errors, `0` warnings) | `ios/xtool/Niku.app` (**15M** Mach-O `Niku` executable; **16M** bundle directory) |
+| **Android Unit Tests & Debug APK (Clean Rerun)** | `cd android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks` | `0` | `58s` (`65` tasks executed, **0** Kotlin warnings, `0` errors) | `testDebugUnitTest`: **121 tests / 12 suites passed**; `testReleaseUnitTest`: **121 tests / 12 suites passed** (`0` failures/errors/skipped)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+| **iOS Linux Swift Tests** | `cd ios && swift test` | `0` | `1.719s` (`x86_64-unknown-linux-gnu`) | **105 tests / 16 suites passed** (`0` failures). Excludes **6** `#if os(iOS)` `ViewerManager` lifecycle tests and `#if canImport(PDFKit/CoreSpotlight) && os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `cd ios && xtool dev build` | `0` | `1.62s` (`0` errors, `0` warnings) | `ios/xtool/Niku.app` (**15M** Mach-O `Niku` executable & bundle) |
 
 ### Android Unit Test Suite Breakdown (`121` tests in `12` suites)
 
