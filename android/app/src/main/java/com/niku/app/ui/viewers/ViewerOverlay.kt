@@ -179,7 +179,8 @@ fun ViewerOverlay(
                     onUpdateItem = updater,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 76.dp, bottom = 72.dp)
+                        .statusBarsPadding()
+                        .padding(top = 84.dp, bottom = 76.dp)
                 )
                 ViewerKind.WEB -> WebViewerContent(
                     item = viewer,
@@ -187,7 +188,8 @@ fun ViewerOverlay(
                     onUpdateItem = updater,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 76.dp, bottom = if (viewer.requiresLockDownBrowser) 0.dp else 72.dp)
+                        .statusBarsPadding()
+                        .padding(top = 84.dp, bottom = if (viewer.requiresLockDownBrowser) 0.dp else 76.dp)
                 )
                 ViewerKind.DISCUSSION_DRAFT -> {
                     LaunchedEffect(viewer.id) {
@@ -510,13 +512,6 @@ fun ViewerOverlay(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                        }
-                        IconButton(onClick = { state.viewerManager.minimizeActive() }) {
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = "Minimize viewer",
-                                modifier = Modifier.size(22.dp)
-                            )
                         }
                     }
                 }

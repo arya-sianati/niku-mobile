@@ -7,6 +7,7 @@ public struct CoursesListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTermId: String
     @State private var isCompactSearchVisible: Bool = false
+    @State private var initialTopOffset: CGFloat?
 
     public init(store: NikuStore) {
         self.store = store
@@ -112,7 +113,12 @@ public struct CoursesListView: View {
         }
         .coordinateSpace(name: "coursesSearchScroll")
         .onPreferenceChange(SearchScrollOffsetPreferenceKey.self) { offset in
-            let shouldShowCompact = offset < -52
+            if initialTopOffset == nil {
+                initialTopOffset = offset
+            }
+            let baseline = initialTopOffset ?? offset
+            let scrolledDistance = baseline - offset
+            let shouldShowCompact = isCompactSearchVisible ? (scrolledDistance > 24) : (scrolledDistance > 40)
             if shouldShowCompact != isCompactSearchVisible {
                 withAnimation(NikuMotion.gentle(reduceMotion: reduceMotion)) {
                     isCompactSearchVisible = shouldShowCompact
@@ -123,15 +129,16 @@ public struct CoursesListView: View {
         .navigationTitle("Courses")
         .toolbar {
             #if os(iOS)
-            ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 8) {
-                    if isCompactSearchVisible {
-                        CompactSearchToolbarButton {
-                            store.openSearch(from: .courses)
-                        }
+            if isCompactSearchVisible {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CompactSearchToolbarButton {
+                        store.openSearch(from: .courses)
                     }
-                    coursesEllipsisMenu
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
                 }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                coursesEllipsisMenu
             }
             #else
             ToolbarItem(placement: .primaryAction) {

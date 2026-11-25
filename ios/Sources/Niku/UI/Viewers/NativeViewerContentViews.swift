@@ -274,6 +274,12 @@ struct PDFKitRepresentableView: UIViewRepresentable {
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.backgroundColor = .systemGroupedBackground
+        pdfView.pageBreakMargins = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+
+        if let internalScrollView = pdfView.subviews.compactMap({ $0 as? UIScrollView }).first {
+            internalScrollView.contentInset = UIEdgeInsets(top: 64, left: 0, bottom: 72, right: 0)
+            internalScrollView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 64, left: 0, bottom: 72, right: 0)
+        }
 
         if let document = PDFDocument(url: url) {
             pdfView.document = document
@@ -556,7 +562,8 @@ private struct RichDocumentTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .systemBackground
-        textView.textContainerInset = UIEdgeInsets(top: 68, left: 18, bottom: 72, right: 18)
+        textView.contentInsetAdjustmentBehavior = .always
+        textView.textContainerInset = UIEdgeInsets(top: 76, left: 18, bottom: 84, right: 18)
         textView.attributedText = buildAttributedContent()
         textView.delegate = context.coordinator
 
@@ -1173,6 +1180,9 @@ private struct RetainedWKWebViewRepresentable: UIViewRepresentable {
         let webView = viewerManager.acquireWebView(for: session) { updatedSnapshot in
             navigationSnapshot = updatedSnapshot
         }
+        let bottomInset: CGFloat = session.resource.requiresLockDownBrowser ? 24 : 76
+        webView.scrollView.contentInset = UIEdgeInsets(top: 64, left: 0, bottom: bottomInset, right: 0)
+        webView.scrollView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 64, left: 0, bottom: bottomInset, right: 0)
         viewerManager.bindNavigationSnapshotCallback(
             for: session.id,
             onSnapshotChange: { updatedSnapshot in
@@ -1184,6 +1194,12 @@ private struct RetainedWKWebViewRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        let bottomInset: CGFloat = session.resource.requiresLockDownBrowser ? 24 : 76
+        let targetInset = UIEdgeInsets(top: 64, left: 0, bottom: bottomInset, right: 0)
+        if uiView.scrollView.contentInset != targetInset {
+            uiView.scrollView.contentInset = targetInset
+            uiView.scrollView.verticalScrollIndicatorInsets = targetInset
+        }
         viewerManager.bindNavigationSnapshotCallback(
             for: session.id,
             onSnapshotChange: { updatedSnapshot in

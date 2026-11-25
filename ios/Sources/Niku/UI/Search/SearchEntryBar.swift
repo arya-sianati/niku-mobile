@@ -93,10 +93,10 @@ public struct CompactSearchToolbarButton: View {
     public var body: some View {
         Button(action: onTap) {
             Image(systemName: "magnifyingglass")
-                .font(.body.weight(.medium))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
         }
         .accessibilityLabel("Search")
     }

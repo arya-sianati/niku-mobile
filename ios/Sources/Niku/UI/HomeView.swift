@@ -8,6 +8,7 @@ public struct HomeView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isCompactSearchVisible: Bool = false
+    @State private var initialTopOffset: CGFloat?
 
     public init(store: NikuStore, selectedTab: Binding<AppTab>, path: Binding<NavigationPath>) {
         self.store = store
@@ -47,7 +48,12 @@ public struct HomeView: View {
         }
         .coordinateSpace(name: "homeSearchScroll")
         .onPreferenceChange(SearchScrollOffsetPreferenceKey.self) { offset in
-            let shouldShowCompact = offset < -52
+            if initialTopOffset == nil {
+                initialTopOffset = offset
+            }
+            let baseline = initialTopOffset ?? offset
+            let scrolledDistance = baseline - offset
+            let shouldShowCompact = isCompactSearchVisible ? (scrolledDistance > 24) : (scrolledDistance > 40)
             if shouldShowCompact != isCompactSearchVisible {
                 withAnimation(NikuMotion.gentle(reduceMotion: reduceMotion)) {
                     isCompactSearchVisible = shouldShowCompact
