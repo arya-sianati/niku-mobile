@@ -481,15 +481,17 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
                     }
                 }
             },
-            webView.scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
+            webView.scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] scrollView, change in
                 guard let oldY = change.oldValue?.y, let newY = change.newValue?.y else { return }
                 let diff = newY - oldY
                 if diff > 12 && newY > 24 {
                     Task { @MainActor in
+                        guard scrollView.isDragging || scrollView.isDecelerating else { return }
                         self?.onScrollDirectionChange?(true)
                     }
                 } else if diff < -12 {
                     Task { @MainActor in
+                        guard scrollView.isDragging || scrollView.isDecelerating else { return }
                         self?.onScrollDirectionChange?(false)
                     }
                 }
@@ -563,10 +565,6 @@ struct UnifiedViewerOverlay: View {
     @State private var isPdfSearchPresented: Bool = false
     @State private var shareItems: [Any]? = nil
 
-    private var canMinimize: Bool {
-        !session.resource.requiresLockDownBrowser
-    }
-
     private var effectiveChromeVisible: Bool {
         session.resource.requiresLockDownBrowser ? true : isChromeVisible
     }
@@ -613,12 +611,15 @@ struct UnifiedViewerOverlay: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if effectiveChromeVisible {
-                floatingTopBar
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
+            floatingTopBar
         }
         .background(Color(.systemBackground))
+        .onAppear {
+            isChromeVisible = true
+        }
+        .onChange(of: session.id) { _, _ in
+            isChromeVisible = true
+        }
         .activeQuizCloseAlert(viewerManager: viewerManager, isActiveContext: true)
         .sheet(isPresented: Binding(
             get: { shareItems != nil },
@@ -633,57 +634,51 @@ struct UnifiedViewerOverlay: View {
 
     private var floatingTopBar: some View {
         NikuGlassContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                if canMinimize {
-                    Button {
-                        viewerManager.minimizeActive()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 38, height: 38)
-                            .nikuGlassCircle(interactive: true)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Minimize viewer")
-                }
-
-                HStack(spacing: 8) {
+            HStack(spacing: effectiveChromeVisible ? 8 : 0) {
+                HStack(spacing: effectiveChromeVisible ? 8 : 6) {
                     Image(systemName: session.resource.kind.systemImageName)
-                        .font(.caption.weight(.semibold))
+                        .font(effectiveChromeVisible ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
                         .foregroundStyle((session.resource.courseColor ?? .cobalt).textColor)
 
                     Text(headerTitle)
-                        .font(.subheadline.weight(.semibold))
+                        .font(effectiveChromeVisible ? .headline.weight(.semibold) : .caption.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .nikuGlassCapsule(interactive: true)
+                .padding(.horizontal, effectiveChromeVisible ? 16 : 12)
+                .padding(.vertical, effectiveChromeVisible ? 10 : 6)
+                .frame(maxWidth: effectiveChromeVisible ? .infinity : nil, alignment: .leading)
+                .nikuGlassCapsule(interactive: effectiveChromeVisible)
 
-                overflowMenuButton
+                if effectiveChromeVisible {
+                    overflowMenuButton
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
 
-                Button {
-                    viewerManager.requestClose(sessionId: session.id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 38, height: 38)
-                        .nikuGlassCircle(interactive: true)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                    closeButton
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close viewer")
             }
+            .frame(maxWidth: .infinity, alignment: effectiveChromeVisible ? .leading : .center)
+            .animation(.spring(response: 0.3, dampingFraction: 0.86), value: effectiveChromeVisible)
         }
         .padding(.horizontal, 12)
-        .padding(.top, 14)
+        .padding(.top, effectiveChromeVisible ? 14 : 8)
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: effectiveChromeVisible)
+    }
+
+    private var closeButton: some View {
+        Button {
+            viewerManager.requestClose(sessionId: session.id)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .nikuGlassCircle(interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close viewer")
     }
 
     @ViewBuilder
@@ -750,10 +745,9 @@ struct UnifiedViewerOverlay: View {
             Image(systemName: "ellipsis")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 38, height: 38)
+                .frame(width: 44, height: 44)
                 .nikuGlassCircle(interactive: true)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                .contentShape(Circle())
         }
         .accessibilityLabel("Viewer actions")
     }

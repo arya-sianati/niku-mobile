@@ -409,15 +409,19 @@ struct PDFKitRepresentableView: UIViewRepresentable {
             pdfView.addGestureRecognizer(tap)
 
             if let scrollView = findScrollView(in: pdfView) {
-                offsetObserver = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
-                    guard let self, let old = change.oldValue?.y, let new = change.newValue?.y else { return }
+                offsetObserver = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] scrollView, change in
+                    guard let self,
+                          let old = change.oldValue?.y,
+                          let new = change.newValue?.y else { return }
                     let diff = new - old
                     if diff > 10 {
                         Task { @MainActor in
+                            guard scrollView.isDragging || scrollView.isDecelerating else { return }
                             self.onScrollDirectionChange(true)
                         }
                     } else if diff < -10 {
                         Task { @MainActor in
+                            guard scrollView.isDragging || scrollView.isDecelerating else { return }
                             self.onScrollDirectionChange(false)
                         }
                     }
@@ -652,6 +656,11 @@ private struct RichDocumentTextView: UIViewRepresentable {
             let currentY = scrollView.contentOffset.y
             let y = max(0, Double(currentY))
             onScrollOffsetChange(y)
+
+            guard scrollView.isDragging || scrollView.isDecelerating else {
+                lastOffsetY = currentY
+                return
+            }
 
             let diff = currentY - lastOffsetY
             if diff > 12 && currentY > 24 {

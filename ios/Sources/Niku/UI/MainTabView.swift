@@ -125,6 +125,15 @@ public struct MainTabView: View {
             }
             #endif
         }
+        .overlay {
+            Color.black
+                .opacity(isViewerOpen ? 0.16 : 0)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: (isViewerOpen && !reduceMotion) ? 24 : 0, style: .continuous))
+        .scaleEffect((isViewerOpen && !reduceMotion) ? 0.94 : 1.0)
+        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86), value: isViewerOpen)
         .ignoresSafeArea((store.activeDiscussionThreadId != nil || store.searchSession.isActive) ? [] : .keyboard, edges: .bottom)
         .preferredColorScheme(store.persistedState.appearanceMode.preferredColorScheme)
         #if os(iOS)
@@ -145,7 +154,7 @@ public struct MainTabView: View {
                 store: store
             )
             .presentationDetents([.large])
-            .presentationDragIndicator(activeSession.resource.requiresLockDownBrowser ? .hidden : .visible)
+            .presentationDragIndicator(.hidden)
             .interactiveDismissDisabled(
                 activeSession.resource.requiresLockDownBrowser || activeSession.state.hasActiveQuizOrForm
             )
@@ -259,6 +268,7 @@ public struct MainTabView: View {
     #endif
 
     #if os(iOS)
+    private var isViewerOpen: Bool { viewerManager.stack.activeSession != nil }
     private var viewerManagerOrNil: ViewerManager? { viewerManager }
     private var shouldShowMinimizedDock: Bool {
         !store.searchSession.isActive &&
@@ -271,6 +281,7 @@ public struct MainTabView: View {
         return false
     }
     #else
+    private var isViewerOpen: Bool { false }
     private var viewerManagerOrNil: AnyObject? { nil }
     private var shouldShowMinimizedDock: Bool { false }
     #endif
