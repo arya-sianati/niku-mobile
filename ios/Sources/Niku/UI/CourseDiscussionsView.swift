@@ -653,6 +653,7 @@ public struct DiscussionThreadView: View {
     public let courseId: String
     public let topicId: String
     public let threadId: String
+    public let highlightedPostId: String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var replyingToPost: DiscussionPost?
@@ -662,11 +663,18 @@ public struct DiscussionThreadView: View {
     @FocusState private var isFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(store: NikuStore, courseId: String, topicId: String, threadId: String) {
+    public init(
+        store: NikuStore,
+        courseId: String,
+        topicId: String,
+        threadId: String,
+        highlightedPostId: String? = nil
+    ) {
         self.store = store
         self.courseId = courseId
         self.topicId = topicId
         self.threadId = threadId
+        self.highlightedPostId = highlightedPostId
     }
 
     private var currentDraftKey: String {
@@ -743,6 +751,24 @@ public struct DiscussionThreadView: View {
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity)
                     .background(NikuTheme.cardBackground)
+                }
+            }
+            .onAppear {
+                if let highlightedPostId, let thread {
+                    // Expand any collapsed ancestor chain containing the target post, then scroll to it
+                    let replyById = Dictionary(uniqueKeysWithValues: thread.replies.map { ($0.id, $0) })
+                    var cursorId: String? = highlightedPostId
+                    var visited = Set<String>()
+                    while let cid = cursorId, !visited.contains(cid) {
+                        visited.insert(cid)
+                        collapsedPostIds.remove(cid)
+                        cursorId = replyById[cid]?.parentId
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        withAnimation(NikuMotion.standard(reduceMotion: reduceMotion)) {
+                            proxy.scrollTo(highlightedPostId, anchor: .center)
+                        }
+                    }
                 }
             }
             .onChange(of: isFieldFocused) { _, focused in

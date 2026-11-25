@@ -272,6 +272,7 @@ public struct ViewerStatePayload: Codable, Equatable, Sendable {
     public var webCurrentURLString: String?
     public var webPageTitle: String?
     public var hasActiveQuizOrForm: Bool
+    public var pdfSearchQuery: String?
 
     public init(
         pdfPageIndex: Int = 0,
@@ -280,7 +281,8 @@ public struct ViewerStatePayload: Codable, Equatable, Sendable {
         videoPlaybackSeconds: Double = 0,
         webCurrentURLString: String? = nil,
         webPageTitle: String? = nil,
-        hasActiveQuizOrForm: Bool = false
+        hasActiveQuizOrForm: Bool = false,
+        pdfSearchQuery: String? = nil
     ) {
         self.pdfPageIndex = max(0, pdfPageIndex)
         self.pdfTotalPages = max(1, pdfTotalPages)
@@ -289,6 +291,7 @@ public struct ViewerStatePayload: Codable, Equatable, Sendable {
         self.webCurrentURLString = webCurrentURLString
         self.webPageTitle = webPageTitle
         self.hasActiveQuizOrForm = hasActiveQuizOrForm
+        self.pdfSearchQuery = pdfSearchQuery
     }
 
     public func progressSummary(for kind: ViewerKind) -> String? {
@@ -400,16 +403,31 @@ public struct ViewerStackState: Equatable, Sendable {
         sessions.removeAll(where: predicate)
     }
 
-    public mutating func open(_ resource: ViewerResource, at now: Date = Date()) -> ViewerOpenResult {
+    public mutating func open(
+        _ resource: ViewerResource,
+        at now: Date = Date(),
+        initialPdfPageIndex: Int? = nil,
+        initialPdfSearchQuery: String? = nil
+    ) -> ViewerOpenResult {
         if let existingIndex = sessions.firstIndex(where: { $0.id == resource.id }) {
             sessions[existingIndex].lastAccessedAt = now
+            if let initialPdfPageIndex {
+                sessions[existingIndex].state.pdfPageIndex = max(0, initialPdfPageIndex)
+            }
+            if let initialPdfSearchQuery {
+                sessions[existingIndex].state.pdfSearchQuery = initialPdfSearchQuery
+            } else {
+                sessions[existingIndex].state.pdfSearchQuery = nil
+            }
             activeSessionId = resource.id
             return ViewerOpenResult(activeSession: sessions[existingIndex], evictedSessionIds: [])
         }
 
         let initialState = ViewerStatePayload(
+            pdfPageIndex: max(0, initialPdfPageIndex ?? 0),
             webCurrentURLString: resource.kind == .web ? resource.urlString : nil,
-            hasActiveQuizOrForm: false
+            hasActiveQuizOrForm: false,
+            pdfSearchQuery: initialPdfSearchQuery
         )
         let newSession = ViewerSession(
             resource: resource,

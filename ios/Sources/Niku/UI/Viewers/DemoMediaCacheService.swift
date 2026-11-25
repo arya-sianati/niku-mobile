@@ -138,6 +138,7 @@ public enum DemoMediaCacheService {
                     1. Trace how state flows cleanly between pure Foundation models and SwiftUI presentation containers.
                     2. Verify that local completion checkboxes remain distinct from Brightspace LMS submission records.
                     3. Explain how offline cached materials inside Caches/NikuViewerCache can be reclaimed via Settings -> Clear Cache.
+                    4. Key Study Topics: \(resource.summary) — \(resource.bodyNotes)
 
                     Sample Reference Source: \(resource.urlString)
                     """

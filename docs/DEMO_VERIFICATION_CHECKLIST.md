@@ -1,6 +1,6 @@
 # Niku Demo Verification Checklist
 
-Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`main` @ `ec5b5ae`, `v0.1.0-demo`).
+Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.1` Universal Search & Spotlight on `feature/v0.2.1-universal-search`; `v0.1.0-demo` baseline on `main` @ `ec5b5ae`).
 
 ---
 
@@ -101,23 +101,43 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 8. Stage Closure Verification Status (`v0.1.0-demo` — `main` @ `ec5b5ae`)
+## 8. Universal Search & Spotlight (`v0.2.1`)
 
-- [ ] **Android Test Suite:** Verify `./gradlew test` passes **106** unit tests across **11** test suites with `0` failures (`testDebugUnitTest` and `testReleaseUnitTest`) across persistence, models, discussion tree builder, viewer pool, cache invalidation, and PR #5 activity filters.
-- [ ] **Android Native Build:** Verify `./gradlew assembleDebug` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**15,272,268 bytes**).
-- [ ] **iOS Test Suite (Linux):** Verify `swift test` runs **91** unit tests across **15** test suites with `0` failures on Linux host.
-- [ ] **iOS Native Build:** Verify `xtool dev build` compiles and packages `ios/xtool/Niku.app` (**13,524,775 bytes** total; arm64 binary **13,206,184 bytes**) targeting `iPhoneOS27.2.sdk` with `0` errors.
-- [ ] **Defensive List Snapshotting:** Confirm `DiscussionTreeBuilder` caches employ defensive copies (`ArrayList(replies)` on Android / value-typed arrays on iOS) preventing in-place mutations from bypassing cache invalidation.
-- [ ] **Project Owner Manual Physical-Device Testing (Recorded Separately):** Project owner manually verified current builds on physical iPhone and Android devices (backed by PR #5 physical device screenshots in `docs/screenshots/`), observing smooth functionality and performance without significant issues; recorded distinctly from formal automated profiling.
-- [ ] **Known Limitations & Outstanding Items:**
-  - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access.
-  - [ ] Deferred iOS `Planner` and `Updates` collapsible/frosted header refinements (currently using stable `.inline` + `.ultraThinMaterial`).
-  - [ ] **6** `#if os(iOS)` `ViewerManager` lifecycle runtime tests in `NikuTests.swift` compile under `xtool dev build` but remain unexecuted on Linux without an iOS Simulator/device.
-  - [ ] Formal quantitative hardware profiling (`dumpsys gfxinfo` / Perfetto frame distributions and Xcode Instruments / Jetsam measurements on current `ec5b5ae` code) remains outstanding.
+- [ ] **Scroll-Aligned Entry (`Home` & `Courses` Only):** Verify the full-width search bar appears below the `Home` and `Courses` headers at the top of scroll, smoothly transitions into a compact top-bar magnifying-glass icon when scrolled down (on `Courses`, left of the 3-dot term menu) without header overlap or layout shift, and restores when scrolled back to top. Verify **Planner**, **Updates**, and **Settings** have no search bar/icon.
+- [ ] **Full-Screen Overlay, Empty State & History:** Tap the search bar or compact icon to open the full-screen search overlay with keyboard focus. Before typing, verify **Recent Searches** (`<=10`), **Recently Opened** (`<=10`), and **Clear History** work and persist across relaunch (with zero suggested courses or upcoming-deadline panels, and no long-press actions).
+- [ ] **Category & Multi-Select Course Filters:** Verify all **7** category chips (`All`, `Courses`, `Activities`, `Content`, `Discussions`, `Updates`, `More`), Term filter, and Completion/Status filter. Open the **Courses** filter sheet (grouped by Current / Archived), toggle individual courses, test **Select All** / **Clear All**, and confirm **0 courses selected** renders an explicit `0 courses selected` empty state rather than falling back to all courses. Verify filters persist across `Close -> Reopen` in-session (including `0 courses selected`) and reset to default on cold launch.
+- [ ] **Offline Ranking, Typo Tolerance, NL Queries & Discussions:**
+  - Verify bidirectional course codes (`cs4120` matches `CS 4120`), NFD diacritic folding, and bounded typo tolerance (`<=3` chars require exact/prefix match, `4..6` allow 1 edit, `>=7` allow 2 edits).
+  - Verify deterministic local-timezone NL queries (`overdue`, `today`, `tomorrow`, `this week`, `next week`, `upcoming`, `unfinished`, `completed`, `unread`).
+  - Verify flat single-list ranking (no category sections/carousels), discussion threads/posts de-prioritized under `All` and ranked normally under `Discussions`, and tapping a discussion result opens the thread with ancestor branches auto-expanded and the matching reply highlighted.
+- [ ] **Offline PDF Text Search, Viewer Highlighting & Cache Invalidation:**
+  - Search a term inside a cached demo PDF (e.g., `eigenvalues`): verify a single result row appears with total multi-page occurrence count (e.g., `Page 1 · 3 matches`) and context snippet.
+  - Tap the result: verify the PDF viewer jumps directly to the matching page, displays word-level highlights (`PDFKit` on iOS; `pdfbox-android` `Canvas` boxes on Android), and shows the Prev/Next match bar (`1 / 3` parity) + `Clear` button.
+  - Clear viewer cache in **Settings -> Clear Cache**: verify PDF full-text index entries are purged while authorized title metadata remains searchable. Verify encrypted or image-only PDFs fall back gracefully to filename metadata search.
+- [ ] **Back Restoration & Light/Dark Parity:** Open any Search result (Task Detail, Course Detail, Discussion, PDF Viewer, External Event, Settings subpage), press Back, and confirm exact restoration of query, filters, ranked results, and scroll position; tap `Close` to return to the originating tab (`Home` or `Courses`). Re-check Search overlay, Course multi-select sheet, and PDF viewer highlights in both **Light** and **Dark** themes.
+- [ ] **Privacy Gates & Device Search Indexing (`Settings -> Device Search Indexing`):**
+  - Confirm `mustPostFirst` hidden replies, `requiresLockDownBrowser` exam instructions/bodies (and LockDown items from Spotlight/AppSearch allowlist), and restricted `classStatsPermitted = false` stats (`MATH 3010`, `MATH 2410`) are excluded.
+  - Toggle **Settings -> Device Search Indexing** off and on: verify it defaults to enabled (`true`), disabling purges `CoreSpotlight` (iOS) / `AppSearch` + `ShortcutManagerCompat` dynamic shortcuts (Android), and re-enabling rebuilds only the conservative non-sensitive title allowlist. *(Note: On Android, dynamic shortcuts surface on compatible API 25+ launchers while launcher-wide AppSearch surfacing depends on OEM launcher support; on iOS, on-device CoreSpotlight/PDFKit verification requires physical iOS hardware.)*
 
 ---
 
-## 9. UCM Institutional Demonstration & Authorization Verification Gate
+## 9. Verification Status (`v0.2.1` + `v0.1.0-demo` Baseline)
+
+- [ ] **Android Test Suite (`v0.2.1`):** Verify `cd android && ./gradlew test --rerun-tasks` passes **117** Debug + **117** Release unit tests across **12** suites (`0` failures, `0` warnings), including `UniversalSearchTest` (`11` tests).
+- [ ] **Android Native Build (`v0.2.1`):** Verify `cd android && ./gradlew assembleDebug --rerun-tasks` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M** / **33,672,523 bytes**), and verify Light/Dark UI on `Niku_Pixel8_API34` (API 34).
+- [ ] **iOS Test Suite (`v0.2.1`, Linux):** Verify `cd ios && swift test` runs **102** unit tests across **16** suites (`91` baseline + `11` in `UniversalSearchTests.swift`) with `0` failures on Linux host.
+- [ ] **iOS Native Build (`v0.2.1`):** Verify `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**15M** / **15,695,543 bytes** total; arm64 binary **15,376,952 bytes**) targeting `iPhoneOS27.2.sdk` with `0` errors and `0` warnings.
+- [ ] **`v0.1.0-demo` Baseline Preservation (`main` @ `ec5b5ae`):** Baseline tag `v0.1.0-demo` (`1cb22b7`) remains intact (`106` Android / `91` Linux Swift baseline tests, defensive `DiscussionTreeBuilder` list snapshotting, and project owner manual physical-device testing recorded in `docs/BUILD_RESULTS.md`).
+- [ ] **Known Limitations & Outstanding Items:**
+  - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access.
+  - [ ] Deferred iOS `Planner` and `Updates` collapsible/frosted header refinements (currently using stable `.inline` + `.ultraThinMaterial`).
+  - [ ] Physical iPhone runtime verification of `v0.2.1` (`CoreSpotlight` / `PDFKit` on-device behavior, iOS Spotlight UI screenshots) and the **6** `#if os(iOS)` `ViewerManager` lifecycle runtime tests in `NikuTests.swift` remain unexecuted on Linux without an iOS Simulator/device.
+  - [ ] Android launcher-wide `AppSearch` surfacing varies by OEM launcher (dynamic shortcuts surface on compatible API 25+ launchers).
+  - [ ] Formal quantitative hardware profiling (`dumpsys gfxinfo` / Perfetto frame distributions and Xcode Instruments / Jetsam measurements) remains outstanding.
+
+---
+
+## 10. UCM Institutional Demonstration & Authorization Verification Gate
 
 - [ ] **Zero Live LMS Calls:** Verify zero outbound network requests to `ucmo.brightspace.com` are initiated during demo presentation.
 - [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`demo-jordan-patel` / `UCM-DEMO-4092`, B.S. Computer Science & Mathematics) across Settings, Home header, and discussion replies.

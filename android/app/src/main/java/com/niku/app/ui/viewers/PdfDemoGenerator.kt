@@ -8,7 +8,13 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.niku.app.data.AcademicSnapshot
+import com.niku.app.model.ContentType
+import com.niku.app.model.CourseColorToken
 import com.niku.app.model.ViewerItem
+import com.niku.app.model.ViewerKind
+import com.niku.app.search.PdfBoxTextExtractor
+import com.niku.app.search.PdfSearchIndexCoordinator
 import java.io.File
 import java.io.FileOutputStream
 
@@ -27,6 +33,81 @@ object PdfDemoGenerator {
             dir.mkdirs()
         }
         return dir
+    }
+
+    /**
+     * Generates curated demo PDFs into cacheDir/niku_pdfs ONLY when invoked from UI startup
+     * (never from unit-test NikuStateHolder constructor) and ONLY when cacheClearedAtMillis == null.
+     * Extracts & indexes real disk PDF pages via PdfBoxTextExtractor into [pdfIndexCoordinator].
+     */
+    fun seedDemoLocalPdfsIfNeeded(
+        context: Context,
+        snapshot: AcademicSnapshot,
+        cacheClearedAtMillis: Long?,
+        pdfIndexCoordinator: PdfSearchIndexCoordinator
+    ) {
+        if (cacheClearedAtMillis != null) {
+            pdfIndexCoordinator.purgeAllBodies()
+            return
+        }
+        val extractor = PdfBoxTextExtractor(context)
+        val courseMap = snapshot.courses.associateBy { it.id }
+        val existingFiles = linkedMapOf<String, File>()
+
+        for (mod in snapshot.modules) {
+            val course = courseMap[mod.courseId]
+            val prefix = course?.code ?: "UCM"
+            val token = course?.defaultColorToken ?: CourseColorToken.COBALT
+            for (item in mod.items) {
+                if (item.type != ContentType.PDF) continue
+                val viewerItem = ViewerItem(
+                    id = "content:${item.id}",
+                    title = item.title,
+                    subtitle = "$prefix • ${item.durationOrPages}",
+                    kind = ViewerKind.PDF,
+                    courseColorToken = token,
+                    sourceReference = item.urlOrReference,
+                    summary = item.summary,
+                    pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") }
+                )
+                val file = ensureDemoPdfFile(context, viewerItem)
+                existingFiles[viewerItem.id] = file
+            }
+        }
+
+        for (task in snapshot.tasks) {
+            if (task.requiresLockDownBrowser) continue
+            val course = task.courseId?.let { courseMap[it] }
+            val prefix = task.courseCode ?: course?.code ?: "UCM"
+            val token = course?.defaultColorToken ?: CourseColorToken.COBALT
+            for (att in task.attachments) {
+                if (att.type != ContentType.PDF) continue
+                val viewerItem = ViewerItem(
+                    id = "att:${att.id}",
+                    title = att.title,
+                    subtitle = "$prefix • ${att.pagesOrDuration}",
+                    kind = ViewerKind.PDF,
+                    courseColorToken = token,
+                    sourceReference = att.reference,
+                    summary = att.summary,
+                    pdfPages = att.pdfPages.ifEmpty { listOf("${att.title}\n\n${att.summary}") }
+                )
+                val file = ensureDemoPdfFile(context, viewerItem)
+                existingFiles[viewerItem.id] = file
+            }
+        }
+
+        pdfIndexCoordinator.syncWithDiskFiles(existingFiles, extractor)
+    }
+
+    fun resolveCachedPdfFileIfExists(context: Context, item: ViewerItem): File? {
+        val pages = item.pdfPages.ifEmpty {
+            listOf("${item.title}\n\n${item.summary.ifBlank { "Sample UCM Demo Document" }}")
+        }
+        val safeId = item.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val contentHash = pages.joinToString("\n---\n").hashCode().toUInt().toString(16)
+        val outFile = File(cacheDirectory(context), "${safeId}_$contentHash.pdf")
+        return outFile.takeIf { it.exists() && it.length() > 0L }
     }
 
     fun ensureDemoPdfFile(context: Context, item: ViewerItem): File {

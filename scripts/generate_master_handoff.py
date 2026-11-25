@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Generator for NIKU_MASTER_HANDOFF.md
-Assembles the master technical, product, and stage-closure handoff document
-aligned with the v0.1.0-demo baseline on main (ec5b5ae).
+Assembles the master technical, product, and milestone handoff document
+for NIKU v0.2.1 (Universal Search & Spotlight) building on the v0.1.0-demo baseline (ec5b5ae).
 """
 
 import os
@@ -15,10 +15,10 @@ def build_section_1():
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Baseline Commit:** `ec5b5ae` (`Merge pull request #5 from arya-sianati/ui-modern-headers-and-activity-filter`)  
-> **Release Tag:** `v0.1.0-demo` (annotated tag `1cb22b7` on `main` @ `ec5b5ae`)  
-> **Current Date:** November 24, 2026  
-> **Status:** **Stage Closure Complete & Cross-Platform Verified** (PRs #1–#5 merged, offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline active (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
+> **Active Branch:** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`)  
+> **Stable Baseline Tag:** `v0.1.0-demo` (annotated tag `1cb22b7` on `main` @ `ec5b5ae`)  
+> **Current Date:** November 25, 2026  
+> **Status:** **v0.2.1 Universal Search & Spotlight Implemented & Cross-Platform Verified** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization and physical iOS hardware runtime verification for `CoreSpotlight` / `PDFKit`). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
 
 ---
 
@@ -133,7 +133,9 @@ def build_section_2():
 | **Planner: Calendar View** | Weekly 7-day swipe strip (`-12...12` weeks iOS / `-26..26` weeks Android); 2 collapsible sections (`Academic Tasks`, `External Events`). | **Fully Implemented** | Device & Automated | **No `Classes` section.** `External Events` combines external events + personal tasks (`courseId == nil`), collapsed by default. Resets to Today on fresh launch. |
 | **Planner: Personal Tasks** | Top-right Planner 3-dot menu opens New Task sheet (`Add Personal Task`; iOS also lists `Add External Event`); defaults Tomorrow 5:00 PM. | **Fully Implemented** | Device & Automated | Segregated from LMS tasks (`courseId == nil`); full deletion supported. |
 | **Updates Feed** | Segmented `All` vs `Unread` (defaults to `Unread` on fresh launch); grouped by `contentKey`. | **Fully Implemented** | Device & Automated | Expanding in-place does not mark read; opening group or item marks read and updates tab badge. |
-| **Settings: Customization** | Theme (`System`, `Light`, `Dark`), 8 course accent colors, Favorites, Notification/Reminder Preview, Clear Cache. | **Fully Implemented** | Device & Automated | Course color changes propagate instantly. Retains legacy `Auto-Hide Finished Classes Today` toggle (`autoHideFinishedClassesToday`). |
+| **Settings: Customization** | Theme (`System`, `Light`, `Dark`), 8 course accent colors, Favorites, Notification/Reminder Preview, Clear Cache, **Device Search Indexing** toggle (`true` by default). | **Fully Implemented** | Device & Automated | Course color changes propagate instantly. Disabling **Device Search Indexing** purges `CoreSpotlight` / `AppSearch` + dynamic shortcuts; re-enabling rebuilds allowlist. Retains legacy `autoHideFinishedClassesToday` toggle. |
+| **Universal Search (`v0.2.1`)** | Scroll-aligned bar -> header icon on Home & Courses; full-screen overlay; 7 categories; multi-select Courses (`0 courses selected` supported), Term & Status filters; offline ranking/typo/NL; PDF full-text search & viewer match highlights; Back restoration. | **Fully Implemented** | Android Emulator & Automated (`ios/` Linux + `xtool` build) | Pure-Foundation (`Core/Search/`) & Pure-Kotlin (`search/`) engines across 17 authorized types. Enforces `mustPostFirst`, `classStatsPermitted`, and `requiresLockDownBrowser` exclusions. `PDFKit` (iOS) / `pdfbox-android:2.0.27.0` (Android) page jump + Prev/Next (`1 / N`) + `Clear`. |
+| **Device Search (`v0.2.1`)** | iOS private on-device `CoreSpotlight` (`CSSearchableIndex`); Android `androidx.appsearch` (`LocalStorage` + API 31+ `PlatformStorage`) + `ShortcutManagerCompat` dynamic shortcuts; conservative title allowlist & deep-link validation. | **Implemented (Platform Limits Noted)** | Unit Tests & Build (iOS hardware pending) | Never exposes grades, notes, discussion bodies, PDF excerpts, or LockDown exams to OS search. iOS `CoreSpotlight`/`PDFKit` runtime pending physical iPhone; Android launcher-wide AppSearch surfacing depends on OEM launcher support (shortcuts surface on API 25+). |
 | **Telegram Minimized Dock** | Floating capsule above tab bar; **unlimited logical sessions** (`ViewerStackState` / `ViewerSessionManager`) with bounded rendering engines. | **Fully Implemented** | Device & Automated | Max 2 retained WebViews, eager iOS `AVPlayer` teardown, Android 4-page PDF bitmap reference cap. |
 | **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`; blocked pending UCM IT authorization. |
 
@@ -159,9 +161,16 @@ def build_section_2():
   4. `ANALYSIS`: Placed fourth. **Collapsed by default** (`isAnalyzeExpanded = false`). When expanded, displays category weights breakdown and score progression trend chart.
 
 #### 4. Discussion Hierarchy & Draft Persistence
-- **Navigation:** `CourseMoreTab` -> `CourseDiscussionsView` -> `DiscussionTopicDetailView` -> `DiscussionThreadDetailView` (plus direct routing from Course Activities / Updates).
+- **Navigation:** `CourseMoreTab` -> `CourseDiscussionsView` -> `DiscussionTopicDetailView` -> `DiscussionThreadDetailView` (plus direct routing from Course Activities / Updates / Search with `highlightedPostId` ancestor auto-expand and scroll).
 - **Reply Targeting:** Tapping "Reply" on a nested post displays a dismissible chip (`Replying to [Author]`). The parent branch uncollapses automatically. Tapping "Reply to thread" targets the thread root.
 - **Draft Safety:** Keystrokes update in-memory state synchronously (0 ms UI lag). JSON serialization and disk writes are debounced by 300 ms on background threads. Tab switches, thread navigation, composer dismissal, dock minimization, and app backgrounding flush pending drafts immediately. Discarding or submitting cancels pending writes and increments monotonic write tokens so stale writes never resurrect deleted drafts.
+
+#### 5. Universal Search, PDF Full-Text & Device Indexing (`v0.2.1`)
+- **Entry & Overlay Lifecycle:** Only **Home** and **Courses** expose the scroll-aligned search bar (`SearchEntryBar` / `InlineSearchBarTrigger`), collapsing smoothly to a compact top-bar magnifying-glass icon when scrolled (`Courses` places it left of the 3-dot term menu; iOS uses `.opacity`/`.allowsHitTesting`/`.accessibilityHidden` to prevent scroll layout shift). Opening Search launches a native full-screen overlay (`SearchOverlayView` / `SearchScreen`) above tabs and below pushed destinations. Tapping a result and pressing Back restores exact query, filters, ranked results, and scroll position; tapping `Close` returns to the originating tab.
+- **Session vs Persistent State:** `recentSearches` / `recentSearchQueries` (`<=10`), `recentlyOpenedItems` (`<=10`), and `spotlightIndexingEnabled` (default `true`) persist locally; session filters (7 categories, multi-select `Courses`, Term, Status) stay in memory across `Close -> Reopen` (including `0 courses selected` via `hasInitializedCourses` on iOS) and reset to defaults on cold launch.
+- **Offline Normalization, Typo Tolerance, NL & Ranking:** NFD diacritic folding, separator normalization, and bidirectional course-code tokenization (`cs4120` <-> `cs 4120`, `cs-4120`). Bounded OSA/Damerau-Levenshtein typo matching (`<=3`: 0 edits & `>=2`-char prefix only, `4..6`: max 1 edit, `>=7`: max 2 edits with opening char/transposition guard). Deterministic local-timezone NL parsing (`overdue`, `today`, `tomorrow`, `this week`, `next week`, `upcoming`, `unfinished`, `completed`, `unread`). 6-tier scoring de-prioritizes `DiscussionThread`/`DiscussionPost` by `-35` under `All` (removed under `Discussions` or explicit discussion keywords) and returns a single flat ranked list.
+- **PDF Full-Text Index, Viewer Parity & Invalidation:** Off-main-thread extraction via `PDFKit` (`PdfTextExtractor.swift`) on iOS and `com.tom-roush:pdfbox-android:2.0.27.0` (`PdfBoxTextExtractor.kt`, `CoordinateTextStripper`, `INDEX_SCHEMA_VERSION = 2`) on Android, persisted outside viewer cache directories (`Application Support/Niku/Search/niku_pdf_text_index_v1.json` on iOS; disk-keyed `(documentId, fileSize, modifiedAtMillis)` store outside `cacheDir/niku_pdfs` on Android). Returns 1 row per PDF with exact multi-page `totalOccurrences` matching viewer highlight counts (`1 / N` Prev/Next bar + `Clear`), word-level highlight boxes, and encrypted / no-extractable-text detection (filename-only fallback). Clearing cache (`Clear Cache`) or evicting/replacing a file invalidates/purges its full-text index while preserving authorized title metadata.
+- **Privacy Gates & Native Device Search:** Search enforces `mustPostFirst` (hides replies until student posts), `classStatsPermitted`, and `requiresLockDownBrowser` exam exclusions. OS device indexing (`CoreSpotlight` `CSSearchableIndex` on iOS; `androidx.appsearch:1.1.0-alpha03` `LocalStorage` + guarded API 31+ `PlatformStorage` and `ShortcutManagerCompat` dynamic shortcuts on Android) uses a conservative non-sensitive title allowlist excluding grades, personal notes, announcement/reply bodies, PDF excerpts, restricted stats, and `requiresLockDownBrowser` items (including linked `ContentItem`s). Deep-link launches (`onOpenURL` / `CSSearchableItemActionType` on iOS; `singleTop` + `onNewIntent` `ACTION_OPEN_SEARCH_URI` on Android) validate targets against live state and `mustPostFirst` before navigating.
 """
 
 
@@ -177,11 +186,11 @@ Niku bridges genuine platform minimalism with a recognizable, refined academic i
 
 ---
 
-### 3.2 Approved Current UI Baseline (`v0.1.0-demo`, Post-PR #5)
+### 3.2 Approved Current UI Baseline (`v0.2.1` on `v0.1.0-demo` Post-PR #5)
 
 > [!IMPORTANT]
-> **APPROVED UI BASELINE — PR #5 MERGED (`ec5b5ae`)**  
-> Performance phases `2B.2.1`–`2B.2.4` strictly preserved the Phase 2A UI freeze. Subsequently, **PR #5** (`679b742`, `8b15386`, `fb8a794`) implemented and verified the approved modern header and Course Activities filter refinements across both platforms.
+> **APPROVED UI BASELINE — PR #5 (`ec5b5ae`) + `v0.2.1` UNIVERSAL SEARCH**  
+> Performance phases `2B.2.1`–`2B.2.4` strictly preserved the Phase 2A UI freeze. **PR #5** (`679b742`, `8b15386`, `fb8a794`) delivered the modern header and Course Activities filter baseline. **v0.2.1** (`feature/v0.2.1-universal-search`) adds scroll-aligned Search entry on **Home** and **Courses** only, the full-screen Search overlay, PDF viewer match bar/highlights, and **Settings -> Device Search Indexing**, while keeping **Planner** (`PlannerView.swift` / `PlannerScreen.kt`), **Updates** (`UpdatesView.swift` / `UpdatesScreen.kt`), and the 5-tab navigation shell untouched.
 
 #### Current Platform UI Baseline Details:
 1. **Home Headers & Dashboard:**
@@ -244,25 +253,26 @@ def build_section_4():
 
 ```
 /home/arya/projects/niku-mobile/
-├── .git/                                # Git repository (main @ ec5b5ae, tag: v0.1.0-demo)
+├── .git/                                # Git repository (feature/v0.2.1-universal-search; main @ 18da17a; tag: v0.1.0-demo @ ec5b5ae)
 ├── env.sh                               # Unified environment activation script
 ├── README.md                            # Project overview, UI baseline & quickstart
-├── NIKU_MASTER_HANDOFF.md               # Generated master specification & closure document
+├── NIKU_MASTER_HANDOFF.md               # Generated master specification & handoff document
 ├── android/                             # Android Studio Project (Kotlin / Compose)
 │   ├── build.gradle.kts                 # Root Gradle build script
 │   ├── gradle/wrapper/gradle-wrapper.properties # Gradle 8.9 wrapper
-│   ├── gradle/libs.versions.toml        # Version Catalog (AGP 8.5.2, Kotlin 2.0.21, Compose BOM 2024.09.03)
+│   ├── gradle/libs.versions.toml        # Version Catalog (AGP 8.5.2, Kotlin 2.0.21, Compose BOM 2024.09.03,
+│   │                                    # pdfbox-android 2.0.27.0, androidx.appsearch 1.1.0-alpha03)
 │   └── app/
 │       ├── build.gradle.kts             # App build config (compileSdk 34, minSdk 24, targetSdk 34, jvmTarget 17)
 │       └── src/
 │           ├── main/
-│           │   ├── AndroidManifest.xml  # App manifest
+│           │   ├── AndroidManifest.xml  # App manifest (singleTop + search deep-link intent handling)
 │           │   └── java/com/niku/app/
-│           │       ├── MainActivity.kt                      # Single activity host & onPause/onStop flush hooks
+│           │       ├── MainActivity.kt                      # Single activity host, onNewIntent URI validation & flush hooks
 │           │       ├── model/
-│           │       │   ├── AcademicModels.kt                # Domain models & 8 CourseColorToken definitions
+│           │       │   ├── AcademicModels.kt                # Domain models, ViewerItem search fields & 8 CourseColorTokens
 │           │       │   ├── InstitutionConfig.kt             # UCM config & Demo Mode constants
-│           │       │   └── UserPreferences.kt               # Appearance, custom colors, filter & reminder prefs
+│           │       │   └── UserPreferences.kt               # Appearance, custom colors, search/Spotlight prefs & reminders
 │           │       ├── data/
 │           │       │   ├── AcademicDataProvider.kt          # Abstract provider interface & AcademicSnapshot
 │           │       │   ├── BrightspaceDropboxApi.kt         # Simulated Brightspace submission payload structures
@@ -270,25 +280,36 @@ def build_section_4():
 │           │       │   ├── PersistenceStore.kt              # SharedPreferences store ("niku_app_state")
 │           │       │   ├── PersistedStateCodec.kt           # JSON codec wrapper for PersistedAppState
 │           │       │   └── ReminderScheduler.kt             # Quiet-hours-aware deadline reminder planner
+│           │       ├── search/                              # v0.2.1 Universal Search, PDFBox & AppSearch/Shortcuts
+│           │       │   ├── SearchModels.kt                  # SearchCategory (7), SearchEntityKind (17), PdfWordBox, Allowlist
+│           │       │   ├── SearchNormalizer.kt              # NFD diacritic folding & bidirectional course-code tokenization
+│           │       │   ├── TypoTolerance.kt                 # Bounded OSA/Damerau-Levenshtein matching
+│           │       │   ├── NaturalLanguageParser.kt         # Local-timezone temporal & status modifier parser
+│           │       │   ├── SearchRanker.kt                  # 6-tier scoring, -35 discussion penalty & context snippets
+│           │       │   ├── PdfSearchIndexCoordinator.kt     # Disk-keyed PDF text/box index, match parity & invalidation
+│           │       │   ├── NikuSearchEngine.kt              # 17-type search, privacy gates, 0-courses & Spotlight allowlist
+│           │       │   ├── SearchDeepLinkValidator.kt       # Validates niku://search/<kind>/<id> & history targets
+│           │       │   ├── PdfBoxTextExtractor.kt           # Off-main-thread PDFBox text & word-box extraction
+│           │       │   └── NikuAppSearchManager.kt          # AppSearch (Local/API 31+ Platform) & ShortcutManagerCompat
 │           │       ├── state/
-│           │       │   ├── NikuStateHolder.kt               # Central state engine, 300ms draft debounce, taskDataVersion caches
-│           │       │   └── ViewerSessionManager.kt          # Unlimited logical viewer session stack
+│           │       │   ├── NikuStateHolder.kt               # Central state engine, Search session state & 300ms draft debounce
+│           │       │   └── ViewerSessionManager.kt          # Unlimited logical viewer stack + Search PDF jump updates
 │           │       ├── util/
 │           │       │   ├── DateMath.kt                      # Calendar day-key & deadline formatting helpers
 │           │       │   ├── JsonCodec.kt                     # Pure-Kotlin RFC 8259 JSON parser/serializer
 │           │       │   └── QuizBrowserAdapter.kt            # Quiz link & LockDown detection adapter
 │           │       └── ui/
-│           │           ├── NikuApp.kt                       # Root composable & NavigationBar host
+│           │           ├── NikuApp.kt                       # Root composable, SearchScreen overlay & NavigationBar host
 │           │           ├── theme/                           # Theme.kt & NikuIcons.kt
-│           │           ├── components/                      # CommonComponents.kt & ReminderPreviewSheet.kt
-│           │           ├── screens/                         # Home, Courses, CourseDetail (+5 tabs), Announcements,
-│           │           │                                    # Discussions (iterative DiscussionTreeBuilder), Planner,
-│           │           │                                    # Updates, Settings, TaskDetail
-│           │           └── viewers/                         # ViewerOverlay.kt, PdfViewerContent.kt (BoundedPdfPageCache=4),
-│           │                                                # PdfDemoGenerator.kt, VideoViewerContent.kt,
+│           │           ├── components/                      # CommonComponents.kt, ReminderPreviewSheet.kt, SearchUiComponents.kt
+│           │           ├── screens/                         # Home, Courses, SearchScreen, CourseDetail (+5 tabs),
+│           │           │                                    # Announcements, Discussions (iterative DiscussionTreeBuilder),
+│           │           │                                    # Planner, Updates, Settings, TaskDetail
+│           │           └── viewers/                         # ViewerOverlay.kt, PdfViewerContent.kt (match bar + Canvas boxes,
+│           │                                                # BoundedPdfPageCache=4), PdfDemoGenerator.kt, VideoViewerContent.kt,
 │           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
 │           │                                                # DocumentViewerContent.kt
-│           └── test/java/com/niku/app/                      # 106 JUnit tests across 11 test files:
+│           └── test/java/com/niku/app/                      # 117 JUnit tests across 12 test files:
 │               ├── AcademicDataTest.kt (5)
 │               ├── CourseDetailsAndMoreTest.kt (14)
 │               ├── Phase110Test.kt (3)
@@ -298,6 +319,7 @@ def build_section_4():
 │               ├── Phase2b2PersistenceTest.kt (8)
 │               ├── Phase2b2ViewerLifecycleTest.kt (15)
 │               ├── PlannerAndCalendarTest.kt (9)
+│               ├── UniversalSearchTest.kt (11)
 │               ├── UpdatesAndReminderTest.kt (2)
 │               └── ViewerSessionAndCacheTest.kt (6)
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
@@ -312,19 +334,32 @@ def build_section_4():
 │   │   │   ├── AcademicDataProvider.swift # AcademicDataProvider protocol, AcademicSnapshot & DemoAcademicRepository
 │   │   │   ├── BrightspaceSubmissionService.swift # Simulated Brightspace submission payload builder
 │   │   │   ├── InstitutionConfig.swift  # UCM tenant & Jordan Patel sample profile
-│   │   │   ├── NikuStore.swift          # @MainActor @Observable store, 300ms draft debounce, taskDataVersion memoization
+│   │   │   ├── NikuStore.swift          # @MainActor @Observable store, searchSession & 300ms draft debounce
 │   │   │   ├── Persistence.swift        # Application Support atomic JSON backend & PersistenceCoordinator actor
-│   │   │   ├── ViewerManager.swift      # Unlimited ViewerStackState & DiskCacheManager
+│   │   │   ├── ViewerManager.swift      # Unlimited ViewerStackState, DiskCacheManager & Search PDF payload
 │   │   │   ├── PlannerCalendarLogic.swift # Single-pass O(N) week day index & To-Do bucketing
 │   │   │   ├── CourseGradesLogic.swift  # Weighted grade math, 7 CourseActivityFilter cases & stats
-│   │   │   └── UpdatesReminderLogic.swift # Quiet hours & notification grouping
+│   │   │   ├── UpdatesReminderLogic.swift # Quiet hours & notification grouping
+│   │   │   └── Search/                  # v0.2.1 Pure-Foundation Search Engine
+│   │   │       ├── SearchModels.swift   # SearchCategory (7), SearchResult, SearchSessionState
+│   │   │       ├── TextNormalizer.swift # NFD folding & bidirectional course-code tokenization
+│   │   │       ├── TypoTolerance.swift  # Bounded OSA/Damerau-Levenshtein matching
+│   │   │       ├── NaturalLanguageParser.swift # Local-timezone NL temporal & status modifier parser
+│   │   │       ├── SnippetBuilder.swift # ~14-word context snippets with HighlightRange offsets
+│   │   │       ├── SearchRanking.swift  # 6-tier scoring, -35 discussion penalty & deduplication
+│   │   │       ├── PdfTextIndex.swift   # Disk-validated PDF text index outside Caches
+│   │   │       ├── SpotlightAllowlist.swift # Conservative Spotlight allowlist & DeepLinkValidator
+│   │   │       └── SearchEngine.swift   # 17-type search, security gates & 0-courses filtering
+│   │   ├── Platform/                    # v0.2.1 iOS Platform Adapters (#if canImport(...) && os(iOS))
+│   │   │   ├── PdfTextExtractor.swift   # PDFKit text extraction & encrypted/no-text detection
+│   │   │   └── SpotlightIndexer.swift   # CoreSpotlight (CSSearchableIndex) rebuild & purgeAll
 │   │   └── UI/
-│   │       ├── MainTabView.swift        # Native TabView host & floating dock container
+│   │       ├── MainTabView.swift        # Native TabView host, ZStack Search overlay & deep-link handlers
 │   │       ├── NavigationRouter.swift   # Tab routing & navigation state
 │   │       ├── DesignSystem.swift       # Course color tokens, typography, semantic styles
-│   │       ├── HomeView.swift           # Large-title Home dashboard
+│   │       ├── HomeView.swift           # Large-title Home dashboard & scroll-aligned SearchEntryBar
 │   │       ├── CoursesView.swift        # Term picker & course cards
-│   │       ├── CoursesListView.swift    # Course row & shortcut list components
+│   │       ├── CoursesListView.swift    # Course row, shortcut list & scroll-aligned SearchEntryBar
 │   │       ├── CourseDetailView.swift   # Inline toolbar header, 3-dot course menu & category bar
 │   │       ├── CourseOverviewView.swift # Grade standing, latest announcement, next 3 activities
 │   │       ├── CourseContentView.swift  # Module tree & file viewer links
@@ -332,21 +367,28 @@ def build_section_4():
 │   │       ├── CourseGradesView.swift   # 4-part grade layout
 │   │       ├── CourseMoreView.swift     # Dynamic course tools & checklists/surveys
 │   │       ├── CourseAnnouncementsView.swift # Announcements list & detail
-│   │       ├── CourseDiscussionsView.swift   # Forums, topics, threads, Equatable replies & composer
+│   │       ├── CourseDiscussionsView.swift   # Forums, topics, threads, Equatable replies & highlightedPostId
 │   │       ├── PlannerView.swift        # To-Do, -12...12 week strip & 2-section Calendar
 │   │       ├── AgendaSheets.swift       # New personal task & external event sheets
 │   │       ├── UpdatesView.swift        # Grouped notification center
-│   │       ├── SettingsView.swift       # Preferences, course colors & cache clear
+│   │       ├── SettingsView.swift       # Preferences, course colors, Device Search Indexing & cache clear
 │   │       ├── ReminderPreviewView.swift # Reminder schedule inspection sheet
 │   │       ├── TaskDetailView.swift     # Task details, submission & manual completion
 │   │       ├── TaskSubmissionComponents.swift # Attachment preview & submission controls
+│   │       ├── Search/                  # v0.2.1 Search SwiftUI Views
+│   │       │   ├── SearchEntryBar.swift # SearchScrollProbe, SearchEntryBar & CompactSearchToolbarButton
+│   │       │   ├── SearchResultRow.swift # Flat ranked result row with snippets & occurrence counts
+│   │       │   ├── SearchOverlayView.swift # Full-screen overlay, 7 chips, Courses multi-select & history
+│   │       │   └── SearchDestinationViews.swift # Settings & External Event Search destinations
 │   │       └── Viewers/
 │   │           ├── UnifiedViewerPresenter.swift # ViewerManager (@MainActor @Observable, #if os(iOS)), dock & modal
-│   │           ├── NativeViewerContentViews.swift # PDFKit, AVPlayer, and WKWebView views
+│   │           ├── NativeViewerContentViews.swift # PDFKit (+ match bar/highlights), AVPlayer & WKWebView views
 │   │           └── DemoMediaCacheService.swift   # Slide & video disk cache
 │   └── Tests/NikuTests/
-│       └── NikuTests.swift              # 15 @Suites, 97 @Tests (91 run on Linux; 6 #if os(iOS) runtime tests)
-├── docs/                                # 15 technical specifications, audits, demo docs & screenshots/
+│       ├── NikuTests.swift              # 15 @Suites, 97 @Tests (91 run on Linux; 6 #if os(iOS) runtime tests)
+│       └── UniversalSearchTests.swift   # 1 @Suite, 11 @Tests (v0.2.1 Universal Search & Spotlight)
+├── docs/                                # 16 technical specifications, audits, demo docs & screenshots/
+│   ├── NIKU_V0.2_MASTER_PRODUCT_SPEC.md # Approved v0.2.1–v0.2.6 product specification & evidence standard
 │   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
 │   ├── PERFORMANCE_BASELINE.md          # Phase 2B.1 diagnostics & 2B.2.1–2B.2.4 optimization records
 │   ├── DEMO_VERIFICATION_CHECKLIST.md   # Feature-by-feature QA verification checklist
@@ -557,7 +599,7 @@ adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
 source env.sh
 cd /home/arya/projects/niku-mobile/ios
 
-# Run Linux Swift unit tests (91 Foundation/Core tests; 6 #if os(iOS) tests excluded on Linux):
+# Run Linux Swift unit tests (102 Foundation/Core tests across 16 suites; 6 #if os(iOS) tests excluded on Linux):
 swift test
 
 # Build native Mach-O application bundle (compiles full iOS target including #if os(iOS) tests):
@@ -624,32 +666,35 @@ def build_section_6():
 ### Phase 3: UCM Demo Readiness & PR #5 UI Refinements (PRs #4–#5)
 - **Phase 3 — PR #4 (merge `2684ad4`, branch tip `c515bd6`, Nov 22, 2026):** UCM Demo Readiness & Institutional Authorization Preparation — authored `docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md`, `docs/UCM_DEMO_SCRIPT.md`, `docs/DEMO_DATA_CONSISTENCY_REPORT.md`, updated `docs/DEMO_VERIFICATION_CHECKLIST.md`, reconciled `Jordan Patel` @ UCM demo dataset, and captured Android emulator verification screenshots (`docs/screenshots/ucm_demo_*.png`).
 - **PR #5 (merge `ec5b5ae`, branch tip `fb8a794`, Nov 24, 2026):** Modern Headers & Activity Filter Menu — iOS Home `.large` collapsible title (`HomeView.swift`), Android bold `Home` heading and transparent `Planner`/`Updates` headers (`HomeScreen.kt`, `PlannerScreen.kt`, `UpdatesScreen.kt`), relocated all 7 Course Activities filters into the top-right 3-dot course options menu (shown on `Activities` tab only), temporarily retained iOS `Planner`/`Updates` `.inline` + `.ultraThinMaterial` segmented headers (`8b15386`), and captured 23 iOS/Android screenshots (`docs/screenshots/`).
-- **Stage Closure (`v0.1.0-demo`, Nov 24, 2026):** Verified zero unmerged commits across all 5 completed feature branches and deleted them locally and on `origin`, passed all cross-platform builds and unit tests cleanly on `main` @ `ec5b5ae`, and created/pushed annotated tag `v0.1.0-demo`.
+- **Stage Closure (`v0.1.0-demo`, Nov 24, 2026):** Verified zero unmerged commits across all 5 completed feature branches and deleted them locally and on `origin`, passed all cross-platform builds and unit tests cleanly on `main` @ `ec5b5ae`, created/pushed annotated tag `v0.1.0-demo`, and closed docs reconciliation on `main` @ `18da17a`.
+
+### Phase 4: v0.2.1 — Universal Search & Spotlight (`feature/v0.2.1-universal-search`)
+- **v0.2.1 Universal Search & Spotlight (Nov 25, 2026, `feature/v0.2.1-universal-search`):** Implemented native cross-platform offline Universal Search and device indexing per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
+  - **Entry & Navigation:** Scroll-aligned inline search bar -> compact top-bar icon on `Home` and `Courses` only (`HomeView.swift` / `CoursesListView.swift`, `HomeScreen.kt` / `CoursesScreen.kt`), native full-screen Search overlay (`SearchOverlayView.swift` / `SearchScreen.kt`), 1-step Back restoration of query/filters/results/scroll, and `Close` returning to origin tab.
+  - **Search Core & Filters:** 7 category chips, multi-select `Courses` sheet (`0 courses selected` preserved in-session via `hasInitializedCourses` on iOS; cold-launch reset on both platforms), Term & Completion/Status filters, NFD/course-code normalization, bounded OSA/Damerau-Levenshtein typo tolerance, deterministic local-timezone NL parsing, 6-tier ranking with `-35` discussion penalty under `All`, and Recent Searches/Opened (`<=10`) + `Clear History`.
+  - **PDF Full-Text Search & Viewer Highlighting:** `PDFKit` (`PdfTextExtractor.swift`) on iOS and `com.tom-roush:pdfbox-android:2.0.27.0` (`PdfBoxTextExtractor.kt` with `CoordinateTextStripper` word-level `PdfWordBox` bounds, `INDEX_SCHEMA_VERSION = 2`) on Android, exact multi-page occurrence parity (`1 / N` Prev/Next bar + `Clear`), and cache invalidation on `Clear Cache` or file eviction.
+  - **Privacy & Native Device Search:** Enforces `mustPostFirst`, `classStatsPermitted`, and `requiresLockDownBrowser` exclusions; iOS private `CoreSpotlight` (`CSSearchableIndex`) + deep-link validation; Android `androidx.appsearch:1.1.0-alpha03` (`LocalStorage` + guarded API 31+ `PlatformStorage`) + `ShortcutManagerCompat` dynamic shortcuts + `singleTop`/`onNewIntent` URI validation; `Settings -> Device Search Indexing` toggle (default `true`).
 """
 
 
 def build_section_7():
     return """
-## 7. Current Verified State (`v0.1.0-demo` on `main` @ `ec5b5ae`)
+## 7. Current Verified State (`v0.2.1` on `feature/v0.2.1-universal-search` + `v0.1.0-demo` Baseline)
 
-### 7.1 Verified Git HEAD, Tag & Branch Status
-- **Git Commit (`main`):** `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (`ec5b5ae`)
-- **Commit Message:** `Merge pull request #5 from arya-sianati/ui-modern-headers-and-activity-filter`
-- **Annotated Git Tag:** `v0.1.0-demo` (tag object `1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`, pushed to `origin`)
-  - Message: `"Niku Mobile internal demo baseline (post-PR #5, pre-UCM authorization)"`
-- **Branches (`git branch -a`):** `* main` and `remotes/origin/main` only. All 5 completed feature branches (`phase-2b2-2-viewer-lifecycle`, `phase-2b2-3-algorithmic-optimization`, `phase-2b2-4-performance-verification`, `phase-3-demo-readiness`, `ui-modern-headers-and-activity-filter`) were verified to have 0 unmerged commits and deleted locally and remotely.
-- **Working Tree:** `nothing to commit, working tree clean` (`stash@{0}` local backup from PR #5 verification left untouched).
+### 7.1 Verified Git Branch, Base & Tag Status
+- **Active Branch (`v0.2.1`):** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`).
+- **Baseline Release (`v0.1.0-demo`):** Annotated Git tag `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (`Merge pull request #5 from arya-sianati/ui-modern-headers-and-activity-filter`) remains intact on `main` (`stash@{0}` local backup also intact).
 
 ---
 
-### 7.2 Stage-Closure Build & Test Verification Results (`main` @ `ec5b5ae`)
+### 7.2 `v0.2.1` Build, Test & Emulator Verification Results (`feature/v0.2.1-universal-search`)
 
-All commands below were executed cleanly on `main` (`ec5b5ae`) after `source env.sh` on November 24, 2026:
+All commands below were executed sequentially after the final code edits under `source env.sh`:
 
-#### 1. Android Unit Tests (`./gradlew test`)
-- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew test` (and non-cached `./gradlew test --rerun-tasks`)
-- **Exit Code:** `0` (`19.749s` incremental UP-TO-DATE; `67.683s` full `--rerun-tasks`, 45/45 tasks executed)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **106 tests across 11 suites passed, 0 failures, 0 errors, 0 skipped** (`3.829s` debug XML sum; `3.656s` release XML sum):
+#### 1. Android Unit Tests & Debug APK (`./gradlew test --rerun-tasks assembleDebug --rerun-tasks`)
+- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks`
+- **Exit Code:** `0` (`BUILD SUCCESSFUL` in `36s`, `65` tasks executed, **0 Kotlin warnings**, `0` errors)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **117 Debug tests + 117 Release tests across 12 suites passed, 0 failures, 0 errors, 0 skipped**:
   - `com.niku.app.AcademicDataTest`: `5` tests
   - `com.niku.app.CourseDetailsAndMoreTest`: `14` tests
   - `com.niku.app.Phase110Test`: `3` tests
@@ -659,26 +704,28 @@ All commands below were executed cleanly on `main` (`ec5b5ae`) after `source env
   - `com.niku.app.Phase2b2PersistenceTest`: `8` tests
   - `com.niku.app.Phase2b2ViewerLifecycleTest`: `15` tests
   - `com.niku.app.PlannerAndCalendarTest`: `9` tests
+  - `com.niku.app.UniversalSearchTest`: `11` tests (`v0.2.1` search core, privacy/LockDown exclusions, PDF parity `3 == 3`, deep links, Spotlight/AppSearch allowlist)
   - `com.niku.app.UpdatesAndReminderTest`: `2` tests
   - `com.niku.app.ViewerSessionAndCacheTest`: `6` tests
+- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M** / **33,672,523 bytes**).
+- **Live Emulator Verification (`Niku_Pixel8_API34`, API 34):** Verified Light & Dark UI across Home/Courses search entry (top & scrolled), Recent Searches/Opened, `cs4120` ranking, Courses multi-select & `0 courses selected` banner, `eigenvalues` PDF search (`Page 1`, `3 matches`) -> viewer (`1 / 3` parity, tight word-level highlight boxes, Next), Back restoration, and untouched `Updates`/`Planner`.
 
-#### 2. Android Debug APK Build (`./gradlew assembleDebug`)
-- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew assembleDebug` (and `./gradlew assembleDebug --rerun-tasks`)
-- **Exit Code:** `0` (`2.696s` incremental UP-TO-DATE; `32.301s` full `--rerun-tasks`, 36/36 tasks executed)
-- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**15,272,268 bytes**)
-
-#### 3. iOS Linux Swift Unit Tests (`swift test`)
+#### 2. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
-- **Exit Code:** `0` (`21.142s` wall time: `19.14s` build + `1.582s` test run on `x86_64-unknown-linux-gnu`)
-- **Result:** **91 tests across 15 suites passed, 0 failures** (`XCTest` runner reported 0 tests; Swift Testing ran all 15 `@Suite`s).
-- **Platform-Gated Tests (`#if os(iOS)`):** **6 additional `@Test`s** inside `Phase2b2ViewerLifecycleTests` (`NikuTests.swift` lines 2428–2603: `testAVPlayerTeardownOnMinimize`, `testBoundedWebKitRetentionAndLRUEviction`, `testProtectActiveFormsFromEviction`, `testDuplicatePlayerAcquisitionObserverClearing`, `testNeverEvictsWhenAllSessionsAreProtected`, `testProtectsQuizCandidateFromEviction`) compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but do **not** execute under Linux `swift test`; they await execution on an iOS simulator or physical device (`97` `@Test`s total in `NikuTests.swift`).
+- **Exit Code:** `0` (`1.955s` on `x86_64-unknown-linux-gnu`)
+- **Result:** **102 tests across 16 suites passed, 0 failures** (`91` baseline tests across `15` `@Suite`s in `NikuTests.swift` + `11` new `@Test` cases in `UniversalSearchTests.swift`).
+- **Platform-Gated Tests & Adapters (`#if os(iOS)`):** The **6** `#if os(iOS)` `ViewerManager` lifecycle tests in `NikuTests.swift` and the iOS-only `PDFKit` (`PdfTextExtractor.swift`) and `CoreSpotlight` (`SpotlightIndexer.swift`) adapters compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but remain unexecuted on Linux pending physical iOS hardware or an iOS Simulator.
 
-#### 4. iOS Native Mach-O Build (`xtool dev build`)
+#### 3. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (`10.537s` wall time; `9.28s` build complete)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**13,524,775 bytes** directory total via `du -sb`)
-  - `Niku` executable: **13,206,184 bytes** (`Mach-O 64-bit arm64 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|PIE>`)
-  - `AppIcon.png`: `316,269 bytes` | `Info.plist`: `2,322 bytes`
+- **Exit Code:** `0` (`2.01s` build complete, `0` errors, `0` warnings)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**15M** / **15,695,543 bytes** directory total; `Niku` Mach-O arm64 executable **15,376,952 bytes**; `AppIcon.png` **316,269 bytes**; `Info.plist` **2,322 bytes**).
+
+---
+
+### 7.3 Preserved `v0.1.0-demo` Baseline Metrics (`main` @ `ec5b5ae`)
+- **Android Baseline (`v0.1.0-demo`):** `106` Debug + `106` Release unit tests across `11` suites (`0` failures), `app-debug.apk` (`15,272,268` bytes).
+- **iOS Baseline (`v0.1.0-demo`):** `91` Linux `swift test` cases across `15` suites (`0` failures) + `6` `#if os(iOS)` compiled tests, `Niku.app` (`13,524,775` bytes).
 """
 
 
@@ -785,30 +832,30 @@ def build_section_11():
     return """
 ## 11. Stage Closure, Known Limitations & Next Stage Readiness
 
-### 11.1 Stage Closure Summary (`v0.1.0-demo`)
-With PRs #1–#5 merged onto `main` at `ec5b5ae` and tagged **`v0.1.0-demo`**, the offline Demo Mode & Performance Optimization stage is **formally closed**:
-- All 4 performance optimization phases (**2B.2.1** persistence, **2B.2.2** viewer lifecycle bounding, **2B.2.3** $O(N)$ trees & memoization, **2B.2.4** regression audit), **Phase 3** UCM demo/authorization documentation, and **PR #5** UI header & 3-dot activity filter refinements are integrated and verified.
-- Cross-platform builds and automated Linux/JVM unit tests pass cleanly on `main` (`ec5b5ae`).
+### 11.1 Milestone & Baseline Summary (`v0.2.1` on `v0.1.0-demo` Baseline)
+- **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
+- **`v0.2.1` Universal Search & Spotlight (`feature/v0.2.1-universal-search`):** Adds native cross-platform offline search, PDF full-text extraction/highlighting, and privacy-gated device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), passing **117** Android Debug/Release unit tests (`12` suites), **102** Linux Swift tests (`16` suites), both native builds, and live Light/Dark Android emulator verification (`Niku_Pixel8_API34`).
 
 ---
 
 ### 11.2 Explicit Known Limitations & Outstanding Verification
-The following limitations are explicitly recorded at stage closure and must not be overstated as complete:
+The following limitations are explicitly recorded and must not be overstated as complete:
 
 1. **Pending UCM IT & Brightspace Authorization:**
    - Niku remains in **offline Demo Mode**. Live OAuth 2.0 PKCE authentication, approved Valence API scopes, and a non-production UCM Brightspace sandbox tenant have **not** yet been provisioned by UCM IT.
-2. **Deferred iOS `Planner` & `Updates` Header Refinement:**
+2. **Physical iPhone Runtime Verification Pending Hardware (`v0.2.1` + `#if os(iOS)` Tests):**
+   - While `ios` compiles cleanly (`xtool dev build` -> `Niku.app`, `15M`) and passes `102` Linux `swift test` cases, physical iPhone runtime verification of `v0.2.1`—including `CoreSpotlight` (`CSSearchableIndex`) indexing/deep-link launch, `PDFKit` on-device text extraction/highlighting, iOS Spotlight UI screenshots, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests (`NikuTests.swift`)—remains unexecuted on Linux and requires physical iOS hardware or an iOS Simulator.
+3. **Android Launcher-Wide `AppSearch` Surfacing:**
+   - `NikuAppSearchManager` writes allowlisted items to `androidx.appsearch` (`LocalStorage` and guarded API 31+ `PlatformStorage`, `1.1.0-alpha03` preserving `compileSdk = 34` / `minSdk = 24`) and publishes `ShortcutManagerCompat` dynamic shortcuts (`ACTION_OPEN_SEARCH_URI`). Dynamic shortcuts surface on compatible API 25+ launchers, whereas launcher-wide AppSearch universal search surfacing depends on OEM launcher support.
+4. **Deferred iOS `Planner` & `Updates` Header Refinement:**
    - Per PR #5 (`8b15386`), iOS `PlannerView.swift` and `UpdatesView.swift` temporarily retain `.navigationBarTitleDisplayMode(.inline)` with `.ultraThinMaterial` segmented headers. Collapsible large-title / frosted header alignment with `HomeView` is deferred to a future UI pass.
-3. **Unexecuted `#if os(iOS)` Runtime Tests on Linux Host:**
-   - `ios/Tests/NikuTests/NikuTests.swift` contains **6 `#if os(iOS)` tests** in `Phase2b2ViewerLifecycleTests` (lines 2428–2603) that test real `AVPlayer` teardown and `WKWebView` LRU eviction. While they compile and link cleanly in `xtool dev build` (`iPhoneOS27.2.sdk`), they **did not execute** during Linux `swift test` and still require execution on an iOS Simulator (macOS Xcode) or physical iOS device test runner.
-4. **Outstanding Formal Quantitative Hardware Profiling:**
-   - Formal quantitative hardware profiling (`dumpsys gfxinfo` / Perfetto frame-time captures on Android hardware/emulator and Xcode Instruments / live Jetsam memory profiling on iOS) has **not** been re-executed on the current post-`2B.2.4` / PR #5 (`ec5b5ae`) codebase. Section 8 metrics reflect Phase 2B.1 emulator baselines and Phase 2B.2.1–2B.2.3 unit/microbenchmark measurements.
+5. **Outstanding Formal Quantitative Hardware Profiling:**
+   - Formal quantitative hardware profiling (`dumpsys gfxinfo` / Perfetto frame-time captures on Android hardware/emulator and Xcode Instruments / live Jetsam memory profiling on iOS) has **not** been re-executed on the current codebase. Section 8 metrics reflect Phase 2B.1 emulator baselines and Phase 2B.2.1–2B.2.3 unit/microbenchmark measurements.
 
 ---
 
-### 11.3 Project Owner Manual Physical-Device Testing (Separate Record)
-- Distinct from the formal automated profiler runs noted above, the **project owner conducted manual interactive testing on physical iOS and Android devices** on the PR #5 baseline (evidenced by `docs/screenshots/physical_iphone_home.png` and `docs/screenshots/physical_device_home.png`).
-- **Observed Outcome:** Normal functional behavior across tabs, viewers, and interactions, with smooth perceived performance and **no significant functional or performance issues observed**.
+### 11.3 Project Owner Manual Physical-Device Testing (`v0.1.0-demo` Separate Record)
+- On the `v0.1.0-demo` PR #5 baseline (prior to `v0.2.1`), the **project owner conducted manual interactive testing on physical iOS and Android devices** (evidenced by `docs/screenshots/physical_iphone_home.png` and `docs/screenshots/physical_device_home.png`), observing smooth behavior without significant functional or performance issues. **Physical-device testing of `v0.2.1` on iPhone remains pending.**
 
 ---
 
@@ -852,25 +899,23 @@ def build_section_13():
 
 ### 13.1 Repository Summary
 - **Workspace:** `/home/arya/projects/niku-mobile`
-- **Active Git Branch:** `main`
-- **Baseline Commit:** `ec5b5ae` (`ec5b5ae73becf23eb9e529014fb2ee9cece4833d`)
-- **Release Tag:** `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`)
+- **Active Git Branch:** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`)
+- **Baseline Release Tag:** `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
 - **Package / Application ID:** `com.niku.app`
 
 ### 13.2 Key File & Artifact Locations
 - **Environment Script:** [`/home/arya/projects/niku-mobile/env.sh`](env.sh)
 - **Documentation Suite:** [`/home/arya/projects/niku-mobile/docs/`](docs/)
+- **v0.2 Master Spec:** [`/home/arya/projects/niku-mobile/docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`](docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md)
 - **Build Results:** [`/home/arya/projects/niku-mobile/docs/BUILD_RESULTS.md`](docs/BUILD_RESULTS.md)
 - **Performance Baseline:** [`/home/arya/projects/niku-mobile/docs/PERFORMANCE_BASELINE.md`](docs/PERFORMANCE_BASELINE.md)
 - **UCM Authorization Package:** [`/home/arya/projects/niku-mobile/docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md`](docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md)
-- **Android State Holder:** [`android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt`](android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt)
-- **Android WebView Pool:** [`android/app/src/main/java/com/niku/app/ui/viewers/WebViewPool.kt`](android/app/src/main/java/com/niku/app/ui/viewers/WebViewPool.kt)
-- **Android PDF Viewer:** [`android/app/src/main/java/com/niku/app/ui/viewers/PdfViewerContent.kt`](android/app/src/main/java/com/niku/app/ui/viewers/PdfViewerContent.kt)
-- **iOS Store Engine:** [`ios/Sources/Niku/Core/NikuStore.swift`](ios/Sources/Niku/Core/NikuStore.swift)
-- **iOS Viewer Stack:** [`ios/Sources/Niku/Core/ViewerManager.swift`](ios/Sources/Niku/Core/ViewerManager.swift)
-- **iOS Viewer Presenter:** [`ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift`](ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift)
-- **Android Debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (`15,272,268 bytes`)
-- **iOS App Bundle:** `ios/xtool/Niku.app` (`13,524,775 bytes` total; Mach-O arm64 binary `13,206,184 bytes`)
+- **Android State Holder & Search:** [`NikuStateHolder.kt`](android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt), [`NikuSearchEngine.kt`](android/app/src/main/java/com/niku/app/search/NikuSearchEngine.kt), [`NikuAppSearchManager.kt`](android/app/src/main/java/com/niku/app/search/NikuAppSearchManager.kt)
+- **Android WebView Pool & PDF Viewer:** [`WebViewPool.kt`](android/app/src/main/java/com/niku/app/ui/viewers/WebViewPool.kt), [`PdfViewerContent.kt`](android/app/src/main/java/com/niku/app/ui/viewers/PdfViewerContent.kt)
+- **iOS Store & Search Engine:** [`NikuStore.swift`](ios/Sources/Niku/Core/NikuStore.swift), [`SearchEngine.swift`](ios/Sources/Niku/Core/Search/SearchEngine.swift), [`SpotlightIndexer.swift`](ios/Sources/Niku/Platform/SpotlightIndexer.swift)
+- **iOS Viewer Stack & Presenter:** [`ViewerManager.swift`](ios/Sources/Niku/Core/ViewerManager.swift), [`UnifiedViewerPresenter.swift`](ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift)
+- **Android Debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (`33M` / `33,672,523` bytes)
+- **iOS App Bundle:** `ios/xtool/Niku.app` (`15M` / `15,695,543` bytes total; Mach-O arm64 binary `15,376,952` bytes)
 
 ### 13.3 Compact Technical Glossary
 - **Valence API:** D2L Brightspace's RESTful web API for learning management data exchange.
@@ -890,16 +935,16 @@ def build_section_14():
 | Document Domain | Coverage Level | Evidence & Verification Source |
 | :--- | :---: | :--- |
 | **Project Identity & Governance** | **Verified** | `InstitutionConfig.swift`, `InstitutionConfig.kt`, `README.md`, UCM docs |
-| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, and `v0.1.0-demo` UI |
-| **UI Baseline & PR #5 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `PlannerView`/`PlannerScreen`, `UpdatesView`/`UpdatesScreen`, `CourseDetail*`, `docs/screenshots/` |
-| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `DiscussionTreeBuilder`, `UnifiedViewerPresenter.swift`, `WebViewPool.kt`, `PdfViewerContent.kt` |
-| **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml`, `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` ZLP patch |
-| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (PRs #1–#5) & tag `v0.1.0-demo` |
-| **Current Build & Test State** | **Verified** | Android `106/11` suites (`./gradlew test`), `app-debug.apk` (`15,272,268` bytes); iOS `91/15` suites (`swift test`) + `6` `#if os(iOS)` tests compiled in `xtool dev build` (`Niku.app` `13,524,775` bytes) |
-| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, owner manual device testing noted separately from outstanding formal profiling |
+| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, and `v0.2.1` Universal Search & Spotlight |
+| **UI Baseline & PR #5 + v0.2.1 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `Planner*`/`Updates*` untouched |
+| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `Core/Search/`, `Platform/`, `com.niku.app.search`, `DiscussionTreeBuilder`, viewers |
+| **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
+| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`) / `18da17a` + `feature/v0.2.1-universal-search` |
+| **Current Build & Test State** | **Verified** | Android `117/12` suites (`./gradlew test`), `app-debug.apk` (`33M`), API 34 Light/Dark emulator; iOS `102/16` suites (`swift test`) + `xtool dev build` (`Niku.app` `15M`) |
+| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS hardware `CoreSpotlight`/`PDFKit` & Android OEM launcher caveats explicitly noted |
 
 ---
-**END OF MASTER HANDOFF SPECIFICATION — STAGE CLOSURE BASELINE `v0.1.0-demo` (`ec5b5ae`)**
+**END OF MASTER HANDOFF SPECIFICATION — `v0.2.1` UNIVERSAL SEARCH & SPOTLIGHT (`v0.1.0-demo` BASELINE PRESERVED)**
 """
 
 

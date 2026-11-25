@@ -55,19 +55,38 @@ public final class ViewerManager {
         self.cacheDirectoryURL = cacheDirectoryURL
     }
 
-    public func open(_ resource: ViewerResource) {
+    public func open(
+        _ resource: ViewerResource,
+        initialPdfPageIndex: Int? = nil,
+        initialPdfSearchQuery: String? = nil
+    ) {
         if let active = stack.activeSession, active.id != resource.id {
             releaseInactiveVideo(for: active.id)
         }
-        let result = stack.open(resource, at: Date())
+        let result = stack.open(
+            resource,
+            at: Date(),
+            initialPdfPageIndex: initialPdfPageIndex,
+            initialPdfSearchQuery: initialPdfSearchQuery
+        )
         for evictedId in result.evictedSessionIds {
             destroyRetainedResources(for: evictedId)
         }
     }
 
-    public func openContentItem(_ item: ContentItem, course: Course?, color: CourseColorToken?) {
+    public func openContentItem(
+        _ item: ContentItem,
+        course: Course?,
+        color: CourseColorToken?,
+        initialPdfPageIndex: Int? = nil,
+        initialPdfSearchQuery: String? = nil
+    ) {
         let resource = ViewerResource.from(contentItem: item, course: course, color: color)
-        open(resource)
+        open(
+            resource,
+            initialPdfPageIndex: initialPdfPageIndex,
+            initialPdfSearchQuery: initialPdfSearchQuery
+        )
     }
 
     public func openAttachment(_ attachment: ReferenceAttachment, course: Course?, color: CourseColorToken?) {

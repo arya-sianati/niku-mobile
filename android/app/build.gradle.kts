@@ -52,6 +52,10 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.pdfbox.android)
+    implementation(libs.androidx.appsearch)
+    implementation(libs.androidx.appsearch.local.storage)
+    implementation(libs.androidx.appsearch.platform.storage)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

@@ -16,6 +16,11 @@ struct NativePDFViewer: View {
     @State private var fileURL: URL?
     @State private var loadError: String?
     @State private var isTopToolbarVisible: Bool = true
+    @State private var activeSearchQuery: String = ""
+    @State private var currentMatchIndex: Int = 0
+    @State private var totalMatches: Int = 0
+    @State private var pdfHasNoExtractableText: Bool = false
+    @State private var pdfIsEncrypted: Bool = false
 
     var body: some View {
         Group {
@@ -39,10 +44,20 @@ struct NativePDFViewer: View {
                         PDFKitRepresentableView(
                             url: fileURL,
                             initialPageIndex: session.state.pdfPageIndex,
+                            searchQuery: activeSearchQuery,
+                            activeMatchIndex: currentMatchIndex,
                             onPageChange: { pageIndex, totalPages in
                                 viewerManager.updateState(for: session.id) { state in
                                     state.pdfPageIndex = pageIndex
                                     state.pdfTotalPages = max(1, totalPages)
+                                }
+                            },
+                            onSearchResultsChange: { total, isEncrypted, hasNoText in
+                                totalMatches = total
+                                pdfIsEncrypted = isEncrypted
+                                pdfHasNoExtractableText = hasNoText
+                                if currentMatchIndex >= max(1, total) {
+                                    currentMatchIndex = 0
                                 }
                             },
                             onScrollDirectionChange: { isScrollingDown in
@@ -56,6 +71,74 @@ struct NativePDFViewer: View {
                                 }
                             }
                         )
+
+                        if !activeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            HStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+
+                                Text(activeSearchQuery)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+
+                                Spacer()
+
+                                if pdfIsEncrypted {
+                                    Text("Encrypted PDF")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                } else if pdfHasNoExtractableText {
+                                    Text("No extractable text")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                } else if totalMatches == 0 {
+                                    Text("0 / 0")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text("\(min(currentMatchIndex + 1, totalMatches)) / \(totalMatches)")
+                                        .font(.caption2.weight(.bold))
+                                        .monospacedDigit()
+                                }
+
+                                Button {
+                                    guard totalMatches > 0 else { return }
+                                    currentMatchIndex = (currentMatchIndex - 1 + totalMatches) % totalMatches
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.caption.weight(.bold))
+                                        .frame(width: 28, height: 28)
+                                }
+                                .disabled(totalMatches == 0)
+                                .accessibilityLabel("Previous match")
+
+                                Button {
+                                    guard totalMatches > 0 else { return }
+                                    currentMatchIndex = (currentMatchIndex + 1) % totalMatches
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption.weight(.bold))
+                                        .frame(width: 28, height: 28)
+                                }
+                                .disabled(totalMatches == 0)
+                                .accessibilityLabel("Next match")
+
+                                Button("Clear") {
+                                    activeSearchQuery = ""
+                                    totalMatches = 0
+                                    currentMatchIndex = 0
+                                    viewerManager.updateState(for: session.id) { state in
+                                        state.pdfSearchQuery = nil
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(NikuTheme.accentBlue)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(.bar)
+                        }
 
                         HStack(spacing: 12) {
                             Label(
@@ -106,15 +189,22 @@ struct NativePDFViewer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: session.id) {
+        .task(id: "\(session.id)|\(session.state.pdfSearchQuery ?? "")") {
             loadError = nil
+            activeSearchQuery = session.state.pdfSearchQuery ?? ""
+            currentMatchIndex = 0
             do {
                 let url = try DemoMediaCacheService.demoPDFURL(
                     for: session.resource,
                     cacheDirectory: viewerManager.cacheDirectoryURL
                 )
                 fileURL = url
-                store.refreshDiskCacheSize()
+                if session.resource.id.hasPrefix("content:") {
+                    let contentId = String(session.resource.id.dropFirst("content:".count))
+                    store.handlePdfCached(contentItemId: contentId, courseId: session.resource.courseId, fileURL: url)
+                } else {
+                    store.refreshDiskCacheSize()
+                }
             } catch {
                 loadError = error.localizedDescription
             }
@@ -125,12 +215,20 @@ struct NativePDFViewer: View {
 struct PDFKitRepresentableView: UIViewRepresentable {
     let url: URL
     var initialPageIndex: Int = 0
+    var searchQuery: String = ""
+    var activeMatchIndex: Int = 0
     var onPageChange: @MainActor (Int, Int) -> Void = { _, _ in }
+    var onSearchResultsChange: @MainActor (Int, Bool, Bool) -> Void = { _, _, _ in }
     var onScrollDirectionChange: @MainActor (Bool) -> Void = { _ in }
     var onTap: @MainActor () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPageChange: onPageChange, onScrollDirectionChange: onScrollDirectionChange, onTap: onTap)
+        Coordinator(
+            onPageChange: onPageChange,
+            onSearchResultsChange: onSearchResultsChange,
+            onScrollDirectionChange: onScrollDirectionChange,
+            onTap: onTap
+        )
     }
 
     func makeUIView(context: Context) -> PDFView {
@@ -153,32 +251,109 @@ struct PDFKitRepresentableView: UIViewRepresentable {
         }
 
         context.coordinator.attach(to: pdfView)
+        context.coordinator.applySearch(query: searchQuery, activeIndex: activeMatchIndex, preferredPageIndex: initialPageIndex, in: pdfView)
         return pdfView
     }
 
     func updateUIView(_ uiView: PDFView, context: Context) {
         context.coordinator.onPageChange = onPageChange
+        context.coordinator.onSearchResultsChange = onSearchResultsChange
         context.coordinator.onScrollDirectionChange = onScrollDirectionChange
         context.coordinator.onTap = onTap
+        context.coordinator.applySearch(query: searchQuery, activeIndex: activeMatchIndex, preferredPageIndex: initialPageIndex, in: uiView)
     }
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onPageChange: @MainActor (Int, Int) -> Void
+        var onSearchResultsChange: @MainActor (Int, Bool, Bool) -> Void
         var onScrollDirectionChange: @MainActor (Bool) -> Void
         var onTap: @MainActor () -> Void
         private weak var pdfView: PDFView?
         private var offsetObserver: NSKeyValueObservation?
         nonisolated(unsafe) private var observer: NSObjectProtocol?
+        private var lastQuery: String = ""
+        private var lastActiveIndex: Int = -1
+        private var cachedMatches: [PDFSelection] = []
 
         init(
             onPageChange: @MainActor @escaping (Int, Int) -> Void,
+            onSearchResultsChange: @MainActor @escaping (Int, Bool, Bool) -> Void,
             onScrollDirectionChange: @MainActor @escaping (Bool) -> Void,
             onTap: @MainActor @escaping () -> Void
         ) {
             self.onPageChange = onPageChange
+            self.onSearchResultsChange = onSearchResultsChange
             self.onScrollDirectionChange = onScrollDirectionChange
             self.onTap = onTap
+        }
+
+        func applySearch(query: String, activeIndex: Int, preferredPageIndex: Int, in pdfView: PDFView) {
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let document = pdfView.document else { return }
+
+            if trimmed.isEmpty {
+                if !lastQuery.isEmpty || pdfView.highlightedSelections != nil {
+                    lastQuery = ""
+                    lastActiveIndex = -1
+                    cachedMatches = []
+                    pdfView.highlightedSelections = nil
+                    pdfView.setCurrentSelection(nil, animate: false)
+                    Task { @MainActor in
+                        onSearchResultsChange(0, false, false)
+                    }
+                }
+                return
+            }
+
+            if trimmed != lastQuery {
+                lastQuery = trimmed
+                lastActiveIndex = -1
+
+                let isEncrypted = document.isEncrypted && document.isLocked
+                var hasAnyText = false
+                for i in 0..<document.pageCount {
+                    if let s = document.page(at: i)?.string, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        hasAnyText = true
+                        break
+                    }
+                }
+
+                var matches = document.findString(trimmed, withOptions: [.caseInsensitive, .diacriticInsensitive])
+                if matches.isEmpty {
+                    let tokens = trimmed.split(separator: " ").map(String.init).filter { $0.count >= 2 }
+                    for token in tokens {
+                        matches.append(contentsOf: document.findString(token, withOptions: [.caseInsensitive, .diacriticInsensitive]))
+                    }
+                }
+
+                for selection in matches {
+                    selection.color = UIColor.systemYellow.withAlphaComponent(0.45)
+                }
+                cachedMatches = matches
+                pdfView.highlightedSelections = matches.isEmpty ? nil : matches
+
+                let count = matches.count
+                Task { @MainActor in
+                    onSearchResultsChange(count, isEncrypted, !isEncrypted && !hasAnyText)
+                }
+
+                if let firstTarget = matches.first(where: { sel in
+                    guard let page = sel.pages.first else { return false }
+                    return document.index(for: page) == preferredPageIndex
+                }) ?? matches.first {
+                    pdfView.go(to: firstTarget)
+                }
+                return
+            }
+
+            if activeIndex != lastActiveIndex, !cachedMatches.isEmpty {
+                lastActiveIndex = activeIndex
+                let clamped = min(max(0, activeIndex), cachedMatches.count - 1)
+                let sel = cachedMatches[clamped]
+                pdfView.setCurrentSelection(sel, animate: true)
+                pdfView.go(to: sel)
+            }
         }
 
         func attach(to pdfView: PDFView) {

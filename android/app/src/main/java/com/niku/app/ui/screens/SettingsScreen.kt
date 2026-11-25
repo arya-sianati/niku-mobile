@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -71,6 +73,7 @@ import com.niku.app.model.AppearanceMode
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.NotificationFilterMode
 import com.niku.app.model.TodoGrouping
+import com.niku.app.search.SearchSettingsDestination
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.DemoBadgeChip
 import com.niku.app.ui.components.GroupedSectionCard
@@ -107,22 +110,60 @@ fun SettingsScreen(
     var diskCacheBytes by remember {
         mutableLongStateOf(NikuCacheManager.computeLocalCacheBytes(context))
     }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(state.persisted.cacheClearedAtMillis, state.viewerManager.sessions.size) {
         diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
     }
 
+    LaunchedEffect(state.activeSettingsDestination) {
+        when (state.activeSettingsDestination) {
+            SearchSettingsDestination.APPEARANCE -> listState.animateScrollToItem(3)
+            SearchSettingsDestination.COURSE_COLORS -> {
+                listState.animateScrollToItem(3)
+                showCourseEditor = true
+            }
+            SearchSettingsDestination.REMINDERS -> {
+                listState.animateScrollToItem(5)
+                showReminderSheet = true
+            }
+            SearchSettingsDestination.CLEAR_CACHE -> {
+                listState.animateScrollToItem(7)
+                showClearCacheConfirm = true
+            }
+            SearchSettingsDestination.SPOTLIGHT_INDEXING -> listState.animateScrollToItem(8)
+            SearchSettingsDestination.DEMO_MODE -> listState.animateScrollToItem(9)
+            null -> Unit
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "settings-header") {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (state.activeSettingsDestination != null) {
+                    TextButton(
+                        onClick = { state.closeSettingsDestination() },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Back to Search")
+                    }
+                }
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
         }
 
         // 1. Student / Demo Profile
@@ -452,6 +493,13 @@ fun SettingsScreen(
         // 9. Privacy & Security
         item(key = "section-privacy") {
             SettingsSection(title = "Privacy & Security") {
+                SettingsSwitchRow(
+                    title = "Device Search Indexing",
+                    subtitle = "Index course titles and activities for Android AppSearch & shortcuts",
+                    checked = state.persisted.spotlightIndexingEnabled,
+                    onCheckedChange = { state.setSpotlightIndexingEnabled(it) }
+                )
+                SettingsDivider()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

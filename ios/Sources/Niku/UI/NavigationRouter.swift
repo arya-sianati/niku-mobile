@@ -70,8 +70,11 @@ public enum AppRoute: Hashable, Sendable {
     case courseDiscussions(courseId: String)
     case discussionTopic(courseId: String, topicId: String)
     case discussionThread(courseId: String, topicId: String, threadId: String)
+    case discussionThreadHighlighted(courseId: String, topicId: String, threadId: String, highlightedPostId: String)
     case taskDetail(taskId: String)
+    case externalEvent(eventId: String)
     case contentPreview(courseId: String, contentId: String)
     case courseCustomization
     case reminderPreview
+    case settingsDestination(SettingsDestination)
 }

@@ -228,6 +228,10 @@ fun ViewerOverlay(
                 ViewerKind.PDF -> PdfViewerContent(
                     item = viewer,
                     onUpdateItem = updater,
+                    pdfIndexCoordinator = state.pdfSearchIndexCoordinator,
+                    onPdfCached = { docId, file, extractor ->
+                        state.onPdfFileCached(docId, file, extractor)
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 ViewerKind.DOCUMENT -> DocumentViewerContent(

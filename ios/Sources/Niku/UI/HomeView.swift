@@ -6,6 +6,9 @@ public struct HomeView: View {
     @Binding public var selectedTab: AppTab
     @Binding public var path: NavigationPath
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isCompactSearchVisible: Bool = false
+
     public init(store: NikuStore, selectedTab: Binding<AppTab>, path: Binding<NavigationPath>) {
         self.store = store
         self._selectedTab = selectedTab
@@ -18,6 +21,15 @@ public struct HomeView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                SearchScrollProbe(coordinateSpaceName: "homeSearchScroll")
+
+                SearchEntryBar {
+                    store.openSearch(from: .home)
+                }
+                .opacity(isCompactSearchVisible ? 0 : 1)
+                .allowsHitTesting(!isCompactSearchVisible)
+                .accessibilityHidden(isCompactSearchVisible)
+
                 // 1. Welcome Hero Card (greeting, date, current time, and freshness indicator)
                 welcomeHeroCard
 
@@ -33,11 +45,37 @@ public struct HomeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .coordinateSpace(name: "homeSearchScroll")
+        .onPreferenceChange(SearchScrollOffsetPreferenceKey.self) { offset in
+            let shouldShowCompact = offset < -52
+            if shouldShowCompact != isCompactSearchVisible {
+                withAnimation(NikuMotion.gentle(reduceMotion: reduceMotion)) {
+                    isCompactSearchVisible = shouldShowCompact
+                }
+            }
+        }
         .refreshable {
             await store.synchronize(force: true)
         }
         .background(NikuTheme.groupedBackground)
         .navigationTitle("Home")
+        .toolbar {
+            if isCompactSearchVisible {
+                #if os(iOS)
+                ToolbarItem(placement: .topBarTrailing) {
+                    CompactSearchToolbarButton {
+                        store.openSearch(from: .home)
+                    }
+                }
+                #else
+                ToolbarItem(placement: .primaryAction) {
+                    CompactSearchToolbarButton {
+                        store.openSearch(from: .home)
+                    }
+                }
+                #endif
+            }
+        }
     }
 
     // MARK: - Sections

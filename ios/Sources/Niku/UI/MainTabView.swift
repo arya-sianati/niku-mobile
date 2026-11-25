@@ -1,10 +1,14 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if canImport(CoreSpotlight) && os(iOS)
+import CoreSpotlight
+#endif
 
 public struct MainTabView: View {
     @State private var store: NikuStore
     @State private var selectedTab: AppTab = .home
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @State private var viewerManager: ViewerManager
     #endif
@@ -14,6 +18,8 @@ public struct MainTabView: View {
     @State private var plannerPath = NavigationPath()
     @State private var updatesPath = NavigationPath()
     @State private var settingsPath = NavigationPath()
+    @State private var searchPath = NavigationPath()
+    @State private var deepLinkUnavailableAlert: (title: String, message: String)? = nil
 
     public init(store: NikuStore) {
         _store = State(initialValue: store)
@@ -79,11 +85,25 @@ public struct MainTabView: View {
                 store.flushPendingDrafts()
             }
 
-            // 2. Minimized viewer dock & discussion reply draft dock
-            // Floats as a native capsule cleanly above the native tab bar
+            // 2. Full-screen Universal Search Overlay (ZStack above TabView, owns searchPath)
+            if store.searchSession.isActive {
+                NavigationStack(path: $searchPath) {
+                    SearchOverlayView(
+                        store: store,
+                        searchPath: $searchPath,
+                        viewerManager: viewerManagerOrNil
+                    )
+                    .nikuRouteDestinations(store: store, viewerManager: viewerManagerOrNil)
+                }
+                .transition(reduceMotion ? .identity : .opacity)
+                .zIndex(10)
+            }
+
+            // 3. Minimized viewer dock & discussion reply draft dock
+            // Floats as a native capsule cleanly above the native tab bar (hidden while Search root is active)
             #if os(iOS)
             let hasMinimized = !viewerManager.stack.minimizedSessions.isEmpty
-            if store.activeDiscussionThreadId == nil && viewerManager.stack.activeSession == nil && hasMinimized {
+            if !store.searchSession.isActive && store.activeDiscussionThreadId == nil && viewerManager.stack.activeSession == nil && hasMinimized {
                 TelegramMinimizedViewerDock(
                     viewerManager: viewerManager,
                     store: store,
@@ -151,6 +171,66 @@ public struct MainTabView: View {
             store.flushPendingDrafts()
         }
         #endif
+        .task {
+            await store.seedDemoLocalPdfsIfNeeded()
+        }
+        .onOpenURL { url in
+            handleIncomingDeepLink(url.absoluteString)
+        }
+        #if canImport(CoreSpotlight) && os(iOS)
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
+                handleIncomingDeepLink(identifier)
+            }
+        }
+        #endif
+        .alert(
+            deepLinkUnavailableAlert?.title ?? "Item Unavailable",
+            isPresented: Binding(
+                get: { deepLinkUnavailableAlert != nil },
+                set: { if !$0 { deepLinkUnavailableAlert = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                deepLinkUnavailableAlert = nil
+            }
+        } message: {
+            Text(deepLinkUnavailableAlert?.message ?? "")
+        }
+    }
+
+    private func handleIncomingDeepLink(_ identifierOrURL: String) {
+        if store.searchSession.isActive {
+            searchPath = NavigationPath()
+            store.closeSearch()
+        }
+        switch store.resolveDeepLink(identifierOrURL) {
+        case .route(let tab, let route):
+            selectedTab = tab
+            switch tab {
+            case .home:
+                homePath = NavigationPath()
+                homePath.append(route)
+            case .courses:
+                coursesPath = NavigationPath()
+                coursesPath.append(route)
+            case .planner:
+                plannerPath = NavigationPath()
+                plannerPath.append(route)
+            case .updates:
+                updatesPath = NavigationPath()
+                updatesPath.append(route)
+            case .settings:
+                settingsPath = NavigationPath()
+                settingsPath.append(route)
+            }
+        case .gatedPostFirst(let courseId, let topicId):
+            selectedTab = .courses
+            coursesPath = NavigationPath()
+            coursesPath.append(AppRoute.discussionTopic(courseId: courseId, topicId: topicId))
+        case .unavailable(let title, let message):
+            deepLinkUnavailableAlert = (title, message)
+        }
     }
 
     #if os(iOS)
@@ -248,6 +328,14 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 DiscussionTopicView(store: store, courseId: courseId, topicId: topicId)
             case .discussionThread(let courseId, let topicId, let threadId):
                 DiscussionThreadView(store: store, courseId: courseId, topicId: topicId, threadId: threadId)
+            case .discussionThreadHighlighted(let courseId, let topicId, let threadId, let highlightedPostId):
+                DiscussionThreadView(
+                    store: store,
+                    courseId: courseId,
+                    topicId: topicId,
+                    threadId: threadId,
+                    highlightedPostId: highlightedPostId
+                )
             case .taskDetail(let taskId):
                 #if os(iOS)
                 TaskDetailView(
@@ -275,6 +363,8 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 #else
                 TaskDetailView(store: store, taskId: taskId)
                 #endif
+            case .externalEvent(let eventId):
+                SearchExternalEventDetailView(store: store, eventId: eventId)
             case .contentPreview(let courseId, let contentId):
                 #if os(iOS)
                 ContentItemPreviewView(
@@ -298,6 +388,8 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 CourseCustomizationView(store: store)
             case .reminderPreview:
                 ReminderPreviewView(store: store)
+            case .settingsDestination(let destination):
+                SearchSettingsDestinationView(store: store, destination: destination)
             }
         }
     }

@@ -695,6 +695,7 @@ private fun DiscussionThreadDetailView(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var collapsedReplyIds by remember { mutableStateOf(setOf<String>()) }
+    val highlightedPostId = state.highlightedDiscussionPostId
 
     // Replying to specific post target
     var replyingToTarget by remember { mutableStateOf<ReplyTarget?>(null) }
@@ -705,6 +706,26 @@ private fun DiscussionThreadDetailView(
             val reply = replies.firstOrNull { it.id == targetId }
             if (reply != null) {
                 replyingToTarget = ReplyTarget(reply.id, reply.authorName)
+            }
+        }
+    }
+
+    LaunchedEffect(highlightedPostId, replies) {
+        if (highlightedPostId != null) {
+            // Ensure collapsed ancestors of highlighted reply are expanded before scrolling
+            val byId = replies.associateBy { it.id }
+            val ancestors = mutableSetOf<String>()
+            var cur = byId[highlightedPostId]?.parentReplyId
+            while (cur != null && ancestors.add(cur)) {
+                cur = byId[cur]?.parentReplyId
+            }
+            if (ancestors.isNotEmpty()) {
+                collapsedReplyIds = collapsedReplyIds - ancestors
+            }
+            val tree = DiscussionTreeBuilder.buildReplyTree(replies, collapsedReplyIds - ancestors, thread.id)
+            val idx = tree.indexOfFirst { it.reply.id == highlightedPostId }
+            if (idx >= 0) {
+                listState.animateScrollToItem((idx + 3).coerceAtLeast(0))
             }
         }
     }
@@ -999,6 +1020,7 @@ private fun DiscussionThreadDetailView(
                         accent = accent,
                         isDark = isDark,
                         isLocked = topic.isLocked,
+                        isHighlighted = node.reply.id == highlightedPostId,
                         isCollapsed = node.reply.id in collapsedReplyIds,
                         onToggleCollapse = {
                             collapsedReplyIds = if (node.reply.id in collapsedReplyIds) {
@@ -1564,6 +1586,7 @@ private fun NestedReplyCard(
     accent: androidx.compose.ui.graphics.Color,
     isDark: Boolean,
     isLocked: Boolean,
+    isHighlighted: Boolean = false,
     isCollapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onReplyToThis: (DiscussionPostReply) -> Unit
@@ -1592,8 +1615,11 @@ private fun NestedReplyCard(
         Surface(
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            color = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = if (isHighlighted) 1.5.dp else 0.5.dp,
+                color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),

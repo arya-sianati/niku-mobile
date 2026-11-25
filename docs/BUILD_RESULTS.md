@@ -4,7 +4,56 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Stage Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
+## 1. Current Milestone (`v0.2.1` — Universal Search & Spotlight on `feature/v0.2.1-universal-search`)
+
+- **Branch & Base:** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`; preserves `v0.1.0-demo` annotated tag `1cb22b7` on `ec5b5ae` intact).
+- **Toolchain & New Dependencies:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` while adding `com.tom-roush:pdfbox-android:2.0.27.0` and `androidx.appsearch:{appsearch,appsearch-local-storage,appsearch-platform-storage}:1.1.0-alpha03`; preserves SwiftPM `swift-tools-version: 6.0`, `.iOS(.v17)`, and `xtool` targeting `iPhoneOS27.2.sdk` (using system `PDFKit` and `CoreSpotlight` on iOS).
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **Android Unit Tests & Debug APK (Clean Rerun)** | `cd android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks` | `0` | `36s` (`65` tasks executed, **0** Kotlin warnings, `0` errors) | `testDebugUnitTest`: **117 tests / 12 suites passed**; `testReleaseUnitTest`: **117 tests / 12 suites passed** (`0` failures/errors/skipped)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M** / **33,672,523 bytes**) |
+| **iOS Linux Swift Tests** | `cd ios && swift test` | `0` | `1.955s` (`x86_64-unknown-linux-gnu`) | **102 tests / 16 suites passed** (`0` failures). Excludes **6** `#if os(iOS)` `ViewerManager` lifecycle tests and `#if canImport(PDFKit/CoreSpotlight) && os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `cd ios && xtool dev build` | `0` | `2.01s` (`0` errors, `0` warnings) | `ios/xtool/Niku.app` (**15M** / **15,695,543 bytes** dir total: `Niku` arm64 executable **15,376,952 bytes**, `AppIcon.png` **316,269 bytes**, `Info.plist` **2,322 bytes**) |
+
+### Android Unit Test Suite Breakdown (`117` tests in `12` suites)
+
+Verified in `android/app/build/test-results/testDebugUnitTest/*.xml` and `testReleaseUnitTest/*.xml` (zero `androidTest` instrumented tests on disk):
+1. `AcademicDataTest` (`5`)
+2. `CourseDetailsAndMoreTest` (`14`)
+3. `Phase110Test` (`3`)
+4. `Phase17AndroidTest` (`9`)
+5. `Phase18AndroidTest` (`15`)
+6. `Phase2b23AlgorithmicOptimizationTest` (`20`)
+7. `Phase2b2PersistenceTest` (`8`)
+8. `Phase2b2ViewerLifecycleTest` (`15`)
+9. `PlannerAndCalendarTest` (`9`)
+10. `UniversalSearchTest` (`11`) — normalization, bounded typo tolerance, NL temporal/status queries, 6-tier ranking & discussion penalty, `mustPostFirst` / `classStatsPermitted` / `requiresLockDownBrowser` exclusions, multi-select `0 courses selected`, PDF index invalidation & occurrence-count parity (`3 == 3`), deep-link validation, and Spotlight/AppSearch allowlist exclusions (`activity:task-math3010-exam2` excluded)
+11. `UpdatesAndReminderTest` (`2`)
+12. `ViewerSessionAndCacheTest` (`6`)
+
+### iOS Test Coverage Note (`102` Executed on Linux + `6` `#if os(iOS)` Unexecuted)
+
+- **Executed & Passed on Linux (`102` / `16` suites):** All `91` baseline tests across `15` `@Suite` blocks in `ios/Tests/NikuTests/NikuTests.swift` **plus `11` new `@Test` cases** in `ios/Tests/NikuTests/UniversalSearchTests.swift` (`@Suite("v0.2.1 Universal Search & Spotlight Tests")`), covering normalization, bounded typo tolerance, NL queries, ranking & discussion penalty, PDF index metadata & disk reconciliation/invalidation, security/privacy gates, conservative `SpotlightAllowlist` & `DeepLinkValidator`, and in-session `0 courses selected` persistence across `Close -> Reopen`.
+- **Compiled Only — Unexecuted on Linux (`6` `#if os(iOS)` tests + iOS Platform Frameworks):** The `6` `#if os(iOS)` tests in `Phase2b2ViewerLifecycleTests` (`NikuTests.swift`) and the iOS-only `PDFKit` (`PdfTextExtractor.swift`) and `CoreSpotlight` (`SpotlightIndexer.swift`) adapters compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but do **not** execute on Linux.
+
+### Live Android Emulator Verification (`Niku_Pixel8_API34`, API 34 — Light & Dark)
+
+Verified live on `Niku_Pixel8_API34` (API 34) after the final APK rebuild (`33M`):
+- **Home & Courses Search Entry:** Top-of-scroll `InlineSearchBarTrigger` collapsing cleanly into the top-bar search icon on scroll (`CoursesScreen` places the search icon left of the 3-dot term menu), with zero header overlap or layout shift in Light and Dark modes.
+- **Full-Screen Search & Filters:** Recent Searches / Recently Opened / `Clear History`; `cs4120` course-code tokenization ranking; `Courses` multi-select sheet (Current/Archived, `Select All` / `Clear All`, explicit `0 courses selected` banner); Dark mode search & course filter chips.
+- **PDF Full-Text Search & Highlight Parity:** Searching `eigenvalues` returns 1 row for the PDF showing `Page 1 (3 matches)` and context snippet; tapping opens `PdfViewerContent` directly to Page 1 with exact `1 / 3` match bar parity, tight word-level `Canvas` highlight boxes, and working Prev/Next navigation; Android System Back restores exact query, filters, ranked results, and scroll position; **Updates** and **Planner** remain untouched.
+
+### Honest Platform Capabilities & Unexecuted Checks (`v0.2.1`)
+
+1. **Physical iPhone Runtime Verification Pending Hardware:** `xtool dev build` and Linux `swift test` pass (`0` errors, `0` warnings), but physical iPhone runtime execution—including `CoreSpotlight` indexing/tapping (`CSSearchableIndex`), `PDFKit` extraction/highlighting, the **6** `#if os(iOS)` `ViewerManager` lifecycle tests, and iOS Spotlight UI screenshots—remains unexecuted on Linux until tested on physical iOS hardware or an iOS Simulator.
+2. **Android Launcher-Wide AppSearch Surfacing:** `NikuAppSearchManager` writes to `AppSearch` `LocalStorage` and guarded API 31+ `PlatformStorage` plus `ShortcutManagerCompat` dynamic shortcuts (`ACTION_OPEN_SEARCH_URI`). Dynamic shortcuts surface on compatible API 25+ launchers, whereas launcher-wide AppSearch universal search surfacing depends on OEM launcher support.
+3. **Carried Forward from `v0.1.0-demo`:** Pending UCM IT Brightspace OAuth 2.0 / Valence API authorization (`Demo Mode` only), deferred iOS `Planner`/`Updates` collapsible/frosted header polish, and formal post-optimization hardware profiling (`dumpsys gfxinfo` / Perfetto / Instruments).
+
+---
+
+## 2. Release Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
 
 - **Repository & Release Baseline:** `main` @ `ec5b5ae73becf23eb9e529014fb2ee9cece4833d`, tagged **`v0.1.0-demo`** (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`, annotated internal demo baseline; PRs #1–#5 merged, all completed feature branches cleaned up).
 - **Toolchain Baseline:** Gradle `8.9`, Android Gradle Plugin `8.5.2`, Kotlin `2.0.21`, `compileSdk 34`, `minSdk 24`; SwiftPM / `xtool` targeting `iPhoneOS27.2.sdk` (Apple arm64 Mach-O) + Linux `swift test` (`x86_64-unknown-linux-gnu`).
@@ -64,7 +113,7 @@ Separate from formal automated benchmarks and profiling runs, the project owner 
 
 ---
 
-## 2. Historical Milestone 3B: Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`
+## 3. Historical Milestone 3B: Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`
 
 Verified sequentially on `main` (`baced78`, clean working tree) with physical iPhone hardware deployment and desktop preview, Android emulator verification, and approved final UI corrections:
 
@@ -123,7 +172,7 @@ Verified sequentially on `main` (`baced78`, clean working tree) with physical iP
 
 ---
 
-## 3. Historical Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
+## 4. Historical Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
 
 Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0–P2 polish and cross-platform parity updates:
 
@@ -167,7 +216,7 @@ Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0
 
 ---
 
-## 4. Historical Milestone 2: Phases A–E (Post-Fix `main` @ `9b705f5`)
+## 5. Historical Milestone 2: Phases A–E (Post-Fix `main` @ `9b705f5`)
 
 Verified sequentially on `main` (`9b705f5`, clean working tree) after Phase E QA fixes:
 
@@ -205,7 +254,7 @@ Verified sequentially on `main` (`9b705f5`, clean working tree) after Phase E QA
 
 ---
 
-## 5. Historical Baseline: Milestones 1A–1C.2 (Initial PoC & Physical Hardware Tests)
+## 6. Historical Baseline: Milestones 1A–1C.2 (Initial PoC & Physical Hardware Tests)
 
 The records below document the Milestone 1A build proof of concept and the last completed physical handset deployments (Milestones 1B and 1C / 1C.2).
 

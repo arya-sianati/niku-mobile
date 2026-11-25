@@ -547,5 +547,7 @@ data class ViewerItem(
     val threadId: String? = null,
     val replyTargetId: String? = null,
     val replyTargetAuthor: String? = null,
-    val draftText: String = ""
+    val draftText: String = "",
+    val pdfSearchQuery: String? = null,
+    val pdfSearchJumpTrigger: Int = 0
 )
