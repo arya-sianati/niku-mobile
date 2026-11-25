@@ -555,6 +555,35 @@ struct PhaseCTests {
         #expect(exams.allSatisfy { $0.type == .exam })
     }
 
+    @Test("Course Activities filter supports all 7 filters: all, incomplete, assignments, discussions, quizzes, exams, projects")
+    func testCourseActivitiesFilterMenuAllSevenCases() {
+        let ref = makeReferenceDate(hour: 12, minute: 0)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: ref)
+
+        #expect(CourseActivityFilter.allCases.count == 7)
+
+        let all = store.courseActivities(forCourseId: "cs4120", filter: .all)
+        #expect(!all.isEmpty)
+
+        let incomplete = store.courseActivities(forCourseId: "cs4120", filter: .incomplete)
+        #expect(incomplete.allSatisfy { !$0.isCompletedForPlanner })
+
+        let assignments = store.courseActivities(forCourseId: "cs4120", filter: .assignments)
+        #expect(assignments.allSatisfy { $0.type == .assignment })
+
+        let discussions = store.courseActivities(forCourseId: "cs4120", filter: .discussions)
+        #expect(discussions.allSatisfy { $0.type == .discussion })
+
+        let quizzes = store.courseActivities(forCourseId: "cs4300", filter: .quizzes)
+        #expect(quizzes.allSatisfy { $0.type == .quiz })
+
+        let exams = store.courseActivities(forCourseId: "math3010", filter: .exams)
+        #expect(exams.allSatisfy { $0.type == .exam })
+
+        let projects = store.courseActivities(forCourseId: "cs4120", filter: .projects)
+        #expect(projects.allSatisfy { $0.type == .project })
+    }
+
     @Test("Grades statuses, Analyze trend points, and permitted vs restricted class stats")
     func testGradesAndRestrictedClassStats() {
         let ref = makeReferenceDate(hour: 12, minute: 0)

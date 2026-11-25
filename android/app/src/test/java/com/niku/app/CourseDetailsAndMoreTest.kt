@@ -65,6 +65,35 @@ class CourseDetailsAndMoreTest {
     }
 
     @Test
+    fun courseActivitiesFilterMenuSupportsAllSevenFilters() {
+        val store = InMemoryPersistenceStore()
+        val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
+
+        assertEquals(7, ActivityFilter.entries.size)
+
+        val all = state.activitiesForCourse("cs-4120", ActivityFilter.ALL)
+        assertTrue(all.isNotEmpty())
+
+        val incomplete = state.activitiesForCourse("cs-4120", ActivityFilter.INCOMPLETE)
+        assertTrue(incomplete.all { !state.isTaskFinishedInPlanner(it) })
+
+        val assignments = state.activitiesForCourse("cs-4120", ActivityFilter.ASSIGNMENTS)
+        assertTrue(assignments.all { it.kind == TaskKind.ASSIGNMENT })
+
+        val discussions = state.activitiesForCourse("cs-4120", ActivityFilter.DISCUSSIONS)
+        assertTrue(discussions.all { it.kind == TaskKind.DISCUSSION })
+
+        val quizzes = state.activitiesForCourse("cs-4300", ActivityFilter.QUIZZES)
+        assertTrue(quizzes.all { it.kind == TaskKind.QUIZ })
+
+        val exams = state.activitiesForCourse("math-3010", ActivityFilter.EXAMS)
+        assertTrue(exams.all { it.kind == TaskKind.EXAM })
+
+        val projects = state.activitiesForCourse("cs-4120", ActivityFilter.PROJECTS)
+        assertTrue(projects.all { it.kind == TaskKind.PROJECT })
+    }
+
+    @Test
     fun gradesShowAllGradableStatusesAndEnforceRestrictedClassStats() {
         val store = InMemoryPersistenceStore()
         val state = NikuStateHolder(DemoAcademicRepository(timeZone = tz), store, FixedClock(wednesday1300), tz)
