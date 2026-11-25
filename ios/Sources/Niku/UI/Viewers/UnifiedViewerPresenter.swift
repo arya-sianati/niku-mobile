@@ -614,6 +614,7 @@ struct UnifiedViewerOverlay: View {
             floatingTopBar
         }
         .background(Color(.systemBackground))
+        .background(ViewerSheetTransitionBridge())
         .onAppear {
             isChromeVisible = true
         }
@@ -651,11 +652,11 @@ struct UnifiedViewerOverlay: View {
                 .nikuGlassCapsule(interactive: effectiveChromeVisible)
 
                 if effectiveChromeVisible {
-                    overflowMenuButton
-                        .transition(.scale(scale: 0.85).combined(with: .opacity))
-
-                    closeButton
-                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    HStack(spacing: 8) {
+                        overflowMenuButton
+                        closeButton
+                    }
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
                 }
             }
             .frame(maxWidth: .infinity, alignment: effectiveChromeVisible ? .leading : .center)
@@ -1162,6 +1163,147 @@ struct ActiveQuizCloseAlertModifier: ViewModifier {
 extension View {
     func activeQuizCloseAlert(viewerManager: ViewerManager, isActiveContext: Bool) -> some View {
         modifier(ActiveQuizCloseAlertModifier(viewerManager: viewerManager, isActiveContext: isActiveContext))
+    }
+}
+
+/// Synchronizes the behind-sheet `UIWindow` backdrop and `presentingViewController` scale/corner radius
+/// with UIKit's `.pageSheet` transition coordinator (including interactive swipe-down cancellation).
+private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> BridgeViewController {
+        BridgeViewController()
+    }
+
+    func updateUIViewController(_ uiViewController: BridgeViewController, context: Context) {}
+
+    final class BridgeViewController: UIViewController {
+        private weak var trackedWindow: UIWindow?
+        private var originalWindowBackgroundColor: UIColor?
+        private var hasCapturedWindowColor = false
+
+        private weak var trackedPresentingView: UIView?
+        private var originalPresentingTransform: CGAffineTransform = .identity
+        private var originalPresentingCornerRadius: CGFloat = 0
+        private var originalPresentingClipsToBounds = false
+        private var hasCapturedPresentingState = false
+        private var didApplyManualScale = false
+
+        override func loadView() {
+            let passthroughView = UIView()
+            passthroughView.backgroundColor = .clear
+            passthroughView.isUserInteractionEnabled = false
+            view = passthroughView
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+
+            let hostVC = parent ?? self
+            _ = hostVC.sheetPresentationController
+            let presentingVC = hostVC.presentingViewController ?? presentingViewController
+            let window = view.window ?? hostVC.view.window ?? presentingVC?.view.window
+
+            if let window {
+                if !hasCapturedWindowColor {
+                    trackedWindow = window
+                    originalWindowBackgroundColor = window.backgroundColor
+                    hasCapturedWindowColor = true
+                }
+                window.backgroundColor = .black
+            }
+
+            if let presentingView = presentingVC?.view, !hasCapturedPresentingState {
+                trackedPresentingView = presentingView
+                originalPresentingTransform = presentingView.transform
+                originalPresentingCornerRadius = presentingView.layer.cornerRadius
+                originalPresentingClipsToBounds = presentingView.clipsToBounds
+                hasCapturedPresentingState = true
+            }
+
+            let coordinator = hostVC.transitionCoordinator ?? transitionCoordinator
+            if let coordinator {
+                coordinator.animate(alongsideTransition: { [weak self] _ in
+                    self?.applyPresentedBackdropIfNeeded()
+                }, completion: { [weak self] context in
+                    if context.isCancelled {
+                        self?.restoreAll()
+                    }
+                })
+            } else {
+                applyPresentedBackdropIfNeeded()
+            }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            let hostVC = parent ?? self
+            if !(hostVC.isBeingDismissed || isBeingDismissed) {
+                (trackedWindow ?? view.window ?? hostVC.view.window)?.backgroundColor = .black
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+
+            let hostVC = parent ?? self
+            guard hostVC.isBeingDismissed || isBeingDismissed else { return }
+
+            let coordinator = hostVC.transitionCoordinator ?? transitionCoordinator
+            if let coordinator {
+                coordinator.animate(alongsideTransition: { [weak self] _ in
+                    self?.restorePresentingViewTransformIfApplied()
+                }, completion: { [weak self] context in
+                    guard let self else { return }
+                    if context.isCancelled {
+                        self.trackedWindow?.backgroundColor = .black
+                        if self.didApplyManualScale {
+                            self.applyManualScale()
+                        }
+                    } else {
+                        self.restoreAll()
+                    }
+                })
+            } else {
+                restoreAll()
+            }
+        }
+
+        private func applyPresentedBackdropIfNeeded() {
+            trackedWindow?.backgroundColor = .black
+            guard !UIAccessibility.isReduceMotionEnabled,
+                  let presentingView = trackedPresentingView else {
+                return
+            }
+            if presentingView.transform.isIdentity {
+                applyManualScale()
+                didApplyManualScale = true
+            }
+        }
+
+        private func applyManualScale() {
+            guard let presentingView = trackedPresentingView else { return }
+            presentingView.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+            presentingView.layer.cornerRadius = 24
+            presentingView.clipsToBounds = true
+        }
+
+        private func restorePresentingViewTransformIfApplied() {
+            guard didApplyManualScale,
+                  hasCapturedPresentingState,
+                  let presentingView = trackedPresentingView else {
+                return
+            }
+            presentingView.transform = originalPresentingTransform
+            presentingView.layer.cornerRadius = originalPresentingCornerRadius
+            presentingView.clipsToBounds = originalPresentingClipsToBounds
+        }
+
+        private func restoreAll() {
+            restorePresentingViewTransformIfApplied()
+            didApplyManualScale = false
+            if hasCapturedWindowColor {
+                trackedWindow?.backgroundColor = originalWindowBackgroundColor
+            }
+        }
     }
 }
 #endif
