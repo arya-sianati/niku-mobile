@@ -1243,6 +1243,9 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
             let hostVC = parent ?? self
             if !(hostVC.isBeingDismissed || isBeingDismissed) {
                 (trackedWindow ?? view.window ?? hostVC.view.window)?.backgroundColor = .black
+                if didApplyManualScale && !UIAccessibility.isReduceMotionEnabled {
+                    applyManualScale()
+                }
             }
         }
 
@@ -1255,7 +1258,7 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
             let coordinator = hostVC.transitionCoordinator ?? transitionCoordinator
             if let coordinator {
                 coordinator.animate(alongsideTransition: { [weak self] _ in
-                    self?.restorePresentingViewTransformIfApplied()
+                    self?.restorePresentingViewAnimatablePropertiesIfApplied()
                 }, completion: { [weak self] context in
                     guard let self else { return }
                     if context.isCancelled {
@@ -1267,22 +1270,6 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
                         self.restoreAll()
                     }
                 })
-
-                coordinator.notifyWhenInteractionChanges { [weak self] context in
-                    guard let self else { return }
-                    if context.isCancelled {
-                        self.trackedWindow?.backgroundColor = .black
-                        if self.didApplyManualScale && !UIAccessibility.isReduceMotionEnabled {
-                            UIView.animate(
-                                withDuration: 0.25,
-                                delay: 0,
-                                options: [.curveEaseOut, .beginFromCurrentState]
-                            ) {
-                                self.applyManualScale()
-                            }
-                        }
-                    }
-                }
             } else {
                 restoreAll()
             }
@@ -1294,7 +1281,7 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
                   let presentingView = trackedPresentingView else {
                 return
             }
-            if presentingView.transform.isIdentity {
+            if didApplyManualScale || presentingView.transform.isIdentity {
                 applyManualScale()
                 didApplyManualScale = true
             }
@@ -1309,7 +1296,7 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
             presentingView.alpha = 0.88
         }
 
-        private func restorePresentingViewTransformIfApplied() {
+        private func restorePresentingViewAnimatablePropertiesIfApplied() {
             guard didApplyManualScale,
                   hasCapturedPresentingState,
                   let presentingView = trackedPresentingView else {
@@ -1317,13 +1304,17 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
             }
             presentingView.transform = originalPresentingTransform
             presentingView.layer.cornerRadius = originalPresentingCornerRadius
-            presentingView.layer.cornerCurve = originalPresentingCornerCurve
-            presentingView.clipsToBounds = originalPresentingClipsToBounds
             presentingView.alpha = originalPresentingAlpha
         }
 
         private func restoreAll() {
-            restorePresentingViewTransformIfApplied()
+            restorePresentingViewAnimatablePropertiesIfApplied()
+            if didApplyManualScale,
+               hasCapturedPresentingState,
+               let presentingView = trackedPresentingView {
+                presentingView.layer.cornerCurve = originalPresentingCornerCurve
+                presentingView.clipsToBounds = originalPresentingClipsToBounds
+            }
             didApplyManualScale = false
             if hasCapturedWindowColor {
                 trackedWindow?.backgroundColor = originalWindowBackgroundColor
