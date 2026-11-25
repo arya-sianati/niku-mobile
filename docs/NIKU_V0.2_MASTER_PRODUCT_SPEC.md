@@ -1,7 +1,7 @@
 # Niku v0.2 — Master Product Specification
 
-**Status:** Approved product scope; implementation not started in this document.  
-**Baseline:** `v0.1.0-demo` (code commit `ec5b5ae73becf23eb9e529014fb2ee9cece4833d`); documentation baseline `main` at `18da17a6641add54b246dfcc413472fae9572374`, verified when preparing this specification.  
+**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved at `53f3598`, merged via PR #6 into `main`, and tagged `v0.2.1-demo`. Milestones `v0.2.2`–`v0.2.6` are approved product scope (implementation not started).  
+**Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` merged into `main` from PR #6 (`53f359892da849b9904551381503bac563e5e2f1`).  
 **Repository:** `arya-sianati/niku-mobile`  
 **Target:** Native iOS and Android, UCM-first, offline Demo Mode.  
 **Purpose:** Durable source of truth for six approved independent development milestones. Save this file as `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md` in the repository.

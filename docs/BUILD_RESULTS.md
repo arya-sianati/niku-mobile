@@ -4,9 +4,10 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Milestone (`v0.2.1` — Universal Search & Spotlight on `feature/v0.2.1-universal-search`)
+## 1. Current Milestone (`v0.2.1-demo` — Universal Search & Spotlight on `main`)
 
-- **Branch & Base:** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`; preserves `v0.1.0-demo` annotated tag `1cb22b7` on `ec5b5ae` intact).
+- **Branch, Merge & Tag:** PR #6 (approved code commit `53f359892da849b9904551381503bac563e5e2f1`) merged into `main` and tagged `v0.2.1-demo` (preserves `v0.1.0-demo` annotated tag `1cb22b7` on `ec5b5ae` intact; `feature/v0.2.1-universal-search` deleted cleanly; `v0.2.2` not started).
+- **Owner Manual Verification:** The project owner verified and approved both native applications on **physical iPhone** (`arya’s iPhone`, iOS `27.2.1`, installed at `53f3598` via `xtool dev --usb`) and **`Niku_Pixel8_API34` Android emulator** (`45765f1`, zero subsequent Android code changes in `53f3598`), confirming scroll-aligned search bar transitions, keyboard-anchored 7-category search, 1-row PDF search, synchronized iOS `.pageSheet` presentation with black backdrop & interactive swipe-down cancellation, and clean Android Material 3 viewer overflow.
 - **Toolchain & New Dependencies:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` while adding `com.tom-roush:pdfbox-android:2.0.27.0` and `androidx.appsearch:{appsearch,appsearch-local-storage,appsearch-platform-storage}:1.1.0-alpha03`; preserves SwiftPM `swift-tools-version: 6.0`, `.iOS(.v17)`, and `xtool` targeting `iPhoneOS27.2.sdk` (using system `PDFKit` and `CoreSpotlight` on iOS).
 
 ### Automated Verification Commands & Results (`source env.sh`)

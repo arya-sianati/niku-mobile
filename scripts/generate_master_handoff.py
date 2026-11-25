@@ -15,10 +15,10 @@ def build_section_1():
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`)  
-> **Stable Baseline Tag:** `v0.1.0-demo` (annotated tag `1cb22b7` on `main` @ `ec5b5ae`)  
+> **Active Branch:** `main` (PR #6 merged at `0a9d18d`, approved code commit `53f3598`)  
+> **Milestone Tags:** `v0.2.1-demo` (current `main` milestone) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 25, 2026  
-> **Status:** **v0.2.1 Universal Search & Spotlight Implemented & Cross-Platform Verified** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization and physical iOS hardware runtime verification for `CoreSpotlight` / `PDFKit`). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
+> **Status:** **v0.2.1 Universal Search & Spotlight Owner-Approved, Merged & Tagged (`v0.2.1-demo`)** (`v0.2.2` not started; offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
 
 ---
 
@@ -834,17 +834,17 @@ def build_section_11():
 
 ### 11.1 Milestone & Baseline Summary (`v0.2.1` on `v0.1.0-demo` Baseline)
 - **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
-- **`v0.2.1` Universal Search & Spotlight (`feature/v0.2.1-universal-search`):** Adds native cross-platform offline search, PDF full-text extraction/highlighting, and privacy-gated serialized device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), passing **121** Android Debug/Release unit tests (`12` suites), **105** Linux Swift tests (`16` suites), both native builds, and live Light/Dark Android emulator verification (`Niku_Pixel8_API34`).
+- **`v0.2.1-demo` Universal Search & Spotlight (Merged into `main` via PR #6, Approved at `53f3598`):** Adds native cross-platform offline search, PDF full-text extraction/highlighting, content-first viewers (native iOS `.pageSheet` with synchronized black-backdrop scale/corner depth + Liquid Glass; Android Material 3), and privacy-gated serialized device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), passing **121** Android Debug/Release unit tests (`12` suites), **105** Linux Swift tests (`16` suites), both native builds, and **owner manual verification on both physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator**. (`v0.2.2` not started.)
 
 ---
 
-### 11.2 Explicit Known Limitations & Outstanding Verification
-The following limitations are explicitly recorded and must not be overstated as complete:
+### 11.2 Explicit Known Limitations & Deferred Technical Debt
+The following limitations and deferred technical debt are explicitly recorded (and intentionally left unresolved in `v0.2.1`):
 
 1. **Pending UCM IT & Brightspace Authorization:**
    - Niku remains in **offline Demo Mode**. Live OAuth 2.0 PKCE authentication, approved Valence API scopes, and a non-production UCM Brightspace sandbox tenant have **not** yet been provisioned by UCM IT.
-2. **Physical iPhone Runtime Verification Pending Hardware (`v0.2.1` + `#if os(iOS)` Tests):**
-   - While `ios` compiles cleanly (`xtool dev build` -> `Niku.app`, `15M`) and passes `105` Linux `swift test` cases, physical iPhone runtime verification of `v0.2.1`—including `CoreSpotlight` (`CSSearchableIndex`) indexing/deep-link launch, `PDFKit` on-device text extraction/highlighting, iOS Spotlight UI screenshots, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests (`NikuTests.swift`)—remains unexecuted on Linux and requires physical iOS hardware or an iOS Simulator.
+2. **Unexecuted `#if os(iOS)` XCTest Lifecycle Tests on Linux:**
+   - While `ios` compiles cleanly (`xtool dev build` -> `Niku.app`, `15M`), passes `105` Linux `swift test` cases, and was manually verified by the owner on physical iPhone (`53f3598`), the **6** `#if os(iOS)` `ViewerManager` lifecycle tests (`NikuTests.swift`) require an iOS Simulator/XCTest runner and remain unexecuted on Linux.
 3. **Android Launcher-Wide `AppSearch` Surfacing:**
    - `NikuAppSearchManager` writes allowlisted items to `androidx.appsearch` (`LocalStorage` and guarded API 31+ `PlatformStorage`, `1.1.0-alpha03` preserving `compileSdk = 34` / `minSdk = 24`) and publishes `ShortcutManagerCompat` dynamic shortcuts (`ACTION_OPEN_SEARCH_URI`). Dynamic shortcuts surface on compatible API 25+ launchers, whereas launcher-wide AppSearch universal search surfacing depends on OEM launcher support.
 4. **Deferred iOS `Planner` & `Updates` Header Refinement:**
