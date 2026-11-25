@@ -41,9 +41,20 @@ class ViewerSessionManager(
     fun open(item: ViewerItem) {
         val existing = sessions.firstOrNull { it.id == item.id }
         if (existing != null) {
+            val isSearchTargeted = item.kind == ViewerKind.PDF &&
+                (item.pdfSearchQuery != null || item.pdfSearchJumpTrigger > 0)
+            val updatedExisting = if (isSearchTargeted) {
+                existing.copy(
+                    pdfPageIndex = item.pdfPageIndex,
+                    pdfSearchQuery = item.pdfSearchQuery,
+                    pdfSearchJumpTrigger = existing.pdfSearchJumpTrigger + 1
+                )
+            } else {
+                existing
+            }
             // Promote existing session to front without discarding saved scroll/page/video/web state
-            sessions = listOf(existing) + sessions.filterNot { it.id == existing.id }
-            activeViewerId = existing.id
+            sessions = listOf(updatedExisting) + sessions.filterNot { it.id == updatedExisting.id }
+            activeViewerId = updatedExisting.id
             return
         }
 

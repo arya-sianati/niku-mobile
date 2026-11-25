@@ -31,6 +31,13 @@ public final class NikuStore {
     /// In-session only: tracks active discussion thread to hide main tabs & avoid keyboard conflict.
     public var activeDiscussionThreadId: String? = nil
 
+    /// Universal search engine (pure Foundation) & in-session search overlay state (resets on cold launch).
+    public let searchEngine: SearchEngine
+    public var searchSession: SearchSessionState = SearchSessionState()
+    public private(set) var searchRevision: UInt64 = 0
+    @ObservationIgnored
+    private var hasSeededDemoPdfsThisLaunch: Bool = false
+
     /// Stale-while-revalidate freshness window (default: 90 seconds, configurable 60-120s).
     public var freshnessWindow: TimeInterval = 90
     public private(set) var lastSyncTimestamp: Date? = Date()
@@ -103,6 +110,7 @@ public final class NikuStore {
 
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
+    private let spotlightSyncCoordinator: SpotlightSyncCoordinator?
     public let diskCacheDirectoryURL: URL
     public let calendar: Calendar
 
@@ -112,14 +120,22 @@ public final class NikuStore {
         diskCacheDirectoryURL: URL = DiskCacheManager.defaultViewerCacheDirectoryURL(),
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
-        preloadedSnapshot: AcademicSnapshot? = nil
+        preloadedSnapshot: AcademicSnapshot? = nil,
+        spotlightSyncCoordinator: SpotlightSyncCoordinator? = nil
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
+        #if canImport(CoreSpotlight) && os(iOS)
+        self.spotlightSyncCoordinator = spotlightSyncCoordinator ?? SpotlightIndexer.sharedCoordinator
+        #else
+        self.spotlightSyncCoordinator = spotlightSyncCoordinator
+        #endif
         self.persistenceCoordinator = PersistenceCoordinator(persistence: persistence)
         self.diskCacheDirectoryURL = diskCacheDirectoryURL
         self.referenceDate = referenceDate
         self.calendar = calendar
+        let pdfIndexURL = (persistence is InMemoryPersistenceBackend) ? nil : PdfTextIndex.defaultIndexFileURL()
+        self.searchEngine = SearchEngine(pdfIndex: PdfTextIndex(storageFileURL: pdfIndexURL))
 
         // Fresh-launch reset rules:
         // 1. Calendar selected date ALWAYS resets to Today on fresh launch.
@@ -174,6 +190,20 @@ public final class NikuStore {
         }
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
+        self.searchSession = SearchSessionState(
+            isActive: false,
+            originTab: .home,
+            filter: SearchFilter(
+                query: "",
+                category: .all,
+                selectedCourseIds: Set(self.snapshot.courses.map(\.id)),
+                termFilter: .all,
+                completionFilter: .all
+            ),
+            hasInitializedCourses: true,
+            scrollAnchorId: nil,
+            results: []
+        )
 
         #if canImport(UIKit)
         self.backgroundObserver = NotificationCenter.default.addObserver(
@@ -192,6 +222,11 @@ public final class NikuStore {
         self.referenceDate = newReferenceDate
         if let updated = try? await dataProvider.fetchSnapshot(referenceDate: newReferenceDate) {
             self.snapshot = updated
+            searchRevision &+= 1
+            if searchSession.isActive {
+                performSearch()
+            }
+            syncSpotlightIndexIfEnabled()
         }
     }
 
@@ -1686,6 +1721,10 @@ public final class NikuStore {
             snapshot.activities[idx] = updated
             lastSyncTimestamp = Date()
             invalidateTaskDataCaches()
+            searchRevision &+= 1
+            if searchSession.isActive {
+                performSearch()
+            }
         }
     }
 
@@ -1770,9 +1809,233 @@ public final class NikuStore {
 
     public func clearCache() {
         persistedState.simulatedCacheBytes = 0
+        persistedState.cacheClearedAt = referenceDate
         DiskCacheManager.clearDirectory(at: diskCacheDirectoryURL)
         diskCacheBytes = 0
+        searchEngine.pdfIndex.clear()
         persist()
+    }
+
+    // MARK: - Universal Search, PDF Indexing & Spotlight (v0.2.1)
+
+    public func externalEvent(id: String) -> ExternalEvent? {
+        snapshot.externalEvents.first { $0.id == id }
+    }
+
+    public func allTopicsByCourseId() -> [String: [DiscussionTopic]] {
+        var map: [String: [DiscussionTopic]] = [:]
+        for course in snapshot.courses {
+            map[course.id] = discussionTopics(forCourseId: course.id)
+        }
+        return map
+    }
+
+    public func openSearch(from originTab: AppTab) {
+        searchSession.originTab = originTab
+        if !searchSession.hasInitializedCourses {
+            searchSession.filter.selectedCourseIds = Set(snapshot.courses.map(\.id))
+            searchSession.hasInitializedCourses = true
+        }
+        searchSession.isActive = true
+        performSearch()
+    }
+
+    /// Exits Search cleanly back to `originTab`. Clears active query while preserving session filter selections.
+    public func closeSearch() {
+        searchSession.isActive = false
+        searchSession.filter.query = ""
+        searchSession.scrollAnchorId = nil
+        searchSession.results = []
+    }
+
+    public func updateSearchQuery(_ query: String) {
+        searchSession.filter.query = query
+        performSearch()
+    }
+
+    public func updateSearchFilter(_ mutate: (inout SearchFilter) -> Void) {
+        mutate(&searchSession.filter)
+        performSearch()
+    }
+
+    public func resetSearchFilters() {
+        searchSession.filter = SearchFilter(
+            query: searchSession.filter.query,
+            category: .all,
+            selectedCourseIds: Set(snapshot.courses.map(\.id)),
+            termFilter: .all,
+            completionFilter: .all
+        )
+        performSearch()
+    }
+
+    public func performSearch() {
+        searchSession.results = searchEngine.search(
+            filter: searchSession.filter,
+            snapshot: snapshot,
+            persistedState: persistedState,
+            topicsByCourseId: allTopicsByCourseId(),
+            hasUserPostedInTopic: { [weak self] topicId in
+                self?.hasUserPosted(inTopic: topicId) ?? false
+            },
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+    }
+
+    public func recordRecentSearch(_ rawQuery: String) {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var entries = persistedState.recentSearches.filter {
+            $0.query.caseInsensitiveCompare(trimmed) != .orderedSame
+        }
+        entries.insert(RecentSearchEntry(query: trimmed, timestamp: referenceDate), at: 0)
+        if entries.count > 10 {
+            entries = Array(entries.prefix(10))
+        }
+        persistedState.recentSearches = entries
+        persist()
+    }
+
+    public func recordRecentlyOpened(from result: SearchResult) {
+        let topicId: String?
+        if case .route(let route) = result.navigationTarget {
+            switch route {
+            case .discussionTopic(_, let tId):
+                topicId = tId
+            case .discussionThread(_, let tId, _), .discussionThreadHighlighted(_, let tId, _, _):
+                topicId = tId
+            default:
+                topicId = nil
+            }
+        } else {
+            topicId = nil
+        }
+
+        let entry = RecentlyOpenedEntry(
+            id: result.id,
+            entityKind: result.entityKind,
+            canonicalId: result.canonicalId,
+            title: result.title,
+            subtitle: result.subtitle,
+            courseId: result.courseId,
+            courseCode: result.courseCode,
+            topicId: topicId,
+            systemImage: result.systemImage,
+            openedAt: referenceDate
+        )
+        var entries = persistedState.recentlyOpenedItems.filter { $0.id != entry.id }
+        entries.insert(entry, at: 0)
+        if entries.count > 10 {
+            entries = Array(entries.prefix(10))
+        }
+        persistedState.recentlyOpenedItems = entries
+        persist()
+    }
+
+    public func clearSearchHistory() {
+        persistedState.recentSearches = []
+        persistedState.recentlyOpenedItems = []
+        persist()
+    }
+
+    public func sanitizedRecentlyOpenedItems() -> [RecentlyOpenedEntry] {
+        SearchEngine.sanitizedRecentlyOpened(
+            entries: persistedState.recentlyOpenedItems,
+            snapshot: snapshot,
+            topicsByCourseId: allTopicsByCourseId(),
+            hasUserPostedInTopic: { [weak self] topicId in
+                self?.hasUserPosted(inTopic: topicId) ?? false
+            }
+        )
+    }
+
+    public func setSpotlightIndexingEnabled(_ enabled: Bool) {
+        persistedState.spotlightIndexingEnabled = enabled
+        persist()
+        syncSpotlightIndexIfEnabled()
+    }
+
+    public func syncSpotlightIndexIfEnabled() {
+        spotlightSyncCoordinator?.rebuildIndex(from: snapshot, enabled: persistedState.spotlightIndexingEnabled)
+    }
+
+    /// Seeds curated demo local PDFs into `diskCacheDirectoryURL` ONLY when called from app UI startup
+    /// (`MainTabView .task`) and ONLY when `cacheClearedAt == nil` in Demo Mode.
+    /// Never called in `NikuStore.init` so unit tests measuring `diskCacheBytes` stay deterministic.
+    public func seedDemoLocalPdfsIfNeeded() async {
+        guard !hasSeededDemoPdfsThisLaunch else { return }
+        hasSeededDemoPdfsThisLaunch = true
+
+        #if os(iOS)
+        if persistedState.cacheClearedAt == nil {
+            for item in snapshot.contentItems where item.kind == .pdf && !item.simulateUnsupportedFormat {
+                let course = course(id: item.courseId)
+                let color = courseColor(for: item.courseId)
+                let resource = ViewerResource.from(contentItem: item, course: course, color: color)
+                if let fileURL = try? DemoMediaCacheService.demoPDFURL(for: resource, cacheDirectory: diskCacheDirectoryURL) {
+                    #if canImport(PDFKit)
+                    PdfTextExtractor.extractAndIndex(
+                        contentItemId: item.id,
+                        courseId: item.courseId,
+                        fileURL: fileURL,
+                        into: searchEngine.pdfIndex
+                    )
+                    #endif
+                }
+            }
+            refreshDiskCacheSize()
+        } else {
+            // Ensure disk-reconciled index drops anything cleared on disk
+            reconcilePdfIndexWithDisk()
+        }
+        #endif
+
+        syncSpotlightIndexIfEnabled()
+        if searchSession.isActive {
+            performSearch()
+        }
+    }
+
+    public func handlePdfCached(contentItemId: String, courseId: String?, fileURL: URL) {
+        #if canImport(PDFKit) && os(iOS)
+        PdfTextExtractor.extractAndIndex(
+            contentItemId: contentItemId,
+            courseId: courseId,
+            fileURL: fileURL,
+            into: searchEngine.pdfIndex
+        )
+        #endif
+        refreshDiskCacheSize()
+        if searchSession.isActive {
+            performSearch()
+        }
+    }
+
+    public func reconcilePdfIndexWithDisk() {
+        #if os(iOS)
+        var validURLs: [String: URL] = [:]
+        for item in snapshot.contentItems where item.kind == .pdf {
+            let resourceId = "content:\(item.id)"
+            let sanitized = resourceId.replacingOccurrences(of: ":", with: "_")
+            let expected = diskCacheDirectoryURL.appendingPathComponent("\(sanitized)-v2.pdf")
+            if FileManager.default.fileExists(atPath: expected.path) {
+                validURLs[item.id] = expected
+            }
+        }
+        searchEngine.pdfIndex.reconcileWithDisk(validFileURLsByItemId: validURLs)
+        #endif
+    }
+
+    public func resolveDeepLink(_ identifierOrURL: String) -> DeepLinkValidator.Resolution {
+        DeepLinkValidator.resolve(
+            identifierOrURL: identifierOrURL,
+            snapshot: snapshot,
+            topicsByCourseId: allTopicsByCourseId(),
+            hasUserPostedInTopic: { [weak self] topicId in
+                self?.hasUserPosted(inTopic: topicId) ?? false
+            }
+        )
     }
 
     // MARK: - Private Helpers
@@ -1799,6 +2062,10 @@ public final class NikuStore {
 
     private func persist() {
         invalidateTaskDataCaches()
+        searchRevision &+= 1
+        if searchSession.isActive {
+            performSearch()
+        }
         persistImmediate()
     }
 }

@@ -203,11 +203,20 @@ public struct SettingsView: View {
                 }
             }
 
-            // 9. Privacy & Security
-            Section("Privacy & Security") {
-                Text("Demo Mode runs 100% locally on your device. No Brightspace passwords, tokens, or personal student records are transmitted or stored.")
+            // 9. Privacy, Search & Security
+            Section {
+                Toggle("Device Search Indexing", isOn: Binding(
+                    get: { store.persistedState.spotlightIndexingEnabled },
+                    set: { store.setSpotlightIndexingEnabled($0) }
+                ))
+
+                Text("Demo Mode runs 100% locally on your device. No Brightspace passwords, tokens, grades, or personal records are transmitted or exported to system search.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            } header: {
+                Text("Privacy & Device Search")
+            } footer: {
+                Text("When enabled, non-sensitive course, activity, content, discussion topic, and tool titles appear in iOS Spotlight. Turning off immediately removes indexed items.")
             }
 
             // 10. About Niku (UCM only)

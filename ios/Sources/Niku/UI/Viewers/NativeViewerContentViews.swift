@@ -12,10 +12,17 @@ struct NativePDFViewer: View {
     let session: ViewerSession
     let viewerManager: ViewerManager
     let store: NikuStore
+    @Binding var isChromeVisible: Bool
+    @Binding var isSearchBarPresented: Bool
 
     @State private var fileURL: URL?
     @State private var loadError: String?
-    @State private var isTopToolbarVisible: Bool = true
+    @State private var activeSearchQuery: String = ""
+    @State private var draftSearchQuery: String = ""
+    @State private var currentMatchIndex: Int = 0
+    @State private var totalMatches: Int = 0
+    @State private var pdfHasNoExtractableText: Bool = false
+    @State private var pdfIsEncrypted: Bool = false
 
     var body: some View {
         Group {
@@ -34,90 +41,193 @@ struct NativePDFViewer: View {
                     externalURLString: session.resource.urlString
                 )
             } else if let fileURL {
-                ZStack(alignment: .top) {
-                    VStack(spacing: 0) {
-                        PDFKitRepresentableView(
-                            url: fileURL,
-                            initialPageIndex: session.state.pdfPageIndex,
-                            onPageChange: { pageIndex, totalPages in
-                                viewerManager.updateState(for: session.id) { state in
-                                    state.pdfPageIndex = pageIndex
-                                    state.pdfTotalPages = max(1, totalPages)
-                                }
-                            },
-                            onScrollDirectionChange: { isScrollingDown in
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    isTopToolbarVisible = !isScrollingDown
-                                }
-                            },
-                            onTap: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    isTopToolbarVisible.toggle()
-                                }
+                ZStack(alignment: .bottom) {
+                    PDFKitRepresentableView(
+                        url: fileURL,
+                        initialPageIndex: session.state.pdfPageIndex,
+                        searchQuery: activeSearchQuery,
+                        activeMatchIndex: currentMatchIndex,
+                        onPageChange: { pageIndex, totalPages in
+                            viewerManager.updateState(for: session.id) { state in
+                                state.pdfPageIndex = pageIndex
+                                state.pdfTotalPages = max(1, totalPages)
                             }
-                        )
-
-                        HStack(spacing: 12) {
-                            Label(
-                                "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
-                                systemImage: "doc.richtext"
-                            )
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("Cached offline")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                        },
+                        onSearchResultsChange: { total, isEncrypted, hasNoText in
+                            totalMatches = total
+                            pdfIsEncrypted = isEncrypted
+                            pdfHasNoExtractableText = hasNoText
+                            if currentMatchIndex >= max(1, total) {
+                                currentMatchIndex = 0
+                            }
+                        },
+                        onScrollDirectionChange: { isScrollingDown in
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                isChromeVisible = !isScrollingDown
+                            }
+                        },
+                        onTap: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                isChromeVisible.toggle()
+                            }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(.bar)
-                    }
+                    )
+                    .ignoresSafeArea(edges: .bottom)
 
-                    // Compact top toolbar hiding on scroll down and revealing on scroll up/tap
-                    if isTopToolbarVisible {
-                        HStack(spacing: 10) {
-                            Text(session.resource.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-
-                            Spacer()
-
-                            Text("Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages))/\(session.state.pdfTotalPages)")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.secondary.opacity(0.15))
-                                .clipShape(Capsule())
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                        .shadow(color: Color.black.opacity(0.1), radius: 6, x: 0, y: 2)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+                    floatingBottomControls
                 }
             } else {
                 ProgressView("Preparing sample PDF…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: session.id) {
+        .task(id: "\(session.id)|\(session.state.pdfSearchQuery ?? "")") {
             loadError = nil
+            activeSearchQuery = session.state.pdfSearchQuery ?? ""
+            draftSearchQuery = activeSearchQuery
+            currentMatchIndex = 0
             do {
                 let url = try DemoMediaCacheService.demoPDFURL(
                     for: session.resource,
                     cacheDirectory: viewerManager.cacheDirectoryURL
                 )
                 fileURL = url
-                store.refreshDiskCacheSize()
+                if session.resource.id.hasPrefix("content:") {
+                    let contentId = String(session.resource.id.dropFirst("content:".count))
+                    store.handlePdfCached(contentItemId: contentId, courseId: session.resource.courseId, fileURL: url)
+                } else {
+                    store.refreshDiskCacheSize()
+                }
             } catch {
                 loadError = error.localizedDescription
             }
+        }
+    }
+
+    private var floatingBottomControls: some View {
+        let hasActiveQuery = !activeSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return NikuGlassContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                if isSearchBarPresented || hasActiveQuery {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        TextField("Find in PDF…", text: $draftSearchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                            .submitLabel(.search)
+                            .frame(minWidth: 80)
+                            .onSubmit {
+                                applyDraftPdfSearch()
+                            }
+                            .onChange(of: draftSearchQuery) { _, newValue in
+                                activeSearchQuery = newValue
+                                currentMatchIndex = 0
+                                viewerManager.updateState(for: session.id) { state in
+                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    state.pdfSearchQuery = trimmed.isEmpty ? nil : trimmed
+                                }
+                            }
+
+                        if hasActiveQuery {
+                            if pdfIsEncrypted {
+                                Text("Encrypted PDF")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else if pdfHasNoExtractableText {
+                                Text("No extractable text")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else if totalMatches == 0 {
+                                Text("0 / 0")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            } else {
+                                Text("\(min(currentMatchIndex + 1, totalMatches)) / \(totalMatches)")
+                                    .font(.caption2.weight(.bold))
+                                    .monospacedDigit()
+                            }
+
+                            Button {
+                                guard totalMatches > 0 else { return }
+                                currentMatchIndex = (currentMatchIndex - 1 + totalMatches) % totalMatches
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.caption.weight(.bold))
+                                    .frame(width: 26, height: 26)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(totalMatches == 0)
+                            .accessibilityLabel("Previous match")
+
+                            Button {
+                                guard totalMatches > 0 else { return }
+                                currentMatchIndex = (currentMatchIndex + 1) % totalMatches
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.bold))
+                                    .frame(width: 26, height: 26)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(totalMatches == 0)
+                            .accessibilityLabel("Next match")
+                        }
+
+                        Button {
+                            activeSearchQuery = ""
+                            draftSearchQuery = ""
+                            totalMatches = 0
+                            currentMatchIndex = 0
+                            isSearchBarPresented = false
+                            viewerManager.updateState(for: session.id) { state in
+                                state.pdfSearchQuery = nil
+                            }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Close search")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .nikuGlassCapsule(interactive: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                if isChromeVisible {
+                    Label(
+                        "Page \(min(session.state.pdfPageIndex + 1, session.state.pdfTotalPages)) of \(session.state.pdfTotalPages)",
+                        systemImage: "doc.richtext"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .nikuGlassCapsule(interactive: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+
+    private func applyDraftPdfSearch() {
+        activeSearchQuery = draftSearchQuery
+        currentMatchIndex = 0
+        viewerManager.updateState(for: session.id) { state in
+            let trimmed = draftSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            state.pdfSearchQuery = trimmed.isEmpty ? nil : trimmed
         }
     }
 }
@@ -125,12 +235,20 @@ struct NativePDFViewer: View {
 struct PDFKitRepresentableView: UIViewRepresentable {
     let url: URL
     var initialPageIndex: Int = 0
+    var searchQuery: String = ""
+    var activeMatchIndex: Int = 0
     var onPageChange: @MainActor (Int, Int) -> Void = { _, _ in }
+    var onSearchResultsChange: @MainActor (Int, Bool, Bool) -> Void = { _, _, _ in }
     var onScrollDirectionChange: @MainActor (Bool) -> Void = { _ in }
     var onTap: @MainActor () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPageChange: onPageChange, onScrollDirectionChange: onScrollDirectionChange, onTap: onTap)
+        Coordinator(
+            onPageChange: onPageChange,
+            onSearchResultsChange: onSearchResultsChange,
+            onScrollDirectionChange: onScrollDirectionChange,
+            onTap: onTap
+        )
     }
 
     func makeUIView(context: Context) -> PDFView {
@@ -139,6 +257,12 @@ struct PDFKitRepresentableView: UIViewRepresentable {
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.backgroundColor = .systemGroupedBackground
+        pdfView.pageBreakMargins = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+
+        if let internalScrollView = pdfView.subviews.compactMap({ $0 as? UIScrollView }).first {
+            internalScrollView.contentInset = UIEdgeInsets(top: 64, left: 0, bottom: 72, right: 0)
+            internalScrollView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 64, left: 0, bottom: 72, right: 0)
+        }
 
         if let document = PDFDocument(url: url) {
             pdfView.document = document
@@ -153,32 +277,109 @@ struct PDFKitRepresentableView: UIViewRepresentable {
         }
 
         context.coordinator.attach(to: pdfView)
+        context.coordinator.applySearch(query: searchQuery, activeIndex: activeMatchIndex, preferredPageIndex: initialPageIndex, in: pdfView)
         return pdfView
     }
 
     func updateUIView(_ uiView: PDFView, context: Context) {
         context.coordinator.onPageChange = onPageChange
+        context.coordinator.onSearchResultsChange = onSearchResultsChange
         context.coordinator.onScrollDirectionChange = onScrollDirectionChange
         context.coordinator.onTap = onTap
+        context.coordinator.applySearch(query: searchQuery, activeIndex: activeMatchIndex, preferredPageIndex: initialPageIndex, in: uiView)
     }
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onPageChange: @MainActor (Int, Int) -> Void
+        var onSearchResultsChange: @MainActor (Int, Bool, Bool) -> Void
         var onScrollDirectionChange: @MainActor (Bool) -> Void
         var onTap: @MainActor () -> Void
         private weak var pdfView: PDFView?
         private var offsetObserver: NSKeyValueObservation?
         nonisolated(unsafe) private var observer: NSObjectProtocol?
+        private var lastQuery: String = ""
+        private var lastActiveIndex: Int = -1
+        private var cachedMatches: [PDFSelection] = []
 
         init(
             onPageChange: @MainActor @escaping (Int, Int) -> Void,
+            onSearchResultsChange: @MainActor @escaping (Int, Bool, Bool) -> Void,
             onScrollDirectionChange: @MainActor @escaping (Bool) -> Void,
             onTap: @MainActor @escaping () -> Void
         ) {
             self.onPageChange = onPageChange
+            self.onSearchResultsChange = onSearchResultsChange
             self.onScrollDirectionChange = onScrollDirectionChange
             self.onTap = onTap
+        }
+
+        func applySearch(query: String, activeIndex: Int, preferredPageIndex: Int, in pdfView: PDFView) {
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let document = pdfView.document else { return }
+
+            if trimmed.isEmpty {
+                if !lastQuery.isEmpty || pdfView.highlightedSelections != nil {
+                    lastQuery = ""
+                    lastActiveIndex = -1
+                    cachedMatches = []
+                    pdfView.highlightedSelections = nil
+                    pdfView.setCurrentSelection(nil, animate: false)
+                    Task { @MainActor in
+                        onSearchResultsChange(0, false, false)
+                    }
+                }
+                return
+            }
+
+            if trimmed != lastQuery {
+                lastQuery = trimmed
+                lastActiveIndex = -1
+
+                let isEncrypted = document.isEncrypted && document.isLocked
+                var hasAnyText = false
+                for i in 0..<document.pageCount {
+                    if let s = document.page(at: i)?.string, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        hasAnyText = true
+                        break
+                    }
+                }
+
+                var matches = document.findString(trimmed, withOptions: [.caseInsensitive, .diacriticInsensitive])
+                if matches.isEmpty {
+                    let tokens = trimmed.split(separator: " ").map(String.init).filter { $0.count >= 2 }
+                    for token in tokens {
+                        matches.append(contentsOf: document.findString(token, withOptions: [.caseInsensitive, .diacriticInsensitive]))
+                    }
+                }
+
+                for selection in matches {
+                    selection.color = UIColor.systemYellow.withAlphaComponent(0.45)
+                }
+                cachedMatches = matches
+                pdfView.highlightedSelections = matches.isEmpty ? nil : matches
+
+                let count = matches.count
+                Task { @MainActor in
+                    onSearchResultsChange(count, isEncrypted, !isEncrypted && !hasAnyText)
+                }
+
+                if let firstTarget = matches.first(where: { sel in
+                    guard let page = sel.pages.first else { return false }
+                    return document.index(for: page) == preferredPageIndex
+                }) ?? matches.first {
+                    pdfView.go(to: firstTarget)
+                }
+                return
+            }
+
+            if activeIndex != lastActiveIndex, !cachedMatches.isEmpty {
+                lastActiveIndex = activeIndex
+                let clamped = min(max(0, activeIndex), cachedMatches.count - 1)
+                let sel = cachedMatches[clamped]
+                pdfView.setCurrentSelection(sel, animate: true)
+                pdfView.go(to: sel)
+            }
         }
 
         func attach(to pdfView: PDFView) {
@@ -208,15 +409,19 @@ struct PDFKitRepresentableView: UIViewRepresentable {
             pdfView.addGestureRecognizer(tap)
 
             if let scrollView = findScrollView(in: pdfView) {
-                offsetObserver = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
-                    guard let self, let old = change.oldValue?.y, let new = change.newValue?.y else { return }
+                offsetObserver = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] scrollView, change in
+                    guard let self,
+                          let old = change.oldValue?.y,
+                          let new = change.newValue?.y else { return }
                     let diff = new - old
                     if diff > 10 {
                         Task { @MainActor in
+                            guard scrollView.isDragging || scrollView.isDecelerating else { return }
                             self.onScrollDirectionChange(true)
                         }
                     } else if diff < -10 {
                         Task { @MainActor in
+                            guard scrollView.isDragging || scrollView.isDecelerating else { return }
                             self.onScrollDirectionChange(false)
                         }
                     }
@@ -254,6 +459,7 @@ struct PDFKitRepresentableView: UIViewRepresentable {
 struct NativeDocumentViewer: View {
     let session: ViewerSession
     let viewerManager: ViewerManager
+    @Binding var isChromeVisible: Bool
 
     var body: some View {
         let rawText = session.resource.bodyNotes.isEmpty
@@ -268,7 +474,7 @@ struct NativeDocumentViewer: View {
                 externalURLString: session.resource.urlString
             )
         } else {
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 RichDocumentTextView(
                     title: session.resource.title,
                     subtitle: session.resource.subtitle,
@@ -278,23 +484,32 @@ struct NativeDocumentViewer: View {
                         viewerManager.updateState(for: session.id) { state in
                             state.documentScrollOffset = newY
                         }
+                    },
+                    onScrollDirectionChange: { isScrollingDown in
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            isChromeVisible = !isScrollingDown
+                        }
+                    },
+                    onTap: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            isChromeVisible.toggle()
+                        }
                     }
                 )
+                .ignoresSafeArea(edges: .bottom)
 
-                HStack {
-                    Label("Document Reader", systemImage: "doc.text")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if session.state.documentScrollOffset > 10 {
-                        Text("Scroll position saved")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                if isChromeVisible {
+                    NikuGlassContainer {
+                        Label("Document Reader", systemImage: "doc.text")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .nikuGlassCapsule(interactive: true)
                     }
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.bar)
             }
         }
     }
@@ -306,9 +521,16 @@ private struct RichDocumentTextView: UIViewRepresentable {
     let markdownBody: String
     let initialOffsetY: Double
     let onScrollOffsetChange: @MainActor (Double) -> Void
+    let onScrollDirectionChange: @MainActor (Bool) -> Void
+    let onTap: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(initialOffsetY: initialOffsetY, onScrollOffsetChange: onScrollOffsetChange)
+        Coordinator(
+            initialOffsetY: initialOffsetY,
+            onScrollOffsetChange: onScrollOffsetChange,
+            onScrollDirectionChange: onScrollDirectionChange,
+            onTap: onTap
+        )
     }
 
     func makeUIView(context: Context) -> UITextView {
@@ -316,9 +538,15 @@ private struct RichDocumentTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .systemBackground
-        textView.textContainerInset = UIEdgeInsets(top: 20, left: 18, bottom: 32, right: 18)
+        textView.contentInsetAdjustmentBehavior = .always
+        textView.textContainerInset = UIEdgeInsets(top: 76, left: 18, bottom: 84, right: 18)
         textView.attributedText = buildAttributedContent()
         textView.delegate = context.coordinator
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        textView.addGestureRecognizer(tap)
 
         let targetY = max(0, initialOffsetY)
         if targetY > 0 {
@@ -335,6 +563,8 @@ private struct RichDocumentTextView: UIViewRepresentable {
 
     func updateUIView(_ uiView: UITextView, context: Context) {
         context.coordinator.onScrollOffsetChange = onScrollOffsetChange
+        context.coordinator.onScrollDirectionChange = onScrollDirectionChange
+        context.coordinator.onTap = onTap
     }
 
     private func buildAttributedContent() -> NSAttributedString {
@@ -401,20 +631,53 @@ private struct RichDocumentTextView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var didApplyInitialOffset = false
         let initialOffsetY: Double
         var onScrollOffsetChange: @MainActor (Double) -> Void
+        var onScrollDirectionChange: @MainActor (Bool) -> Void
+        var onTap: @MainActor () -> Void
+        private var lastOffsetY: CGFloat = 0
 
-        init(initialOffsetY: Double, onScrollOffsetChange: @MainActor @escaping (Double) -> Void) {
+        init(
+            initialOffsetY: Double,
+            onScrollOffsetChange: @MainActor @escaping (Double) -> Void,
+            onScrollDirectionChange: @MainActor @escaping (Bool) -> Void,
+            onTap: @MainActor @escaping () -> Void
+        ) {
             self.initialOffsetY = initialOffsetY
             self.onScrollOffsetChange = onScrollOffsetChange
+            self.onScrollDirectionChange = onScrollDirectionChange
+            self.onTap = onTap
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard didApplyInitialOffset else { return }
-            let y = max(0, Double(scrollView.contentOffset.y))
+            let currentY = scrollView.contentOffset.y
+            let y = max(0, Double(currentY))
             onScrollOffsetChange(y)
+
+            guard scrollView.isDragging || scrollView.isDecelerating else {
+                lastOffsetY = currentY
+                return
+            }
+
+            let diff = currentY - lastOffsetY
+            if diff > 12 && currentY > 24 {
+                onScrollDirectionChange(true)
+                lastOffsetY = currentY
+            } else if diff < -12 {
+                onScrollDirectionChange(false)
+                lastOffsetY = currentY
+            }
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
         }
     }
 }
@@ -566,9 +829,6 @@ struct NativeVideoViewer: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("Playback position (\(session.state.videoPositionMs) ms) is preserved across minimize/restore. Audio pauses on minimize.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -748,69 +1008,100 @@ struct NativeVideoViewer: View {
 struct NativeWebViewer: View {
     let session: ViewerSession
     let viewerManager: ViewerManager
+    @Binding var isChromeVisible: Bool
 
     @State private var webSnapshotState = WebNavigationSnapshot()
 
     var body: some View {
         if session.resource.requiresLockDownBrowser {
             LockDownBrowserRestrictedView(resource: session.resource)
+                .padding(.top, 56)
         } else {
-            VStack(spacing: 0) {
-                if webSnapshotState.isLoading {
-                    ProgressView(value: webSnapshotState.estimatedProgress)
-                        .progressViewStyle(.linear)
-                }
-
-                if let errorDescription = webSnapshotState.offlineErrorMessage {
-                    ViewerFallbackView(
-                        icon: "wifi.slash",
-                        title: "Page Unavailable Offline",
-                        message: "\(errorDescription)\n\nYou can load a local Brightspace offline preview or open the link in the system browser.",
-                        externalURLString: session.resource.urlString,
-                        secondaryButtonTitle: "Load Offline Preview",
-                        onSecondaryAction: {
-                            viewerManager.loadOfflineFallbackHTML(for: session)
-                            webSnapshotState.offlineErrorMessage = nil
-                        }
-                    )
-                } else {
-                    RetainedWKWebViewRepresentable(
-                        session: session,
-                        viewerManager: viewerManager,
-                        navigationSnapshot: $webSnapshotState
-                    )
-                }
-
-                Divider()
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        webNavButtons
-                        Spacer(minLength: 8)
-                        webStatusAndExternalActions
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if webSnapshotState.isLoading {
+                        ProgressView(value: webSnapshotState.estimatedProgress)
+                            .progressViewStyle(.linear)
+                            .padding(.top, isChromeVisible ? 56 : 0)
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 12) {
-                            webNavButtons
-                            Spacer()
-                        }
-                        webStatusAndExternalActions
+
+                    if let errorDescription = webSnapshotState.offlineErrorMessage {
+                        ViewerFallbackView(
+                            icon: "wifi.slash",
+                            title: "Page Unavailable Offline",
+                            message: "\(errorDescription)\n\nYou can load a local Brightspace offline preview or open the link in the system browser.",
+                            externalURLString: session.resource.urlString,
+                            secondaryButtonTitle: "Load Offline Preview",
+                            onSecondaryAction: {
+                                viewerManager.loadOfflineFallbackHTML(for: session)
+                                webSnapshotState.offlineErrorMessage = nil
+                            }
+                        )
+                    } else {
+                        RetainedWKWebViewRepresentable(
+                            session: session,
+                            viewerManager: viewerManager,
+                            navigationSnapshot: $webSnapshotState,
+                            onScrollDirectionChange: { isScrollingDown in
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    isChromeVisible = !isScrollingDown
+                                }
+                            }
+                        )
+                        .ignoresSafeArea(edges: .bottom)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.bar)
+
+                if isChromeVisible || session.state.hasActiveQuizOrForm {
+                    floatingBottomToolbar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
     }
 
+    private var floatingBottomToolbar: some View {
+        NikuGlassContainer(spacing: 8) {
+            HStack(spacing: 10) {
+                webNavButtons
+
+                if session.state.hasActiveQuizOrForm {
+                    Label("Form Active", systemImage: "exclamationmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(CourseColorToken.amber.textColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(CourseColorToken.amber.softBackgroundColor, in: Capsule())
+                }
+
+                if let externalURL = systemBrowserURL(for: session) {
+                    Button {
+                        UIApplication.shared.open(externalURL)
+                    } label: {
+                        Image(systemName: "safari")
+                            .font(.subheadline.weight(.medium))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Open in Safari")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .nikuGlassCapsule(interactive: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+
     @ViewBuilder
     private var webNavButtons: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Button {
                 viewerManager.webView(for: session.id)?.goBack()
             } label: {
                 Image(systemName: "chevron.backward")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .disabled(!webSnapshotState.canGoBack)
@@ -820,7 +1111,7 @@ struct NativeWebViewer: View {
                 viewerManager.webView(for: session.id)?.goForward()
             } label: {
                 Image(systemName: "chevron.forward")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .disabled(!webSnapshotState.canGoForward)
@@ -831,32 +1122,10 @@ struct NativeWebViewer: View {
                 webSnapshotState.offlineErrorMessage = nil
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Reload")
-        }
-    }
-
-    @ViewBuilder
-    private var webStatusAndExternalActions: some View {
-        HStack(spacing: 12) {
-            if session.state.hasActiveQuizOrForm {
-                Label("Form Active", systemImage: "exclamationmark.circle.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(CourseColorToken.amber.textColor)
-            }
-
-            if let externalURL = systemBrowserURL(for: session) {
-                Button {
-                    UIApplication.shared.open(externalURL)
-                } label: {
-                    Label("System Browser", systemImage: "safari")
-                        .font(.subheadline.weight(.medium))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-            }
         }
     }
 
@@ -883,17 +1152,39 @@ private struct RetainedWKWebViewRepresentable: UIViewRepresentable {
     let session: ViewerSession
     let viewerManager: ViewerManager
     @Binding var navigationSnapshot: WebNavigationSnapshot
+    var onScrollDirectionChange: (@MainActor (Bool) -> Void)? = nil
 
     func makeUIView(context: Context) -> WKWebView {
-        viewerManager.acquireWebView(for: session) { updatedSnapshot in
+        let webView = viewerManager.acquireWebView(for: session) { updatedSnapshot in
             navigationSnapshot = updatedSnapshot
         }
+        let bottomInset: CGFloat = session.resource.requiresLockDownBrowser ? 24 : 76
+        webView.scrollView.contentInset = UIEdgeInsets(top: 64, left: 0, bottom: bottomInset, right: 0)
+        webView.scrollView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 64, left: 0, bottom: bottomInset, right: 0)
+        viewerManager.bindNavigationSnapshotCallback(
+            for: session.id,
+            onSnapshotChange: { updatedSnapshot in
+                navigationSnapshot = updatedSnapshot
+            },
+            onScrollDirectionChange: onScrollDirectionChange
+        )
+        return webView
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        viewerManager.bindNavigationSnapshotCallback(for: session.id) { updatedSnapshot in
-            navigationSnapshot = updatedSnapshot
+        let bottomInset: CGFloat = session.resource.requiresLockDownBrowser ? 24 : 76
+        let targetInset = UIEdgeInsets(top: 64, left: 0, bottom: bottomInset, right: 0)
+        if uiView.scrollView.contentInset != targetInset {
+            uiView.scrollView.contentInset = targetInset
+            uiView.scrollView.verticalScrollIndicatorInsets = targetInset
         }
+        viewerManager.bindNavigationSnapshotCallback(
+            for: session.id,
+            onSnapshotChange: { updatedSnapshot in
+                navigationSnapshot = updatedSnapshot
+            },
+            onScrollDirectionChange: onScrollDirectionChange
+        )
     }
 }
 

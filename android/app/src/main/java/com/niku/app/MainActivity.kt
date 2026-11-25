@@ -1,6 +1,7 @@
 package com.niku.app
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.AndroidViewModel
@@ -19,17 +21,33 @@ import androidx.lifecycle.viewModelScope
 import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.SharedPreferencesPersistenceStore
 import com.niku.app.model.AppearanceMode
+import com.niku.app.search.NikuAppSearchManager
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.NikuApp
 import com.niku.app.ui.theme.isReducedMotionEnabled
+import com.niku.app.ui.viewers.PdfDemoGenerator
 import com.niku.app.ui.viewers.WebViewPool
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class NikuActivityViewModel(application: Application) : AndroidViewModel(application) {
     val state = NikuStateHolder(
         dataProvider = DemoAcademicRepository(),
         persistenceStore = SharedPreferencesPersistenceStore(application),
         coroutineScope = viewModelScope,
-        onViewerSessionRemoved = { sessionId -> WebViewPool.releaseSession(sessionId) }
+        onViewerSessionRemoved = { sessionId -> WebViewPool.releaseSession(sessionId) },
+        pdfIndexStorageFile = File(application.filesDir, "search_index/pdf_text_index.json"),
+        onSpotlightSyncRequested = { snapshot, enabled ->
+            viewModelScope.launch {
+                NikuAppSearchManager.syncDeviceSearch(
+                    context = application,
+                    snapshot = snapshot,
+                    enabled = enabled
+                )
+            }
+        }
     )
 
     override fun onCleared() {
@@ -45,6 +63,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         viewModel = ViewModelProvider(this)[NikuActivityViewModel::class.java]
+        handleLaunchIntent(intent)
         lifecycle.addObserver(LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 viewModel.state.flushPendingDrafts()
@@ -52,6 +71,26 @@ class MainActivity : ComponentActivity() {
         })
         enableEdgeToEdge()
         setContent {
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    PdfDemoGenerator.seedDemoLocalPdfsIfNeeded(
+                        context = applicationContext,
+                        snapshot = viewModel.state.snapshot,
+                        cacheClearedAtMillis = viewModel.state.persisted.cacheClearedAtMillis,
+                        pdfIndexCoordinator = viewModel.state.pdfSearchIndexCoordinator
+                    )
+                }
+                viewModel.state.recomputeSearchResults()
+            }
+
+            LaunchedEffect(Unit) {
+                NikuAppSearchManager.syncDeviceSearch(
+                    context = applicationContext,
+                    snapshot = viewModel.state.snapshot,
+                    enabled = viewModel.state.persisted.spotlightIndexingEnabled
+                )
+            }
+
             val reducedMotion = remember { isReducedMotionEnabled(applicationContext) }
             val systemDark = isSystemInDarkTheme()
             val isDark = when (viewModel.state.persisted.appearanceMode) {
@@ -85,6 +124,22 @@ class MainActivity : ComponentActivity() {
                 state = viewModel.state,
                 reducedMotion = reducedMotion
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent == null || !::viewModel.isInitialized) return
+        if (intent.action == NikuAppSearchManager.ACTION_OPEN_SEARCH_URI) {
+            val uri = intent.getStringExtra(NikuAppSearchManager.EXTRA_SEARCH_URI)
+            if (!uri.isNullOrBlank()) {
+                viewModel.state.handleExternalSearchUri(uri)
+            }
         }
     }
 

@@ -138,6 +138,7 @@ public enum DemoMediaCacheService {
                     1. Trace how state flows cleanly between pure Foundation models and SwiftUI presentation containers.
                     2. Verify that local completion checkboxes remain distinct from Brightspace LMS submission records.
                     3. Explain how offline cached materials inside Caches/NikuViewerCache can be reclaimed via Settings -> Clear Cache.
+                    4. Key Study Topics: \(resource.summary) — \(resource.bodyNotes)
 
                     Sample Reference Source: \(resource.urlString)
                     """
@@ -326,7 +327,7 @@ public enum DemoMediaCacheService {
 
         let elapsedSec = frameIndex / max(1, fps)
         let totalSec = totalFrames / max(1, fps)
-        let timerLabel = String(format: "0:%02d / 0:%02d  •  Playback position saved when minimized", elapsedSec, totalSec)
+        let timerLabel = String(format: "0:%02d / 0:%02d", elapsedSec, totalSec)
         timerLabel.draw(
             in: CGRect(x: 36, y: 274, width: width - 72, height: 22),
             withAttributes: [

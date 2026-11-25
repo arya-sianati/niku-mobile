@@ -55,19 +55,38 @@ public final class ViewerManager {
         self.cacheDirectoryURL = cacheDirectoryURL
     }
 
-    public func open(_ resource: ViewerResource) {
+    public func open(
+        _ resource: ViewerResource,
+        initialPdfPageIndex: Int? = nil,
+        initialPdfSearchQuery: String? = nil
+    ) {
         if let active = stack.activeSession, active.id != resource.id {
             releaseInactiveVideo(for: active.id)
         }
-        let result = stack.open(resource, at: Date())
+        let result = stack.open(
+            resource,
+            at: Date(),
+            initialPdfPageIndex: initialPdfPageIndex,
+            initialPdfSearchQuery: initialPdfSearchQuery
+        )
         for evictedId in result.evictedSessionIds {
             destroyRetainedResources(for: evictedId)
         }
     }
 
-    public func openContentItem(_ item: ContentItem, course: Course?, color: CourseColorToken?) {
+    public func openContentItem(
+        _ item: ContentItem,
+        course: Course?,
+        color: CourseColorToken?,
+        initialPdfPageIndex: Int? = nil,
+        initialPdfSearchQuery: String? = nil
+    ) {
         let resource = ViewerResource.from(contentItem: item, course: course, color: color)
-        open(resource)
+        open(
+            resource,
+            initialPdfPageIndex: initialPdfPageIndex,
+            initialPdfSearchQuery: initialPdfSearchQuery
+        )
     }
 
     public func openAttachment(_ attachment: ReferenceAttachment, course: Course?, color: CourseColorToken?) {
@@ -285,9 +304,13 @@ public final class ViewerManager {
 
     func bindNavigationSnapshotCallback(
         for sessionId: String,
-        onSnapshotChange: @escaping @MainActor (WebNavigationSnapshot) -> Void
+        onSnapshotChange: @escaping @MainActor (WebNavigationSnapshot) -> Void,
+        onScrollDirectionChange: (@MainActor (Bool) -> Void)? = nil
     ) {
         webCoordinators[sessionId]?.onSnapshotChange = onSnapshotChange
+        if let onScrollDirectionChange {
+            webCoordinators[sessionId]?.onScrollDirectionChange = onScrollDirectionChange
+        }
     }
 
     func reloadWebView(for session: ViewerSession) {
@@ -416,6 +439,9 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
     private weak var webView: WKWebView?
     private var snapshot = WebNavigationSnapshot()
     private var observations: [NSKeyValueObservation] = []
+    private var lastScrollY: CGFloat = 0
+    var onScrollDirectionChange: (@MainActor (Bool) -> Void)?
+    var onTap: (@MainActor () -> Void)?
 
     init(
         sessionId: String,
@@ -452,6 +478,21 @@ private final class RetainedWebCoordinator: NSObject, WKNavigationDelegate {
                     let title = wv.title
                     self.manager?.updateState(for: self.sessionId) { state in
                         state.webPageTitle = title
+                    }
+                }
+            },
+            webView.scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] scrollView, change in
+                guard let oldY = change.oldValue?.y, let newY = change.newValue?.y else { return }
+                let diff = newY - oldY
+                if diff > 12 && newY > 24 {
+                    Task { @MainActor in
+                        guard scrollView.isDragging || scrollView.isDecelerating else { return }
+                        self?.onScrollDirectionChange?(true)
+                    }
+                } else if diff < -12 {
+                    Task { @MainActor in
+                        guard scrollView.isDragging || scrollView.isDecelerating else { return }
+                        self?.onScrollDirectionChange?(false)
                     }
                 }
             }
@@ -520,115 +561,249 @@ struct UnifiedViewerOverlay: View {
     let viewerManager: ViewerManager
     let store: NikuStore
 
-    @State private var dragOffsetY: CGFloat = 0
+    @State private var isChromeVisible: Bool = true
+    @State private var isPdfSearchPresented: Bool = false
+    @State private var shareItems: [Any]? = nil
 
-    private var canMinimize: Bool {
-        !session.resource.requiresLockDownBrowser
+    private var effectiveChromeVisible: Bool {
+        session.resource.requiresLockDownBrowser ? true : isChromeVisible
+    }
+
+    private var headerTitle: String {
+        if session.resource.kind == .web,
+           let pageTitle = session.state.webPageTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !pageTitle.isEmpty {
+            return pageTitle
+        }
+        return session.resource.title
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            viewerChromeHeader
-
-            Divider()
-
+        ZStack(alignment: .top) {
             Group {
                 switch session.resource.kind {
                 case .pdf:
-                    NativePDFViewer(session: session, viewerManager: viewerManager, store: store)
+                    NativePDFViewer(
+                        session: session,
+                        viewerManager: viewerManager,
+                        store: store,
+                        isChromeVisible: $isChromeVisible,
+                        isSearchBarPresented: $isPdfSearchPresented
+                    )
                 case .document:
-                    NativeDocumentViewer(session: session, viewerManager: viewerManager)
+                    NativeDocumentViewer(
+                        session: session,
+                        viewerManager: viewerManager,
+                        isChromeVisible: $isChromeVisible
+                    )
                 case .video:
                     NativeVideoViewer(session: session, viewerManager: viewerManager, store: store)
+                        .padding(.top, 56)
                 case .web:
-                    NativeWebViewer(session: session, viewerManager: viewerManager)
+                    NativeWebViewer(
+                        session: session,
+                        viewerManager: viewerManager,
+                        isChromeVisible: $isChromeVisible
+                    )
                 case .discussionDraft:
                     EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            floatingTopBar
         }
         .background(Color(.systemBackground))
-        .offset(y: dragOffsetY)
+        .background(ViewerSheetTransitionBridge())
+        .onAppear {
+            isChromeVisible = true
+        }
+        .onChange(of: session.id) { _, _ in
+            isChromeVisible = true
+        }
         .activeQuizCloseAlert(viewerManager: viewerManager, isActiveContext: true)
+        .sheet(isPresented: Binding(
+            get: { shareItems != nil },
+            set: { if !$0 { shareItems = nil } }
+        )) {
+            if let shareItems {
+                ViewerActivityShareSheet(items: shareItems)
+                    .presentationDetents([.medium, .large])
+            }
+        }
     }
 
-    private var viewerChromeHeader: some View {
-        VStack(spacing: 6) {
-            if canMinimize {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.4))
-                    .frame(width: 38, height: 5)
-                    .padding(.top, 8)
-            } else {
-                Spacer().frame(height: 8)
+    private var floatingTopBar: some View {
+        NikuGlassContainer(spacing: 8) {
+            ZStack {
+                HStack(spacing: effectiveChromeVisible ? 8 : 6) {
+                    Image(systemName: session.resource.kind.systemImageName)
+                        .font(effectiveChromeVisible ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
+                        .foregroundStyle((session.resource.courseColor ?? .cobalt).textColor)
+
+                    Text(headerTitle)
+                        .font(effectiveChromeVisible ? .headline.weight(.semibold) : .caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, effectiveChromeVisible ? 16 : 12)
+                .padding(.vertical, effectiveChromeVisible ? 10 : 6)
+                .nikuGlassCapsule(interactive: effectiveChromeVisible)
+                .padding(.horizontal, effectiveChromeVisible ? 58 : 16)
+
+                if effectiveChromeVisible {
+                    HStack {
+                        closeButton
+                        Spacer(minLength: 0)
+                        overflowMenuButton
+                    }
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .animation(.spring(response: 0.3, dampingFraction: 0.86), value: effectiveChromeVisible)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, effectiveChromeVisible ? 14 : 8)
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: effectiveChromeVisible)
+    }
+
+    private var closeButton: some View {
+        Button {
+            viewerManager.requestClose(sessionId: session.id)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .nikuGlassCircle(interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close viewer")
+    }
+
+    @ViewBuilder
+    private var overflowMenuButton: some View {
+        Menu {
+            if session.resource.kind == .pdf {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isChromeVisible = true
+                        isPdfSearchPresented.toggle()
+                    }
+                } label: {
+                    Label(isPdfSearchPresented ? "Hide Find in PDF" : "Find in PDF", systemImage: "doc.text.magnifyingglass")
+                }
             }
 
-            HStack(spacing: 8) {
-                if canMinimize {
-                    Button {
-                        viewerManager.minimizeActive()
-                    } label: {
-                        Image(systemName: "chevron.down.circle.fill")
-                            .font(.title3)
-                            .symbolRenderingMode(.hierarchical)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Minimize viewer")
+            if session.resource.kind == .web && !session.resource.requiresLockDownBrowser {
+                let webView = viewerManager.webView(for: session.id)
+                Button {
+                    webView?.goBack()
+                } label: {
+                    Label("Back", systemImage: "chevron.backward")
                 }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.resource.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(session.resource.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
+                .disabled(webView?.canGoBack != true)
 
                 Button {
-                    viewerManager.requestClose(sessionId: session.id)
+                    webView?.goForward()
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                    Label("Forward", systemImage: "chevron.forward")
                 }
-                .accessibilityLabel("Close viewer")
+                .disabled(webView?.canGoForward != true)
+
+                Button {
+                    viewerManager.reloadWebView(for: session)
+                } label: {
+                    Label("Reload Page", systemImage: "arrow.clockwise")
+                }
+
+                if let externalURL = currentExternalURL() {
+                    Button {
+                        UIApplication.shared.open(externalURL)
+                    } label: {
+                        Label("Open in Safari", systemImage: "safari")
+                    }
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
+
+            if !viewerManager.stack.minimizedSessions.isEmpty {
+                Button {
+                    viewerManager.showSwitcherSheet = true
+                } label: {
+                    Label("Switch Session (\(viewerManager.stack.minimizedSessions.count))", systemImage: "square.stack")
+                }
+            }
+
+            if !session.resource.requiresLockDownBrowser {
+                Button {
+                    prepareShareItems()
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .nikuGlassCircle(interactive: true)
+                .contentShape(Circle())
         }
-        .background(.bar)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    guard canMinimize, value.translation.height > 0 else { return }
-                    dragOffsetY = value.translation.height
-                }
-                .onEnded { value in
-                    guard canMinimize else {
-                        dragOffsetY = 0
-                        return
-                    }
-                    if value.translation.height > 75 || value.predictedEndTranslation.height > 140 {
-                        dragOffsetY = 0
-                        viewerManager.minimizeActive()
-                    } else {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                            dragOffsetY = 0
-                        }
-                    }
-                }
-        )
+        .accessibilityLabel("Viewer actions")
     }
+
+    private func currentExternalURL() -> URL? {
+        let raw = session.state.webCurrentURLString ?? session.resource.urlString
+        guard let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+
+    private func prepareShareItems() {
+        switch session.resource.kind {
+        case .pdf:
+            if let pdfURL = try? DemoMediaCacheService.demoPDFURL(
+                for: session.resource,
+                cacheDirectory: viewerManager.cacheDirectoryURL
+            ) {
+                shareItems = [pdfURL]
+            } else if let url = currentExternalURL() {
+                shareItems = [url]
+            } else {
+                shareItems = [session.resource.title]
+            }
+        case .web:
+            if let url = currentExternalURL() {
+                shareItems = [url]
+            } else {
+                shareItems = [session.resource.title]
+            }
+        case .document:
+            let text = session.resource.bodyNotes.isEmpty ? session.resource.summary : session.resource.bodyNotes
+            shareItems = ["\(session.resource.title)\n\n\(text)"]
+        case .video, .discussionDraft:
+            if let url = currentExternalURL() {
+                shareItems = [url]
+            } else {
+                shareItems = [session.resource.title]
+            }
+        }
+    }
+}
+
+private struct ViewerActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Telegram-Style Minimized Viewer Bar & Switcher Sheet
@@ -653,80 +828,85 @@ public struct TelegramMinimizedViewerDock: View {
         let totalCount = minimized.count
 
         if let recent = minimized.first {
-            HStack(spacing: 12) {
-                Button {
-                    viewerManager.restore(sessionId: recent.id)
-                } label: {
-                    HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill((recent.resource.courseColor ?? .cobalt).color)
-                            .frame(width: 4, height: 26)
+            NikuGlassContainer(spacing: 10) {
+                HStack(spacing: 12) {
+                    Button {
+                        viewerManager.restore(sessionId: recent.id)
+                    } label: {
+                        HStack(spacing: 10) {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill((recent.resource.courseColor ?? .cobalt).color)
+                                .frame(width: 4, height: 26)
 
-                        Image(systemName: recent.resource.kind.systemImageName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle((recent.resource.courseColor ?? .cobalt).textColor)
+                            Image(systemName: recent.resource.kind.systemImageName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle((recent.resource.courseColor ?? .cobalt).textColor)
 
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(recent.resource.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(recent.resource.kind == .discussionDraft ? recent.resource.subtitle : (recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle))
-                                .font(.caption2)
-                                .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 4)
-
-                        if totalCount > 1 {
-                            Button {
-                                viewerManager.showSwitcherSheet = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "square.stack.fill")
-                                        .font(.caption2)
-                                    Text("\(totalCount)")
-                                        .font(.caption2.weight(.bold))
-                                }
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.12))
-                                .foregroundStyle(Color.accentColor)
-                                .clipShape(Capsule())
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(recent.resource.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(recent.resource.kind == .discussionDraft ? recent.resource.subtitle : (recent.state.progressSummary(for: recent.resource.kind) ?? recent.resource.subtitle))
+                                    .font(.caption2)
+                                    .foregroundStyle(recent.state.hasActiveQuizOrForm ? CourseColorToken.amber.textColor : .secondary)
+                                    .lineLimit(1)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open multi-session switcher (\(totalCount) sessions)")
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dock item: \(recent.resource.title). Tap to restore.")
 
-                Button {
-                    viewerManager.requestClose(sessionId: recent.id)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color(uiColor: .tertiarySystemFill))
-                        .clipShape(Circle())
-                        .frame(minWidth: 44, minHeight: 44)
+                            Spacer(minLength: 4)
+
+                            if totalCount > 1 {
+                                Button {
+                                    viewerManager.showSwitcherSheet = true
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "square.stack.fill")
+                                            .font(.caption2)
+                                        Text("\(totalCount)")
+                                            .font(.caption2.weight(.bold))
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.accentColor.opacity(0.14))
+                                    .foregroundStyle(Color.accentColor)
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Open multi-session switcher (\(totalCount) sessions)")
+                            }
+                        }
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dock item: \(recent.resource.title). Tap to restore.")
+
+                    Button {
+                        viewerManager.requestClose(sessionId: recent.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Circle())
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close or discard \(recent.resource.title)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close or discard \(recent.resource.title)")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .nikuGlassCapsule(interactive: true)
+                .background {
+                    if totalCount > 1 {
+                        Capsule()
+                            .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.65))
+                            .padding(.horizontal, 10)
+                            .offset(y: -4)
+                    }
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
-            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
         }
     }
 }
@@ -984,6 +1164,162 @@ struct ActiveQuizCloseAlertModifier: ViewModifier {
 extension View {
     func activeQuizCloseAlert(viewerManager: ViewerManager, isActiveContext: Bool) -> some View {
         modifier(ActiveQuizCloseAlertModifier(viewerManager: viewerManager, isActiveContext: isActiveContext))
+    }
+}
+
+/// Synchronizes the behind-sheet `UIWindow` backdrop and `presentingViewController` scale/corner radius
+/// with UIKit's `.pageSheet` transition coordinator (including interactive swipe-down cancellation).
+private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> BridgeViewController {
+        BridgeViewController()
+    }
+
+    func updateUIViewController(_ uiViewController: BridgeViewController, context: Context) {}
+
+    final class BridgeViewController: UIViewController {
+        private weak var trackedWindow: UIWindow?
+        private var originalWindowBackgroundColor: UIColor?
+        private var hasCapturedWindowColor = false
+
+        private weak var trackedPresentingView: UIView?
+        private var originalPresentingTransform: CGAffineTransform = .identity
+        private var originalPresentingCornerRadius: CGFloat = 0
+        private var originalPresentingCornerCurve: CALayerCornerCurve = .circular
+        private var originalPresentingClipsToBounds = false
+        private var originalPresentingAlpha: CGFloat = 1.0
+        private var hasCapturedPresentingState = false
+        private var didApplyManualScale = false
+
+        override func loadView() {
+            let passthroughView = UIView()
+            passthroughView.backgroundColor = .clear
+            passthroughView.isUserInteractionEnabled = false
+            view = passthroughView
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+
+            let hostVC = parent ?? self
+            _ = hostVC.sheetPresentationController
+            let presentingVC = hostVC.presentingViewController ?? presentingViewController
+            let window = view.window ?? hostVC.view.window ?? presentingVC?.view.window
+
+            if let window {
+                if !hasCapturedWindowColor {
+                    trackedWindow = window
+                    originalWindowBackgroundColor = window.backgroundColor
+                    hasCapturedWindowColor = true
+                }
+                window.backgroundColor = .black
+            }
+
+            if let presentingView = presentingVC?.view, !hasCapturedPresentingState {
+                trackedPresentingView = presentingView
+                originalPresentingTransform = presentingView.transform
+                originalPresentingCornerRadius = presentingView.layer.cornerRadius
+                originalPresentingCornerCurve = presentingView.layer.cornerCurve
+                originalPresentingClipsToBounds = presentingView.clipsToBounds
+                originalPresentingAlpha = presentingView.alpha
+                hasCapturedPresentingState = true
+            }
+
+            let coordinator = hostVC.transitionCoordinator ?? transitionCoordinator
+            if let coordinator {
+                coordinator.animate(alongsideTransition: { [weak self] _ in
+                    self?.applyPresentedBackdropIfNeeded()
+                }, completion: { [weak self] context in
+                    if context.isCancelled {
+                        self?.restoreAll()
+                    }
+                })
+            } else {
+                applyPresentedBackdropIfNeeded()
+            }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            let hostVC = parent ?? self
+            if !(hostVC.isBeingDismissed || isBeingDismissed) {
+                (trackedWindow ?? view.window ?? hostVC.view.window)?.backgroundColor = .black
+                if didApplyManualScale && !UIAccessibility.isReduceMotionEnabled {
+                    applyManualScale()
+                }
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+
+            let hostVC = parent ?? self
+            guard hostVC.isBeingDismissed || isBeingDismissed else { return }
+
+            let coordinator = hostVC.transitionCoordinator ?? transitionCoordinator
+            if let coordinator {
+                coordinator.animate(alongsideTransition: { [weak self] _ in
+                    self?.restorePresentingViewAnimatablePropertiesIfApplied()
+                }, completion: { [weak self] context in
+                    guard let self else { return }
+                    if context.isCancelled {
+                        self.trackedWindow?.backgroundColor = .black
+                        if self.didApplyManualScale && !UIAccessibility.isReduceMotionEnabled {
+                            self.applyManualScale()
+                        }
+                    } else {
+                        self.restoreAll()
+                    }
+                })
+            } else {
+                restoreAll()
+            }
+        }
+
+        private func applyPresentedBackdropIfNeeded() {
+            trackedWindow?.backgroundColor = .black
+            guard !UIAccessibility.isReduceMotionEnabled,
+                  let presentingView = trackedPresentingView else {
+                return
+            }
+            if didApplyManualScale || presentingView.transform.isIdentity {
+                applyManualScale()
+                didApplyManualScale = true
+            }
+        }
+
+        private func applyManualScale() {
+            guard let presentingView = trackedPresentingView else { return }
+            presentingView.transform = CGAffineTransform(scaleX: 0.93, y: 0.93)
+            presentingView.layer.cornerCurve = .continuous
+            presentingView.layer.cornerRadius = 38
+            presentingView.clipsToBounds = true
+            presentingView.alpha = 0.88
+        }
+
+        private func restorePresentingViewAnimatablePropertiesIfApplied() {
+            guard didApplyManualScale,
+                  hasCapturedPresentingState,
+                  let presentingView = trackedPresentingView else {
+                return
+            }
+            presentingView.transform = originalPresentingTransform
+            presentingView.layer.cornerRadius = originalPresentingCornerRadius
+            presentingView.alpha = originalPresentingAlpha
+        }
+
+        private func restoreAll() {
+            restorePresentingViewAnimatablePropertiesIfApplied()
+            if didApplyManualScale,
+               hasCapturedPresentingState,
+               let presentingView = trackedPresentingView {
+                presentingView.layer.cornerCurve = originalPresentingCornerCurve
+                presentingView.clipsToBounds = originalPresentingClipsToBounds
+            }
+            didApplyManualScale = false
+            if hasCapturedWindowColor {
+                trackedWindow?.backgroundColor = originalWindowBackgroundColor
+            }
+        }
     }
 }
 #endif

@@ -62,10 +62,12 @@ import com.niku.app.model.DiscussionDraft
 import com.niku.app.state.AppTab
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.DemoReminderPreviewDialog
+import com.niku.app.ui.components.ExternalEventDetailSheet
 import com.niku.app.ui.screens.CourseDetailScreen
 import com.niku.app.ui.screens.CoursesScreen
 import com.niku.app.ui.screens.HomeScreen
 import com.niku.app.ui.screens.PlannerScreen
+import com.niku.app.ui.screens.SearchScreen
 import com.niku.app.ui.screens.SettingsScreen
 import com.niku.app.ui.screens.TaskDetailScreen
 import com.niku.app.ui.screens.UpdatesScreen
@@ -107,6 +109,15 @@ fun NikuApp(
         val activeViewer = state.viewerManager.activeViewer
         val minimizedSessions = state.viewerManager.minimizedSessions
         var showViewerSwitcher by remember { mutableStateOf(false) }
+        var prevActiveViewerId by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(activeViewer?.id) {
+            val currentId = activeViewer?.id
+            if (prevActiveViewerId != null && currentId == null && state.searchReturnContext?.launchedViewerId == prevActiveViewerId) {
+                state.notifySearchViewerDismissed(prevActiveViewerId)
+            }
+            prevActiveViewerId = currentId
+        }
 
         LaunchedEffect(minimizedSessions.size) {
             if (minimizedSessions.isEmpty()) {
@@ -116,8 +127,11 @@ fun NikuApp(
 
         BackHandler(
             enabled = activeViewer != null ||
+                state.activeExternalEvent != null ||
                 activeTask != null ||
-                activeCourse != null
+                activeCourse != null ||
+                state.activeSettingsDestination != null ||
+                state.searchSession.isOpen
         ) {
             when {
                 activeViewer != null -> {
@@ -127,8 +141,11 @@ fun NikuApp(
                         state.viewerManager.minimizeActive()
                     }
                 }
+                state.activeExternalEvent != null -> state.dismissExternalEvent()
                 activeTask != null -> state.closeTaskDetail()
                 activeCourse != null -> state.navigateCourseBack()
+                state.activeSettingsDestination != null -> state.closeSettingsDestination()
+                state.searchSession.isOpen -> state.closeSearch()
             }
         }
 
@@ -200,13 +217,12 @@ fun NikuApp(
                                     )
                             ) {
                                 // Dock is placed strictly ABOVE the NavigationBar
-                                if (activeViewer == null && minimizedSessions.isNotEmpty()) {
-                                    AnimatedVisibility(
-                                        visible = activeViewer == null && minimizedSessions.isNotEmpty(),
-                                        enter = if (reducedMotion) fadeIn() else (fadeIn() + slideInVertically { it / 2 }),
-                                        exit = if (reducedMotion) fadeOut() else (fadeOut() + slideOutVertically { it / 2 })
-                                    ) {
-                                        MinimizedViewerBar(
+                                AnimatedVisibility(
+                                    visible = hasBottomDock,
+                                    enter = if (reducedMotion) fadeIn() else (fadeIn() + slideInVertically { it / 2 }),
+                                    exit = if (reducedMotion) fadeOut() else (fadeOut() + slideOutVertically { it / 2 })
+                                ) {
+                                    MinimizedViewerBar(
                                             sessions = minimizedSessions,
                                             onRestoreTop = {
                                                 minimizedSessions.firstOrNull()?.let { top ->
@@ -224,7 +240,6 @@ fun NikuApp(
                                                 }
                                             }
                                         )
-                                    }
                                 }
 
                                 if (!hideBottomNav) {
@@ -305,6 +320,11 @@ fun NikuApp(
                 }
             }
 
+            // Full-Screen Search Overlay: sits ABOVE tabs/dock, BELOW pushed Task/Course/Viewer/Event overlays
+            if (state.searchSession.isOpen && activeTask == null && activeCourse == null) {
+                SearchScreen(state = state)
+            }
+
             AnimatedVisibility(
                 visible = activeViewer != null,
                 enter = if (reducedMotion) {
@@ -344,6 +364,15 @@ fun NikuApp(
             DemoReminderPreviewDialog(
                 preview = preview,
                 onDismiss = { state.dismissReminderPreview() }
+            )
+        }
+
+        val extEvent = state.activeExternalEvent
+        if (extEvent != null) {
+            ExternalEventDetailSheet(
+                event = extEvent,
+                timeZone = state.timeZone,
+                onDismiss = { state.dismissExternalEvent() }
             )
         }
 

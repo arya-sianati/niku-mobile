@@ -1,5 +1,8 @@
 package com.niku.app.model
 
+import com.niku.app.search.RecentSearchEntry
+import com.niku.app.search.RecentlyOpenedEntry
+
 enum class PlannerSegment(val label: String) {
     TODO("To-Do"),
     CALENDAR("Calendar")
@@ -64,7 +67,10 @@ data class PersistedAppState(
     val readAnnouncementIds: Set<String> = emptySet(),
     val readNotificationIds: Set<String> = emptySet(),
     val notificationSettings: NotificationSettings = NotificationSettings(),
-    val cacheClearedAtMillis: Long? = null
+    val cacheClearedAtMillis: Long? = null,
+    val spotlightIndexingEnabled: Boolean = true,
+    val recentSearchQueries: List<RecentSearchEntry> = emptyList(),
+    val recentlyOpenedItems: List<RecentlyOpenedEntry> = emptyList()
 ) {
     val showCompletedInTodo: Boolean get() = showCompletedInPlanner
 }

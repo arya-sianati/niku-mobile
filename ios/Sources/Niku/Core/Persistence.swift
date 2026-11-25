@@ -258,6 +258,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var userDiscussionThreads: [String: [UserDiscussionThread]]
     public var discussionDrafts: [String: String]
     public var readAnnouncementIds: Set<String>
+    public var spotlightIndexingEnabled: Bool
+    public var cacheClearedAt: Date?
+    public var recentSearches: [RecentSearchEntry]
+    public var recentlyOpenedItems: [RecentlyOpenedEntry]
 
     public init(
         plannerSelectedSegment: PlannerSegment = .toDo,
@@ -283,7 +287,11 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         simulatedCacheBytes: Int64 = NikuPersistedState.defaultDemoCacheBytes,
         userDiscussionThreads: [String: [UserDiscussionThread]] = [:],
         discussionDrafts: [String: String] = [:],
-        readAnnouncementIds: Set<String> = []
+        readAnnouncementIds: Set<String> = [],
+        spotlightIndexingEnabled: Bool = true,
+        cacheClearedAt: Date? = nil,
+        recentSearches: [RecentSearchEntry] = [],
+        recentlyOpenedItems: [RecentlyOpenedEntry] = []
     ) {
         self.plannerSelectedSegment = plannerSelectedSegment
         self.toDoGrouping = toDoGrouping
@@ -309,6 +317,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.userDiscussionThreads = userDiscussionThreads
         self.discussionDrafts = discussionDrafts
         self.readAnnouncementIds = readAnnouncementIds
+        self.spotlightIndexingEnabled = spotlightIndexingEnabled
+        self.cacheClearedAt = cacheClearedAt
+        self.recentSearches = recentSearches
+        self.recentlyOpenedItems = recentlyOpenedItems
     }
 
     public init(from decoder: Decoder) throws {
@@ -337,6 +349,10 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         userDiscussionThreads = try container.decodeIfPresent([String: [UserDiscussionThread]].self, forKey: .userDiscussionThreads) ?? [:]
         discussionDrafts = try container.decodeIfPresent([String: String].self, forKey: .discussionDrafts) ?? [:]
         readAnnouncementIds = try container.decodeIfPresent(Set<String>.self, forKey: .readAnnouncementIds) ?? []
+        spotlightIndexingEnabled = try container.decodeIfPresent(Bool.self, forKey: .spotlightIndexingEnabled) ?? true
+        cacheClearedAt = try container.decodeIfPresent(Date.self, forKey: .cacheClearedAt)
+        recentSearches = try container.decodeIfPresent([RecentSearchEntry].self, forKey: .recentSearches) ?? []
+        recentlyOpenedItems = try container.decodeIfPresent([RecentlyOpenedEntry].self, forKey: .recentlyOpenedItems) ?? []
     }
 }
 

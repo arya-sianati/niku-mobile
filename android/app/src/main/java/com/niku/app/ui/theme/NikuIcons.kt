@@ -503,6 +503,35 @@ object NikuIcons {
         }
     }
 
+    val Share: ImageVector by lazy {
+        vector("Share") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(18f, 8f)
+                arcTo(3f, 3f, 0f, true, false, 18f, 2f)
+                arcTo(3f, 3f, 0f, false, false, 18f, 8f)
+                close()
+                moveTo(6f, 15f)
+                arcTo(3f, 3f, 0f, true, false, 6f, 9f)
+                arcTo(3f, 3f, 0f, false, false, 6f, 15f)
+                close()
+                moveTo(18f, 22f)
+                arcTo(3f, 3f, 0f, true, false, 18f, 16f)
+                arcTo(3f, 3f, 0f, false, false, 18f, 22f)
+                close()
+                moveTo(8.59f, 13.51f)
+                lineTo(15.42f, 17.49f)
+                moveTo(15.41f, 6.51f)
+                lineTo(8.59f, 10.49f)
+            }
+        }
+    }
+
     private fun vector(name: String, block: ImageVector.Builder.() -> Unit): ImageVector {
         return ImageVector.Builder(
             name = name,

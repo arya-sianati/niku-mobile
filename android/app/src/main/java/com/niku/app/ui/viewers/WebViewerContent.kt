@@ -113,97 +113,40 @@ fun WebViewerContent(
         currentUrl.startsWith("https://")) && !currentUrl.contains("ucmo.brightspace.demo")
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Integrated browser toolbar
+        // Compact URL / session status strip (navigation & reload actions live in top-bar overflow menu)
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface
             ) {
-                IconButton(
-                    onClick = { attachedWebView?.goBack() },
-                    enabled = webState.canGoBack,
-                    modifier = Modifier.size(48.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Web Back"
+                        imageVector = NikuIcons.Globe,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                IconButton(
-                    onClick = { attachedWebView?.goForward() },
-                    enabled = webState.canGoForward,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Web Forward"
-                    )
-                }
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = NikuIcons.Globe,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (item.quizHtmlPayload != null) {
-                                "Brightspace Demo Quiz Session"
-                            } else {
-                                currentUrl
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        WebViewPool.reloadSession(currentItem.id)
-                        if (!currentItem.quizHtmlPayload.isNullOrBlank()) {
-                            currentOnUpdateItem { current -> current.copy(hasActiveQuizOrForm = true) }
-                        }
-                    },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Reload page"
-                    )
-                }
-                if (canOpenSystemBrowser) {
-                    IconButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
-                                )
-                            }
+                    Text(
+                        text = if (item.quizHtmlPayload != null) {
+                            "Brightspace Demo Quiz Session"
+                        } else {
+                            currentUrl
                         },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = NikuIcons.OpenExternal,
-                            contentDescription = "Open in System Browser"
-                        )
-                    }
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

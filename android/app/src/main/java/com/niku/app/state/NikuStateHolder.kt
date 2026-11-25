@@ -55,7 +55,23 @@ import com.niku.app.model.TodoGrouping
 import com.niku.app.model.UpdatesFilter
 import com.niku.app.model.ViewerItem
 import com.niku.app.model.ViewerKind
+import com.niku.app.search.DeepLinkValidationResult
+import com.niku.app.search.NikuSearchEngine
+import com.niku.app.search.PdfSearchIndexCoordinator
+import com.niku.app.search.PdfTextExtractor
+import com.niku.app.search.RecentSearchEntry
+import com.niku.app.search.RecentlyOpenedEntry
+import com.niku.app.search.SearchCategory
+import com.niku.app.search.SearchCompletionFilter
+import com.niku.app.search.SearchDeepLinkValidator
+import com.niku.app.search.SearchOrigin
+import com.niku.app.search.SearchResult
+import com.niku.app.search.SearchRouteTarget
+import com.niku.app.search.SearchSessionState
+import com.niku.app.search.SearchSettingsDestination
+import com.niku.app.search.SearchTermFilter
 import com.niku.app.util.Clock
+import java.io.File
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
 import com.niku.app.util.SystemClock
@@ -145,6 +161,28 @@ data class CourseGradeAnalysis(
     val permittedClassAveragePercent: Double?
 )
 
+data class SearchCourseAnchor(
+    val courseId: String,
+    val section: CourseSection,
+    val showingCourseInfo: Boolean,
+    val activeMoreToolKind: CourseMoreToolKind?,
+    val activeDiscussionTopicId: String?,
+    val activeDiscussionThreadId: String?,
+    val activeAnnouncementId: String?,
+    val activeContentModuleId: String?,
+    val activeContentSubmoduleId: String?
+)
+
+data class SearchReturnContext(
+    val origin: SearchOrigin,
+    val launchedTab: AppTab,
+    val launchedCourseAnchor: SearchCourseAnchor? = null,
+    val launchedTaskId: String? = null,
+    val launchedViewerId: String? = null,
+    val launchedSettingsDestination: SearchSettingsDestination? = null,
+    val launchedExternalEventId: String? = null
+)
+
 /**
  * Unidirectional state holder separating all academic logic, filtering, grouping,
  * scheduling, viewer sessions, and JSON persistence from Jetpack Compose UI.
@@ -155,7 +193,9 @@ class NikuStateHolder(
     private val clock: Clock = SystemClock,
     val timeZone: TimeZone = DateMath.defaultTimeZone(),
     val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    onViewerSessionRemoved: (String) -> Unit = {}
+    onViewerSessionRemoved: (String) -> Unit = {},
+    pdfIndexStorageFile: File? = null,
+    private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null
 ) {
     // --- Discussion Draft Debounced Persistence & Ordered Writing ---
     private var draftDebounceJob: Job? = null
@@ -232,6 +272,28 @@ class NikuStateHolder(
     val viewerManager = ViewerSessionManager(
         onSessionRemoved = onViewerSessionRemoved
     )
+
+    val pdfSearchIndexCoordinator = PdfSearchIndexCoordinator(
+        indexStorageFile = pdfIndexStorageFile
+    )
+
+    var searchSession by mutableStateOf(SearchSessionState())
+        private set
+
+    var searchReturnContext by mutableStateOf<SearchReturnContext?>(null)
+        private set
+
+    var highlightedDiscussionPostId by mutableStateOf<String?>(null)
+        private set
+
+    var activeExternalEvent by mutableStateOf<ExternalEvent?>(null)
+        private set
+
+    var activeSettingsDestination by mutableStateOf<SearchSettingsDestination?>(null)
+        private set
+
+    var spotlightSyncVersion by mutableStateOf(0L)
+        private set
 
     var persisted by mutableStateOf(
         PersistedStateCodec.decode(persistenceStore.readString(PersistedStateCodec.STORAGE_KEY))
@@ -381,10 +443,12 @@ class NikuStateHolder(
         activeDiscussionTopicId = null
         activeDiscussionThreadId = null
         activeDiscussionReplyTargetId = null
+        highlightedDiscussionPostId = null
         activeAnnouncementId = null
         highlightedContentItemId = null
         activeContentModuleId = null
         activeContentSubmoduleId = null
+        consumeSearchReturnIfCourseClosed()
     }
 
     fun selectCourseSection(section: CourseSection) {
@@ -409,6 +473,10 @@ class NikuStateHolder(
     }
 
     fun navigateCourseBack(): Boolean {
+        if (matchesLaunchedCourseAnchor()) {
+            returnFromSearchDestination()
+            return true
+        }
         if (showingCourseInfo) {
             closeCourseInfo()
             return true
@@ -426,6 +494,7 @@ class NikuStateHolder(
             if (activeDiscussionThreadId != null) {
                 activeDiscussionThreadId = null
                 activeDiscussionReplyTargetId = null
+                highlightedDiscussionPostId = null
                 return true
             }
             if (activeDiscussionTopicId != null) {
@@ -462,10 +531,15 @@ class NikuStateHolder(
 
     fun closeMoreTool() {
         flushPendingDrafts()
+        if (matchesLaunchedCourseAnchor() && activeMoreToolKind != null) {
+            returnFromSearchDestination()
+            return
+        }
         activeMoreToolKind = null
         activeDiscussionTopicId = null
         activeDiscussionThreadId = null
         activeDiscussionReplyTargetId = null
+        highlightedDiscussionPostId = null
         activeAnnouncementId = null
     }
 
@@ -485,6 +559,7 @@ class NikuStateHolder(
         }
         activeDiscussionTopicId = topicId
         activeDiscussionThreadId = null
+        highlightedDiscussionPostId = null
     }
 
     fun selectDiscussionThread(threadId: String?) {
@@ -492,17 +567,28 @@ class NikuStateHolder(
             flushPendingDrafts()
         }
         activeDiscussionThreadId = threadId
+        highlightedDiscussionPostId = null
     }
 
     fun closeDiscussionThread() {
         flushPendingDrafts()
+        if (matchesLaunchedCourseAnchor() && activeDiscussionThreadId != null) {
+            returnFromSearchDestination()
+            return
+        }
         activeDiscussionThreadId = null
+        highlightedDiscussionPostId = null
     }
 
     fun closeDiscussionTopic() {
         flushPendingDrafts()
+        if (matchesLaunchedCourseAnchor() && activeDiscussionTopicId != null && activeDiscussionThreadId == null) {
+            returnFromSearchDestination()
+            return
+        }
         activeDiscussionTopicId = null
         activeDiscussionThreadId = null
+        highlightedDiscussionPostId = null
     }
 
     fun openCourseInfo() {
@@ -510,6 +596,10 @@ class NikuStateHolder(
     }
 
     fun closeCourseInfo() {
+        if (matchesLaunchedCourseAnchor() && showingCourseInfo) {
+            returnFromSearchDestination()
+            return
+        }
         showingCourseInfo = false
     }
 
@@ -537,6 +627,10 @@ class NikuStateHolder(
     }
 
     fun closeAnnouncementDetail() {
+        if (matchesLaunchedCourseAnchor() && activeAnnouncementId != null) {
+            returnFromSearchDestination()
+            return
+        }
         activeAnnouncementId = null
     }
 
@@ -568,6 +662,10 @@ class NikuStateHolder(
 
     fun closeTaskDetail() {
         activeTaskId = null
+        val ctx = searchReturnContext
+        if (ctx != null && ctx.launchedTaskId != null) {
+            returnFromSearchDestination()
+        }
     }
 
     fun clearHighlightedContentItem() {
@@ -667,8 +765,7 @@ class NikuStateHolder(
         if (updatedPersonal != persisted.personalTasks) {
             updatePersisted { copy(personalTasks = updatedPersonal) }
         }
-        snapshot = snapshot.copy(tasks = updatedTasks)
-        invalidateTaskDataCaches()
+        updateSnapshot(snapshot.copy(tasks = updatedTasks))
         triggerSyncIfStale("DUE_DATE_SIMULATOR", force = true)
     }
 
@@ -1234,15 +1331,16 @@ class NikuStateHolder(
         )
         val updatedMap = persisted.taskSubmissions.toMutableMap().apply { put(taskId, record) }
         updatePersisted { copy(taskSubmissions = updatedMap) }
-        snapshot = snapshot.copy(
-            tasks = snapshot.tasks.map {
-                if (it.id == taskId) it.copy(
-                    brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
-                    submittedAtMillis = nowMillis()
-                ) else it
-            }
+        updateSnapshot(
+            snapshot.copy(
+                tasks = snapshot.tasks.map {
+                    if (it.id == taskId) it.copy(
+                        brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
+                        submittedAtMillis = nowMillis()
+                    ) else it
+                }
+            )
         )
-        invalidateTaskDataCaches()
         triggerSyncIfStale("POST_SUBMISSION", force = true)
     }
 
@@ -1277,15 +1375,16 @@ class NikuStateHolder(
             val updatedMap = persisted.taskSubmissions.toMutableMap().apply { put(taskId, record) }
             updatePersisted { copy(taskSubmissions = updatedMap) }
 
-            snapshot = snapshot.copy(
-                tasks = snapshot.tasks.map {
-                    if (it.id == taskId) it.copy(
-                        brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
-                        submittedAtMillis = nowMillis()
-                    ) else it
-                }
+            updateSnapshot(
+                snapshot.copy(
+                    tasks = snapshot.tasks.map {
+                        if (it.id == taskId) it.copy(
+                            brightspaceStatus = BrightspaceSubmissionStatus.SUBMITTED,
+                            submittedAtMillis = nowMillis()
+                        ) else it
+                    }
+                )
             )
-            invalidateTaskDataCaches()
             clearDraftFiles(taskId)
             triggerSyncIfStale("POST_SUBMISSION", force = true)
         }
@@ -2141,17 +2240,572 @@ class NikuStateHolder(
 
     fun clearCachedState(onClearDiskCache: () -> Unit = {}) {
         onClearDiskCache()
+        pdfSearchIndexCoordinator.purgeAllBodies()
         updatePersisted { copy(cacheClearedAtMillis = nowMillis()) }
         statusBannerMessage = "Local cache cleared."
     }
 
+    // --- Universal Search & Spotlight Actions ---
+
+    fun setSpotlightIndexingEnabled(enabled: Boolean) {
+        updatePersisted { copy(spotlightIndexingEnabled = enabled) }
+    }
+
+    fun onPdfFileCached(documentId: String, file: File, extractor: PdfTextExtractor) {
+        pdfSearchIndexCoordinator.indexFileIfNeeded(documentId, file, extractor)
+        recomputeSearchIfActive()
+    }
+
+    fun openSearch(origin: SearchOrigin) {
+        val allCourseIds = snapshot.courses.map { it.id }.toSet()
+        searchSession = searchSession.copy(
+            isOpen = true,
+            origin = origin,
+            selectedCourseIds = allCourseIds,
+            coursesInitialized = true,
+            termFilter = com.niku.app.search.SearchTermFilter.ALL,
+            completionFilter = com.niku.app.search.SearchCompletionFilter.ALL,
+            zeroCoursesSelected = false
+        )
+        recomputeSearchResults()
+    }
+
+    fun closeSearch() {
+        val originTab = when (searchSession.origin) {
+            SearchOrigin.HOME -> AppTab.HOME
+            SearchOrigin.COURSES -> AppTab.COURSES
+        }
+        searchReturnContext = null
+        activeExternalEvent = null
+        activeSettingsDestination = null
+        highlightedDiscussionPostId = null
+        // Preserve filter choices in memory during session; clear query + transient scroll state
+        searchSession = searchSession.copy(
+            isOpen = false,
+            query = "",
+            results = emptyList(),
+            activeNlLabels = emptyList(),
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        selectedTab = originTab
+    }
+
+    fun updateSearchQuery(query: String) {
+        searchSession = searchSession.copy(
+            query = query,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun selectSearchCategory(category: SearchCategory) {
+        searchSession = searchSession.copy(
+            selectedCategory = category,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun toggleSearchCourseSelection(courseId: String) {
+        val current = if (searchSession.coursesInitialized) {
+            searchSession.selectedCourseIds
+        } else {
+            snapshot.courses.map { it.id }.toSet()
+        }
+        val next = if (courseId in current) current - courseId else current + courseId
+        searchSession = searchSession.copy(
+            selectedCourseIds = next,
+            coursesInitialized = true,
+            zeroCoursesSelected = next.isEmpty(),
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun selectAllSearchCourses() {
+        val allIds = snapshot.courses.map { it.id }.toSet()
+        searchSession = searchSession.copy(
+            selectedCourseIds = allIds,
+            coursesInitialized = true,
+            zeroCoursesSelected = false,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun clearAllSearchCourses() {
+        searchSession = searchSession.copy(
+            selectedCourseIds = emptySet(),
+            coursesInitialized = true,
+            zeroCoursesSelected = true,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun selectSearchTermFilter(termFilter: SearchTermFilter) {
+        searchSession = searchSession.copy(
+            termFilter = termFilter,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun selectSearchCompletionFilter(completionFilter: SearchCompletionFilter) {
+        searchSession = searchSession.copy(
+            completionFilter = completionFilter,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun resetSearchFilters() {
+        val allIds = snapshot.courses.map { it.id }.toSet()
+        searchSession = searchSession.copy(
+            selectedCategory = SearchCategory.ALL,
+            selectedCourseIds = allIds,
+            coursesInitialized = true,
+            zeroCoursesSelected = false,
+            termFilter = SearchTermFilter.ALL,
+            completionFilter = SearchCompletionFilter.ALL,
+            scrollIndex = 0,
+            scrollOffsetPx = 0
+        )
+        recomputeSearchResults()
+    }
+
+    fun updateSearchScrollPosition(index: Int, offsetPx: Int) {
+        if (searchSession.scrollIndex != index || searchSession.scrollOffsetPx != offsetPx) {
+            searchSession = searchSession.copy(scrollIndex = index, scrollOffsetPx = offsetPx)
+        }
+    }
+
+    fun submitCurrentSearchToRecent() {
+        recordRecentQuery(searchSession.query)
+    }
+
+    fun clearSearchHistory() {
+        updatePersisted {
+            copy(
+                recentSearchQueries = emptyList(),
+                recentlyOpenedItems = emptyList()
+            )
+        }
+    }
+
+    fun sanitizedRecentlyOpened(): List<RecentlyOpenedEntry> {
+        return NikuSearchEngine.sanitizeRecentlyOpened(
+            entries = persisted.recentlyOpenedItems,
+            snapshot = snapshot,
+            persisted = persisted
+        )
+    }
+
+    fun recomputeSearchResults() {
+        val parsed = com.niku.app.search.NaturalLanguageParser.parse(searchSession.query)
+        val results = NikuSearchEngine.search(
+            snapshot = snapshot,
+            persisted = persisted,
+            pdfIndexCoordinator = pdfSearchIndexCoordinator,
+            query = searchSession.query,
+            category = searchSession.selectedCategory,
+            selectedCourseIds = searchSession.selectedCourseIds,
+            coursesInitialized = searchSession.coursesInitialized,
+            termFilter = searchSession.termFilter,
+            completionFilter = searchSession.completionFilter,
+            referenceMillis = nowMillis(),
+            timeZone = timeZone
+        )
+        searchSession = searchSession.copy(
+            results = results,
+            activeNlLabels = parsed.activeLabels
+        )
+    }
+
+    private fun recomputeSearchIfActive() {
+        if (searchSession.isOpen || searchReturnContext != null) {
+            recomputeSearchResults()
+        }
+    }
+
+    private fun recordRecentQuery(rawQuery: String) {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return
+        val now = nowMillis()
+        val deduped = persisted.recentSearchQueries
+            .filterNot { it.query.equals(trimmed, ignoreCase = true) }
+        val updated = (listOf(RecentSearchEntry(trimmed, now)) + deduped).take(10)
+        updatePersisted { copy(recentSearchQueries = updated) }
+    }
+
+    private fun recordRecentlyOpened(entry: RecentlyOpenedEntry) {
+        val deduped = persisted.recentlyOpenedItems
+            .filterNot { it.canonicalKey == entry.canonicalKey }
+        val updated = (listOf(entry) + deduped).take(10)
+        updatePersisted { copy(recentlyOpenedItems = updated) }
+    }
+
+    fun openSearchResult(result: SearchResult) {
+        val validation = SearchDeepLinkValidator.validateResult(result, snapshot, persisted)
+        if (validation is DeepLinkValidationResult.Unavailable) {
+            statusBannerMessage = validation.reason
+            recomputeSearchResults()
+            return
+        }
+        recordRecentQuery(searchSession.query)
+        val resolvedTarget = when (validation) {
+            is DeepLinkValidationResult.Valid -> validation.target
+            is DeepLinkValidationResult.Restricted -> {
+                statusBannerMessage = validation.reason
+                validation.fallbackTarget ?: return
+            }
+            is DeepLinkValidationResult.Unavailable -> return
+        }
+        if (validation is DeepLinkValidationResult.Valid) {
+            recordRecentlyOpened(
+                RecentlyOpenedEntry(
+                    canonicalKey = result.canonicalKey,
+                    entityKind = result.entityKind,
+                    canonicalId = result.canonicalId,
+                    title = result.title,
+                    subtitle = result.subtitle,
+                    courseId = result.courseId,
+                    courseCode = result.courseCode,
+                    badgeLabel = result.badgeLabel,
+                    routeTarget = resolvedTarget,
+                    timestampMillis = nowMillis()
+                )
+            )
+        }
+        launchRouteTarget(resolvedTarget, fromSearch = true)
+    }
+
+    fun openRecentlyOpenedEntry(entry: RecentlyOpenedEntry) {
+        val validation = SearchDeepLinkValidator.validateRecentlyOpened(entry, snapshot, persisted)
+        when (validation) {
+            is DeepLinkValidationResult.Valid -> launchRouteTarget(validation.target, fromSearch = true)
+            is DeepLinkValidationResult.Restricted -> {
+                statusBannerMessage = validation.reason
+                validation.fallbackTarget?.let { launchRouteTarget(it, fromSearch = true) }
+            }
+            is DeepLinkValidationResult.Unavailable -> {
+                statusBannerMessage = validation.reason
+                updatePersisted {
+                    copy(recentlyOpenedItems = recentlyOpenedItems.filterNot { it.canonicalKey == entry.canonicalKey })
+                }
+            }
+        }
+    }
+
+    fun handleExternalSearchUri(uri: String) {
+        when (val validation = SearchDeepLinkValidator.validateUri(uri, snapshot, persisted)) {
+            is DeepLinkValidationResult.Valid -> {
+                searchSession = searchSession.copy(isOpen = false)
+                searchReturnContext = null
+                launchRouteTarget(validation.target, fromSearch = false)
+            }
+            is DeepLinkValidationResult.Restricted -> {
+                statusBannerMessage = validation.reason
+                validation.fallbackTarget?.let {
+                    searchSession = searchSession.copy(isOpen = false)
+                    searchReturnContext = null
+                    launchRouteTarget(it, fromSearch = false)
+                }
+            }
+            is DeepLinkValidationResult.Unavailable -> {
+                statusBannerMessage = validation.reason
+            }
+        }
+    }
+
+    fun dismissExternalEvent() {
+        activeExternalEvent = null
+        val ctx = searchReturnContext
+        if (ctx != null && ctx.launchedExternalEventId != null) {
+            returnFromSearchDestination()
+        }
+    }
+
+    fun closeSettingsDestination() {
+        activeSettingsDestination = null
+        val ctx = searchReturnContext
+        if (ctx != null && ctx.launchedSettingsDestination != null) {
+            returnFromSearchDestination()
+        }
+    }
+
+    fun notifySearchViewerDismissed(viewerId: String?) {
+        val ctx = searchReturnContext
+        if (ctx != null && ctx.launchedViewerId != null && (viewerId == null || ctx.launchedViewerId == viewerId)) {
+            returnFromSearchDestination()
+        }
+    }
+
+    fun returnFromSearchDestination(): Boolean {
+        val ctx = searchReturnContext ?: return false
+        searchReturnContext = null
+        activeTaskId = null
+        activeExternalEvent = null
+        activeSettingsDestination = null
+        highlightedDiscussionPostId = null
+        // Clear launched course state cleanly if Search launched a course route
+        if (ctx.launchedCourseAnchor != null) {
+            selectedCourseId = null
+            showingCourseInfo = false
+            showingAnnouncementsSheet = false
+            activeMoreToolKind = null
+            activeDiscussionTopicId = null
+            activeDiscussionThreadId = null
+            activeDiscussionReplyTargetId = null
+            activeAnnouncementId = null
+            highlightedContentItemId = null
+            activeContentModuleId = null
+            activeContentSubmoduleId = null
+        }
+        selectedTab = when (ctx.origin) {
+            SearchOrigin.HOME -> AppTab.HOME
+            SearchOrigin.COURSES -> AppTab.COURSES
+        }
+        searchSession = searchSession.copy(isOpen = true, origin = ctx.origin)
+        recomputeSearchResults()
+        return true
+    }
+
+    private fun consumeSearchReturnIfCourseClosed() {
+        val ctx = searchReturnContext
+        if (ctx != null && ctx.launchedCourseAnchor != null && activeTaskId == null && viewerManager.activeViewerId == null) {
+            returnFromSearchDestination()
+        }
+    }
+
+    private fun matchesLaunchedCourseAnchor(): Boolean {
+        val anchor = searchReturnContext?.launchedCourseAnchor ?: return false
+        return selectedCourseId == anchor.courseId &&
+            selectedCourseSection == anchor.section &&
+            showingCourseInfo == anchor.showingCourseInfo &&
+            activeMoreToolKind == anchor.activeMoreToolKind &&
+            activeDiscussionTopicId == anchor.activeDiscussionTopicId &&
+            activeDiscussionThreadId == anchor.activeDiscussionThreadId &&
+            activeAnnouncementId == anchor.activeAnnouncementId &&
+            activeContentModuleId == anchor.activeContentModuleId &&
+            activeContentSubmoduleId == anchor.activeContentSubmoduleId
+    }
+
+    private fun launchRouteTarget(target: SearchRouteTarget, fromSearch: Boolean) {
+        val origin = searchSession.origin
+        if (fromSearch) {
+            searchSession = searchSession.copy(isOpen = false)
+        }
+        activeExternalEvent = null
+        activeSettingsDestination = null
+        highlightedDiscussionPostId = null
+
+        when (target) {
+            is SearchRouteTarget.CourseOverview -> {
+                openCourse(target.courseId, CourseSection.OVERVIEW)
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.CourseInfo -> {
+                openCourse(target.courseId, CourseSection.OVERVIEW)
+                openCourseInfo()
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.CourseContent -> {
+                openCourse(target.courseId, CourseSection.CONTENT, target.contentItemId)
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.PdfDocument -> {
+                val viewerItem = resolvePdfViewerItem(target)
+                if (viewerItem != null) {
+                    val launched = viewerItem.copy(
+                        pdfPageIndex = target.pageIndex.coerceAtLeast(0),
+                        pdfSearchQuery = target.searchQuery?.takeIf { it.isNotBlank() },
+                        pdfSearchJumpTrigger = if (target.searchQuery.isNullOrBlank()) 0 else 1
+                    )
+                    if (fromSearch) {
+                        searchReturnContext = SearchReturnContext(
+                            origin = origin,
+                            launchedTab = selectedTab,
+                            launchedViewerId = launched.id
+                        )
+                    }
+                    viewerManager.open(launched)
+                } else {
+                    statusBannerMessage = "PDF document is no longer available."
+                    if (fromSearch) {
+                        searchSession = searchSession.copy(isOpen = true)
+                    }
+                }
+            }
+            is SearchRouteTarget.CourseActivities -> {
+                if (target.activityId != null) {
+                    if (fromSearch) {
+                        searchReturnContext = SearchReturnContext(
+                            origin = origin,
+                            launchedTab = selectedTab,
+                            launchedTaskId = target.activityId
+                        )
+                    }
+                    openTaskDetail(target.activityId)
+                } else {
+                    openCourse(target.courseId, CourseSection.ACTIVITIES)
+                    recordCourseReturnAnchor(fromSearch, origin)
+                }
+            }
+            is SearchRouteTarget.CourseGrades -> {
+                openCourse(target.courseId, CourseSection.GRADES)
+                triggerSyncIfStale("OPEN_GRADES")
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.CourseAnnouncements -> {
+                openCourseAnnouncements(target.courseId, target.announcementId)
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.CourseDiscussionTopic -> {
+                openCourseDiscussions(target.courseId, topicId = target.topicId)
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.CourseDiscussionThread -> {
+                openCourseDiscussions(target.courseId, topicId = target.topicId, threadId = target.threadId)
+                highlightedDiscussionPostId = target.highlightedPostId
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.CourseMoreTool -> {
+                openCourse(target.courseId, CourseSection.MORE)
+                openMoreTool(target.toolKind)
+                recordCourseReturnAnchor(fromSearch, origin)
+            }
+            is SearchRouteTarget.TaskDetail -> {
+                val task = taskById(target.taskId)
+                if (task != null && task.kind == TaskKind.DISCUSSION && task.courseId != null) {
+                    openTaskDetail(target.taskId)
+                    recordCourseReturnAnchor(fromSearch, origin)
+                } else {
+                    if (fromSearch) {
+                        searchReturnContext = SearchReturnContext(
+                            origin = origin,
+                            launchedTab = selectedTab,
+                            launchedTaskId = target.taskId
+                        )
+                    }
+                    openTaskDetail(target.taskId)
+                }
+            }
+            is SearchRouteTarget.ExternalEvent -> {
+                val event = snapshot.externalEvents.firstOrNull { it.id == target.eventId }
+                if (event != null) {
+                    if (fromSearch) {
+                        searchReturnContext = SearchReturnContext(
+                            origin = origin,
+                            launchedTab = selectedTab,
+                            launchedExternalEventId = event.id
+                        )
+                    }
+                    activeExternalEvent = event
+                } else {
+                    statusBannerMessage = "Calendar event is no longer available."
+                    if (fromSearch) searchSession = searchSession.copy(isOpen = true)
+                }
+            }
+            is SearchRouteTarget.SettingsDestination -> {
+                selectedTab = AppTab.SETTINGS
+                activeSettingsDestination = target.destination
+                if (fromSearch) {
+                    searchReturnContext = SearchReturnContext(
+                        origin = origin,
+                        launchedTab = AppTab.SETTINGS,
+                        launchedSettingsDestination = target.destination
+                    )
+                }
+            }
+        }
+    }
+
+    private fun recordCourseReturnAnchor(fromSearch: Boolean, origin: SearchOrigin) {
+        val cId = selectedCourseId
+        if (!fromSearch || cId == null) return
+        searchReturnContext = SearchReturnContext(
+            origin = origin,
+            launchedTab = AppTab.COURSES,
+            launchedCourseAnchor = SearchCourseAnchor(
+                courseId = cId,
+                section = selectedCourseSection,
+                showingCourseInfo = showingCourseInfo,
+                activeMoreToolKind = activeMoreToolKind,
+                activeDiscussionTopicId = activeDiscussionTopicId,
+                activeDiscussionThreadId = activeDiscussionThreadId,
+                activeAnnouncementId = activeAnnouncementId,
+                activeContentModuleId = activeContentModuleId,
+                activeContentSubmoduleId = activeContentSubmoduleId
+            )
+        )
+    }
+
+    private fun resolvePdfViewerItem(target: SearchRouteTarget.PdfDocument): ViewerItem? {
+        if (target.contentItemId != null) {
+            val item = snapshot.modules.flatMap { it.items }.firstOrNull { it.id == target.contentItemId } ?: return null
+            val prefix = courseById(item.courseId)?.code ?: "UCM"
+            return ViewerItem(
+                id = "content:${item.id}",
+                title = item.title,
+                subtitle = "$prefix • ${item.durationOrPages}",
+                kind = ViewerKind.PDF,
+                courseColorToken = courseColor(item.courseId),
+                sourceReference = item.urlOrReference,
+                summary = item.summary,
+                pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") }
+            )
+        }
+        if (target.taskId != null && target.attachmentId != null) {
+            val task = taskById(target.taskId) ?: return null
+            val att = task.attachments.firstOrNull { it.id == target.attachmentId } ?: return null
+            val prefix = task.courseCode ?: "UCM"
+            return ViewerItem(
+                id = "att:${att.id}",
+                title = att.title,
+                subtitle = "$prefix • ${att.pagesOrDuration}",
+                kind = ViewerKind.PDF,
+                courseColorToken = courseColor(task.courseId),
+                sourceReference = att.reference,
+                summary = att.summary,
+                pdfPages = att.pdfPages.ifEmpty { listOf("${att.title}\n\n${att.summary}") }
+            )
+        }
+        return null
+    }
+
+    fun updateSnapshot(nextSnapshot: AcademicSnapshot) {
+        snapshot = nextSnapshot
+        invalidateTaskDataCaches()
+        spotlightSyncVersion++
+        recomputeSearchIfActive()
+        onSpotlightSyncRequested?.invoke(nextSnapshot, persisted.spotlightIndexingEnabled)
+    }
+
+    fun refreshSnapshotFromProvider() {
+        updateSnapshot(dataProvider.loadSnapshot(nowMillis()))
+    }
+
     private inline fun updatePersisted(transform: PersistedAppState.() -> PersistedAppState) {
+        val nextEnabled: Boolean
+        val currentSnapshot: AcademicSnapshot
         synchronized(persistenceLock) {
             draftDebounceJob?.cancel()
             draftDebounceJob = null
             val next = persisted.transform()
             persisted = next
             invalidateTaskDataCaches()
+            spotlightSyncVersion++
+            nextEnabled = next.spotlightIndexingEnabled
+            currentSnapshot = snapshot
             val token = writeGeneration.incrementAndGet()
             encodeCount.incrementAndGet()
             val encoded = PersistedStateCodec.encode(next)
@@ -2159,5 +2813,7 @@ class NikuStateHolder(
             persistenceStore.writeString(PersistedStateCodec.STORAGE_KEY, encoded)
             lastPersistedGeneration = token
         }
+        recomputeSearchIfActive()
+        onSpotlightSyncRequested?.invoke(currentSnapshot, nextEnabled)
     }
 }

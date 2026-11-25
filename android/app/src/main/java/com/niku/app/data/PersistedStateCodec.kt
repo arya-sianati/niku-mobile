@@ -14,6 +14,12 @@ import com.niku.app.model.PlannerSegment
 import com.niku.app.model.TaskKind
 import com.niku.app.model.TaskSubmissionRecord
 import com.niku.app.model.TodoGrouping
+import com.niku.app.model.CourseMoreToolKind
+import com.niku.app.search.RecentSearchEntry
+import com.niku.app.search.RecentlyOpenedEntry
+import com.niku.app.search.SearchEntityKind
+import com.niku.app.search.SearchRouteTarget
+import com.niku.app.search.SearchSettingsDestination
 import com.niku.app.util.JsonArray
 import com.niku.app.util.JsonBool
 import com.niku.app.util.JsonCodec
@@ -53,7 +59,10 @@ object PersistedStateCodec {
                 "readAnnouncementIds" to encodeStringSet(state.readAnnouncementIds),
                 "readNotificationIds" to encodeStringSet(state.readNotificationIds),
                 "notificationSettings" to encodeNotificationSettings(state.notificationSettings),
-                "cacheClearedAtMillis" to (state.cacheClearedAtMillis?.let { JsonNumber(it) } ?: JsonNull)
+                "cacheClearedAtMillis" to (state.cacheClearedAtMillis?.let { JsonNumber(it) } ?: JsonNull),
+                "spotlightIndexingEnabled" to JsonBool(state.spotlightIndexingEnabled),
+                "recentSearchQueries" to encodeRecentSearches(state.recentSearchQueries),
+                "recentlyOpenedItems" to encodeRecentlyOpened(state.recentlyOpenedItems)
             )
         )
         return root.toJsonString()
@@ -91,7 +100,10 @@ object PersistedStateCodec {
             readAnnouncementIds = decodeStringSet(obj.arrayOrNull("readAnnouncementIds")),
             readNotificationIds = decodeStringSet(obj.arrayOrNull("readNotificationIds")),
             notificationSettings = decodeNotificationSettings(obj.objectOrNull("notificationSettings")),
-            cacheClearedAtMillis = obj.longOrNull("cacheClearedAtMillis")
+            cacheClearedAtMillis = obj.longOrNull("cacheClearedAtMillis"),
+            spotlightIndexingEnabled = obj.boolOrNull("spotlightIndexingEnabled") ?: true,
+            recentSearchQueries = decodeRecentSearches(obj.arrayOrNull("recentSearchQueries")),
+            recentlyOpenedItems = decodeRecentlyOpened(obj.arrayOrNull("recentlyOpenedItems"))
         )
     }
 
@@ -393,6 +405,209 @@ object PersistedStateCodec {
                 )
                 put(k, draft)
             }
+        }
+    }
+
+    private fun encodeRecentSearches(items: List<RecentSearchEntry>): JsonArray = JsonArray(
+        items.take(10).map { entry ->
+            JsonObject(
+                linkedMapOf(
+                    "query" to JsonString(entry.query),
+                    "timestampMillis" to JsonNumber(entry.timestampMillis)
+                )
+            )
+        }
+    )
+
+    private fun decodeRecentSearches(arr: JsonArray?): List<RecentSearchEntry> {
+        if (arr == null) return emptyList()
+        return arr.items.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            val q = obj.stringOrNull("query")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            RecentSearchEntry(
+                query = q,
+                timestampMillis = obj.longOrNull("timestampMillis") ?: 0L
+            )
+        }.take(10)
+    }
+
+    private fun encodeRecentlyOpened(items: List<RecentlyOpenedEntry>): JsonArray = JsonArray(
+        items.take(10).map { entry ->
+            JsonObject(
+                linkedMapOf(
+                    "canonicalKey" to JsonString(entry.canonicalKey),
+                    "entityKind" to JsonString(entry.entityKind.name),
+                    "canonicalId" to JsonString(entry.canonicalId),
+                    "title" to JsonString(entry.title),
+                    "subtitle" to JsonString(entry.subtitle),
+                    "courseId" to (entry.courseId?.let { JsonString(it) } ?: JsonNull),
+                    "courseCode" to (entry.courseCode?.let { JsonString(it) } ?: JsonNull),
+                    "badgeLabel" to (entry.badgeLabel?.let { JsonString(it) } ?: JsonNull),
+                    "routeTarget" to encodeRouteTarget(entry.routeTarget),
+                    "timestampMillis" to JsonNumber(entry.timestampMillis)
+                )
+            )
+        }
+    )
+
+    private fun decodeRecentlyOpened(arr: JsonArray?): List<RecentlyOpenedEntry> {
+        if (arr == null) return emptyList()
+        return arr.items.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            val key = obj.stringOrNull("canonicalKey") ?: return@mapNotNull null
+            val kindName = obj.stringOrNull("entityKind") ?: return@mapNotNull null
+            val kind = SearchEntityKind.entries.firstOrNull { it.name == kindName } ?: return@mapNotNull null
+            val canonicalId = obj.stringOrNull("canonicalId") ?: return@mapNotNull null
+            val title = obj.stringOrNull("title") ?: return@mapNotNull null
+            val route = decodeRouteTarget(obj.objectOrNull("routeTarget")) ?: return@mapNotNull null
+            RecentlyOpenedEntry(
+                canonicalKey = key,
+                entityKind = kind,
+                canonicalId = canonicalId,
+                title = title,
+                subtitle = obj.stringOrNull("subtitle") ?: "",
+                courseId = obj.stringOrNull("courseId"),
+                courseCode = obj.stringOrNull("courseCode"),
+                badgeLabel = obj.stringOrNull("badgeLabel"),
+                routeTarget = route,
+                timestampMillis = obj.longOrNull("timestampMillis") ?: 0L
+            )
+        }.take(10)
+    }
+
+    private fun encodeRouteTarget(target: SearchRouteTarget): JsonObject {
+        val fields = linkedMapOf<String, com.niku.app.util.JsonValue>()
+        when (target) {
+            is SearchRouteTarget.CourseOverview -> {
+                fields["type"] = JsonString("CourseOverview")
+                fields["courseId"] = JsonString(target.courseId)
+            }
+            is SearchRouteTarget.CourseInfo -> {
+                fields["type"] = JsonString("CourseInfo")
+                fields["courseId"] = JsonString(target.courseId)
+            }
+            is SearchRouteTarget.CourseContent -> {
+                fields["type"] = JsonString("CourseContent")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["contentItemId"] = JsonString(target.contentItemId)
+            }
+            is SearchRouteTarget.PdfDocument -> {
+                fields["type"] = JsonString("PdfDocument")
+                fields["viewerItemId"] = JsonString(target.viewerItemId)
+                fields["courseId"] = target.courseId?.let { JsonString(it) } ?: JsonNull
+                fields["contentItemId"] = target.contentItemId?.let { JsonString(it) } ?: JsonNull
+                fields["taskId"] = target.taskId?.let { JsonString(it) } ?: JsonNull
+                fields["attachmentId"] = target.attachmentId?.let { JsonString(it) } ?: JsonNull
+                fields["announcementId"] = target.announcementId?.let { JsonString(it) } ?: JsonNull
+                fields["pageIndex"] = JsonNumber(target.pageIndex)
+                fields["searchQuery"] = target.searchQuery?.let { JsonString(it) } ?: JsonNull
+            }
+            is SearchRouteTarget.CourseActivities -> {
+                fields["type"] = JsonString("CourseActivities")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["activityId"] = target.activityId?.let { JsonString(it) } ?: JsonNull
+            }
+            is SearchRouteTarget.CourseGrades -> {
+                fields["type"] = JsonString("CourseGrades")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["activityId"] = target.activityId?.let { JsonString(it) } ?: JsonNull
+            }
+            is SearchRouteTarget.CourseAnnouncements -> {
+                fields["type"] = JsonString("CourseAnnouncements")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["announcementId"] = target.announcementId?.let { JsonString(it) } ?: JsonNull
+            }
+            is SearchRouteTarget.CourseDiscussionTopic -> {
+                fields["type"] = JsonString("CourseDiscussionTopic")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["topicId"] = JsonString(target.topicId)
+            }
+            is SearchRouteTarget.CourseDiscussionThread -> {
+                fields["type"] = JsonString("CourseDiscussionThread")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["topicId"] = JsonString(target.topicId)
+                fields["threadId"] = JsonString(target.threadId)
+                fields["highlightedPostId"] = target.highlightedPostId?.let { JsonString(it) } ?: JsonNull
+            }
+            is SearchRouteTarget.CourseMoreTool -> {
+                fields["type"] = JsonString("CourseMoreTool")
+                fields["courseId"] = JsonString(target.courseId)
+                fields["toolKind"] = JsonString(target.toolKind.name)
+            }
+            is SearchRouteTarget.TaskDetail -> {
+                fields["type"] = JsonString("TaskDetail")
+                fields["taskId"] = JsonString(target.taskId)
+            }
+            is SearchRouteTarget.ExternalEvent -> {
+                fields["type"] = JsonString("ExternalEvent")
+                fields["eventId"] = JsonString(target.eventId)
+            }
+            is SearchRouteTarget.SettingsDestination -> {
+                fields["type"] = JsonString("SettingsDestination")
+                fields["destination"] = JsonString(target.destination.name)
+            }
+        }
+        return JsonObject(fields)
+    }
+
+    private fun decodeRouteTarget(obj: JsonObject?): SearchRouteTarget? {
+        if (obj == null) return null
+        return when (obj.stringOrNull("type")) {
+            "CourseOverview" -> obj.stringOrNull("courseId")?.let { SearchRouteTarget.CourseOverview(it) }
+            "CourseInfo" -> obj.stringOrNull("courseId")?.let { SearchRouteTarget.CourseInfo(it) }
+            "CourseContent" -> {
+                val c = obj.stringOrNull("courseId") ?: return null
+                val item = obj.stringOrNull("contentItemId") ?: return null
+                SearchRouteTarget.CourseContent(c, item)
+            }
+            "PdfDocument" -> {
+                val vid = obj.stringOrNull("viewerItemId") ?: return null
+                SearchRouteTarget.PdfDocument(
+                    viewerItemId = vid,
+                    courseId = obj.stringOrNull("courseId"),
+                    contentItemId = obj.stringOrNull("contentItemId"),
+                    taskId = obj.stringOrNull("taskId"),
+                    attachmentId = obj.stringOrNull("attachmentId"),
+                    announcementId = obj.stringOrNull("announcementId"),
+                    pageIndex = obj.intOrNull("pageIndex") ?: 0,
+                    searchQuery = obj.stringOrNull("searchQuery")
+                )
+            }
+            "CourseActivities" -> obj.stringOrNull("courseId")?.let {
+                SearchRouteTarget.CourseActivities(it, obj.stringOrNull("activityId"))
+            }
+            "CourseGrades" -> obj.stringOrNull("courseId")?.let {
+                SearchRouteTarget.CourseGrades(it, obj.stringOrNull("activityId"))
+            }
+            "CourseAnnouncements" -> obj.stringOrNull("courseId")?.let {
+                SearchRouteTarget.CourseAnnouncements(it, obj.stringOrNull("announcementId"))
+            }
+            "CourseDiscussionTopic" -> {
+                val c = obj.stringOrNull("courseId") ?: return null
+                val t = obj.stringOrNull("topicId") ?: return null
+                SearchRouteTarget.CourseDiscussionTopic(c, t)
+            }
+            "CourseDiscussionThread" -> {
+                val c = obj.stringOrNull("courseId") ?: return null
+                val top = obj.stringOrNull("topicId") ?: return null
+                val thr = obj.stringOrNull("threadId") ?: return null
+                SearchRouteTarget.CourseDiscussionThread(c, top, thr, obj.stringOrNull("highlightedPostId"))
+            }
+            "CourseMoreTool" -> {
+                val c = obj.stringOrNull("courseId") ?: return null
+                val k = obj.stringOrNull("toolKind")?.let { n ->
+                    CourseMoreToolKind.entries.firstOrNull { it.name == n }
+                } ?: return null
+                SearchRouteTarget.CourseMoreTool(c, k)
+            }
+            "TaskDetail" -> obj.stringOrNull("taskId")?.let { SearchRouteTarget.TaskDetail(it) }
+            "ExternalEvent" -> obj.stringOrNull("eventId")?.let { SearchRouteTarget.ExternalEvent(it) }
+            "SettingsDestination" -> obj.stringOrNull("destination")?.let { n ->
+                SearchSettingsDestination.entries.firstOrNull { it.name == n }?.let {
+                    SearchRouteTarget.SettingsDestination(it)
+                }
+            }
+            else -> null
         }
     }
 }

@@ -1,6 +1,13 @@
 package com.niku.app.ui.viewers
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,12 +37,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,13 +63,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -71,10 +87,7 @@ import com.niku.app.ui.components.rememberIsDarkTheme
 import com.niku.app.ui.theme.LocalReducedMotion
 import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.accessibleInk
-import com.niku.app.ui.theme.onSolidColor
 import com.niku.app.ui.theme.softTint
-import com.niku.app.ui.theme.toColor
-import androidx.compose.ui.graphics.luminance
 import kotlin.math.roundToInt
 
 @Composable
@@ -83,8 +96,8 @@ fun ViewerOverlay(
     state: NikuStateHolder,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
-    val accent = viewer.courseColorToken.toColor()
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
     val reducedMotion = LocalReducedMotion.current
@@ -94,6 +107,36 @@ fun ViewerOverlay(
         targetValue = dragOffsetPx.roundToInt(),
         label = "viewerSwipeOffset"
     )
+    var isChromeVisible by remember(viewer.id) { mutableStateOf(true) }
+    var showOverflowMenu by remember(viewer.id) { mutableStateOf(false) }
+    var showPdfFindBar by remember(viewer.id) { mutableStateOf(false) }
+    var showSessionSwitcher by remember(viewer.id) { mutableStateOf(false) }
+
+    // Never hide LockDown exam controls
+    val effectiveChromeVisible = viewer.requiresLockDownBrowser || isChromeVisible
+    val sessions = state.viewerManager.sessions
+
+    fun shareViewerItem() {
+        val shareBody = buildString {
+            append(viewer.title)
+            if (viewer.subtitle.isNotBlank()) {
+                append(" — ")
+                append(viewer.subtitle)
+            }
+            if (viewer.sourceReference.isNotBlank()) {
+                append("\n")
+                append(viewer.sourceReference)
+            }
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, viewer.title)
+            putExtra(Intent.EXTRA_TEXT, shareBody)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(sendIntent, "Share ${viewer.title}"))
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -103,14 +146,62 @@ fun ViewerOverlay(
             },
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
-                .imePadding()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         ) {
-            // Draggable Viewer Header + Swipe-down-to-minimize handle (disabled on LockDown exams)
+            // Content-First Edge-to-Edge Viewer Body
+            val updater: ((ViewerItem) -> ViewerItem) -> Unit = { transform ->
+                state.viewerManager.updateSession(viewer.id, transform)
+            }
+            when (viewer.kind) {
+                ViewerKind.PDF -> PdfViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    pdfIndexCoordinator = state.pdfSearchIndexCoordinator,
+                    onPdfCached = { docId, file, extractor ->
+                        state.onPdfFileCached(docId, file, extractor)
+                    },
+                    isChromeVisible = effectiveChromeVisible,
+                    onToggleChrome = { isChromeVisible = !isChromeVisible },
+                    onChromeScrollVisibility = { visible -> isChromeVisible = visible },
+                    showFindBar = showPdfFindBar,
+                    onDismissFindBar = { showPdfFindBar = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+                ViewerKind.DOCUMENT -> DocumentViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    modifier = Modifier.fillMaxSize()
+                )
+                ViewerKind.VIDEO -> VideoViewerContent(
+                    item = viewer,
+                    onUpdateItem = updater,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(top = 84.dp)
+                )
+                ViewerKind.WEB -> WebViewerContent(
+                    item = viewer,
+                    isDark = isDark,
+                    onUpdateItem = updater,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(top = 84.dp)
+                )
+                ViewerKind.DISCUSSION_DRAFT -> {
+                    LaunchedEffect(viewer.id) {
+                        state.restoreDiscussionViewerSession(viewer)
+                    }
+                }
+            }
+
+            // Animated Overlay M3 TopAppBar-style Header
             val dragModifier = if (!viewer.requiresLockDownBrowser) {
                 Modifier.pointerInput(viewer.id) {
                     detectVerticalDragGestures(
@@ -120,144 +211,268 @@ fun ViewerOverlay(
                             }
                             dragOffsetPx = 0f
                         },
-                        onDragCancel = {
-                            dragOffsetPx = 0f
-                        },
+                        onDragCancel = { dragOffsetPx = 0f },
                         onVerticalDrag = { _, dragAmount ->
-                            val next = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
-                            dragOffsetPx = next
+                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
                         }
                     )
                 }
             } else {
                 Modifier
             }
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .then(dragModifier)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (!viewer.requiresLockDownBrowser) {
-                        // Drag pill
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(38.dp)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.outlineVariant)
-                            )
-                        }
-                    }
 
-                    Row(
+            AnimatedVisibility(
+                visible = effectiveChromeVisible,
+                enter = if (reducedMotion) fadeIn() else (fadeIn() + slideInVertically { -it }),
+                exit = if (reducedMotion) fadeOut() else (fadeOut() + slideOutVertically { -it }),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(dragModifier)
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .statusBarsPadding()
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = viewer.courseColorToken.softTint(isDark)
-                        ) {
-                            Icon(
-                                imageVector = viewerKindIcon(viewer.kind),
-                                contentDescription = viewer.kind.label,
-                                tint = viewer.courseColorToken.accessibleInk(isDark),
-                                modifier = Modifier
-                                    .padding(7.dp)
-                                    .size(18.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = viewer.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${viewer.kind.label} • ${viewer.subtitle}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         if (!viewer.requiresLockDownBrowser) {
-                            IconButton(onClick = { state.viewerManager.minimizeActive() }) {
-                                Icon(
-                                    imageVector = Icons.Filled.KeyboardArrowDown,
-                                    contentDescription = "Minimize viewer to bar"
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(36.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
                                 )
                             }
                         }
 
-                        IconButton(onClick = { state.viewerManager.requestClose(viewer.id) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Close viewer"
-                            )
-                        }
-                    }
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-            }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = viewer.courseColorToken.softTint(isDark)
+                            ) {
+                                Icon(
+                                    imageVector = viewerKindIcon(viewer.kind),
+                                    contentDescription = viewer.kind.label,
+                                    tint = viewer.courseColorToken.accessibleInk(isDark),
+                                    modifier = Modifier
+                                        .padding(7.dp)
+                                        .size(18.dp)
+                                )
+                            }
 
-            // Native Viewer Body
-            val updater: ((ViewerItem) -> ViewerItem) -> Unit = { transform ->
-                state.viewerManager.updateSession(viewer.id, transform)
-            }
-            when (viewer.kind) {
-                ViewerKind.PDF -> PdfViewerContent(
-                    item = viewer,
-                    onUpdateItem = updater,
-                    modifier = Modifier.weight(1f)
-                )
-                ViewerKind.DOCUMENT -> DocumentViewerContent(
-                    item = viewer,
-                    onUpdateItem = updater,
-                    modifier = Modifier.weight(1f)
-                )
-                ViewerKind.VIDEO -> VideoViewerContent(
-                    item = viewer,
-                    onUpdateItem = updater,
-                    modifier = Modifier.weight(1f)
-                )
-                ViewerKind.WEB -> WebViewerContent(
-                    item = viewer,
-                    isDark = isDark,
-                    onUpdateItem = updater,
-                    modifier = Modifier.weight(1f)
-                )
-                ViewerKind.DISCUSSION_DRAFT -> {
-                    LaunchedEffect(viewer.id) {
-                        state.restoreDiscussionViewerSession(viewer)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = viewer.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${viewer.kind.label} • ${viewer.subtitle}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (!viewer.requiresLockDownBrowser) {
+                                IconButton(onClick = { state.viewerManager.minimizeActive() }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Minimize viewer to bar"
+                                    )
+                                }
+
+                                Box {
+                                    IconButton(onClick = { showOverflowMenu = true }) {
+                                        Icon(
+                                            imageVector = NikuIcons.MoreVert,
+                                            contentDescription = "Viewer options"
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Share") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = NikuIcons.Share,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                shareViewerItem()
+                                            }
+                                        )
+                                        if (viewer.kind == ViewerKind.PDF) {
+                                            DropdownMenuItem(
+                                                text = { Text("Find in PDF") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Search,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showPdfFindBar = true
+                                                }
+                                            )
+                                        }
+                                        if (viewer.kind == ViewerKind.WEB) {
+                                            DropdownMenuItem(
+                                                text = { Text("Back") },
+                                                enabled = viewer.webCanGoBack,
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    WebViewPool.goBack(viewer.id)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Forward") },
+                                                enabled = viewer.webCanGoForward,
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    WebViewPool.goForward(viewer.id)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Reload") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Refresh,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    WebViewPool.reloadSession(viewer.id)
+                                                }
+                                            )
+                                            val webUrl = viewer.webCurrentUrl ?: viewer.sourceReference
+                                            val canOpenInBrowser = (webUrl.startsWith("http://") ||
+                                                webUrl.startsWith("https://")) &&
+                                                !webUrl.contains("ucmo.brightspace.demo")
+                                            if (canOpenInBrowser) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Open in Browser") },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = NikuIcons.OpenExternal,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (sessions.size > 1) {
+                                            DropdownMenuItem(
+                                                text = { Text("Switch Session (${sessions.size})") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = NikuIcons.Layers,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showSessionSwitcher = true
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            IconButton(onClick = { state.viewerManager.requestClose(viewer.id) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Close viewer"
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
                     }
                 }
             }
         }
     }
+
+    if (showSessionSwitcher && sessions.isNotEmpty()) {
+        MinimizedViewerSwitcherSheet(
+            sessions = sessions,
+            onRestore = { id ->
+                showSessionSwitcher = false
+                val target = state.viewerManager.sessions.firstOrNull { it.id == id }
+                if (target?.kind == ViewerKind.DISCUSSION_DRAFT) {
+                    state.restoreDiscussionViewerSession(target)
+                } else {
+                    state.viewerManager.restore(id)
+                }
+            },
+            onRequestClose = { id ->
+                state.viewerManager.requestClose(id)
+            },
+            onDismiss = { showSessionSwitcher = false }
+        )
+    }
 }
 
 /**
- * Telegram-style single compact bar docked directly above the main NavigationBar.
+ * Telegram-style Material 3 compact bar docked/floating directly above the NavigationBar.
  */
 @Composable
 fun MinimizedViewerBar(
@@ -269,105 +484,101 @@ fun MinimizedViewerBar(
 ) {
     val top = sessions.firstOrNull() ?: return
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
-    val accent = top.courseColorToken.toColor()
     val accentInk = top.courseColorToken.accessibleInk(isDark)
-    val onAccent = top.courseColorToken.onSolidColor()
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        shadowElevation = 2.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(
-                thickness = 0.75.dp,
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onRestoreTop)
-                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                    .semantics {
-                        contentDescription = "Minimized viewer ${top.title}. Tap to restore."
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onRestoreTop)
+                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                .semantics {
+                    contentDescription = "Minimized viewer ${top.title}. Tap to restore."
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = top.courseColorToken.softTint(isDark)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = top.courseColorToken.softTint(isDark),
-                    modifier = Modifier.clickable(onClick = onRestoreTop)
+                Icon(
+                    imageVector = viewerKindIcon(top.kind),
+                    contentDescription = "Restore ${top.title}",
+                    tint = accentInk,
+                    modifier = Modifier
+                        .padding(7.dp)
+                        .size(18.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = top.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (top.kind == ViewerKind.DISCUSSION_DRAFT && top.subtitle.isNotBlank()) {
+                        top.subtitle
+                    } else {
+                        sessionProgressHint(top)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onOpenSwitcher),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = viewerKindIcon(top.kind),
-                        contentDescription = "Restore ${top.title}",
-                        tint = accentInk,
-                        modifier = Modifier
-                            .padding(6.dp)
-                            .size(16.dp)
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onRestoreTop)
-                ) {
-                    Text(
-                        text = top.title,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        imageVector = NikuIcons.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = if (top.kind == ViewerKind.DISCUSSION_DRAFT && top.subtitle.isNotBlank()) top.subtitle else sessionProgressHint(top),
+                        text = if (sessions.size > 1) "${sessions.size}" else "Open",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
+            }
 
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onOpenSwitcher),
-                    shape = RoundedCornerShape(999.dp),
-                    color = accent
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = NikuIcons.Layers,
-                            contentDescription = null,
-                            tint = onAccent,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = if (sessions.size > 1) "${sessions.size} open" else "Manage",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = onAccent,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onRequestCloseTop,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Close ${top.title}",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            IconButton(
+                onClick = onRequestCloseTop,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close ${top.title}",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -553,7 +764,7 @@ private fun sessionProgressHint(item: ViewerItem): String = when (item.kind) {
         val total = item.pdfPages.size.coerceAtLeast(1)
         "Page ${item.pdfPageIndex + 1} of $total"
     }
-    ViewerKind.DOCUMENT -> "Reading notes saved"
+    ViewerKind.DOCUMENT -> item.subtitle.ifBlank { "Document" }
     ViewerKind.VIDEO -> {
         val sec = (item.videoPositionMs / 1000).coerceAtLeast(0)
         val min = sec / 60

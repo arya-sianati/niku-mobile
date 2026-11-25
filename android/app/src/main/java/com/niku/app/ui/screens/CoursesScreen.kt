@@ -1,5 +1,10 @@
 package com.niku.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,10 +24,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,12 +40,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -47,8 +56,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niku.app.model.Course
 import com.niku.app.model.CourseColorToken
+import com.niku.app.search.SearchOrigin
 import com.niku.app.state.NikuStateHolder
+import com.niku.app.ui.components.InlineSearchBarTrigger
 import com.niku.app.ui.components.rememberIsDarkTheme
+import com.niku.app.ui.theme.LocalReducedMotion
 import com.niku.app.ui.theme.NikuIcons
 import com.niku.app.ui.theme.accessibleInk
 import com.niku.app.ui.theme.softTint
@@ -69,6 +81,19 @@ fun CoursesScreen(
     val isDark = rememberIsDarkTheme(state.persisted.appearanceMode)
 
     var termMenuExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val reducedMotion = LocalReducedMotion.current
+    val showCollapsedSearch by remember {
+        derivedStateOf {
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) {
+                false
+            } else {
+                val barItem = visibleItems.firstOrNull { it.key == "courses-search-bar" }
+                barItem == null || (barItem.offset + barItem.size) <= 0
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -88,53 +113,75 @@ fun CoursesScreen(
                 modifier = Modifier.semantics { heading() }
             )
 
-            Box {
-                IconButton(onClick = { termMenuExpanded = true }) {
-                    Icon(
-                        imageVector = NikuIcons.MoreVert,
-                        contentDescription = "Select Term"
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnimatedVisibility(
+                    visible = showCollapsedSearch,
+                    enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut()
+                ) {
+                    IconButton(onClick = { state.openSearch(SearchOrigin.COURSES) }) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "Search Courses"
+                        )
+                    }
                 }
 
-                DropdownMenu(
-                    expanded = termMenuExpanded,
-                    onDismissRequest = { termMenuExpanded = false }
-                ) {
-                    accessibleTerms.forEach { term ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = term.name,
-                                    fontWeight = if (term.id == selectedTerm.id) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            trailingIcon = if (term.id == selectedTerm.id) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                state.selectTerm(term.id)
-                                termMenuExpanded = false
-                            }
+                Box {
+                    IconButton(onClick = { termMenuExpanded = true }) {
+                        Icon(
+                            imageVector = NikuIcons.MoreVert,
+                            contentDescription = "Select Term"
                         )
+                    }
+
+                    DropdownMenu(
+                        expanded = termMenuExpanded,
+                        onDismissRequest = { termMenuExpanded = false }
+                    ) {
+                        accessibleTerms.forEach { term ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = term.name,
+                                        fontWeight = if (term.id == selectedTerm.id) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = if (term.id == selectedTerm.id) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    state.selectTerm(term.id)
+                                    termMenuExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "courses-search-bar") {
+                InlineSearchBarTrigger(
+                    onClick = { state.openSearch(SearchOrigin.COURSES) }
+                )
+            }
+
             items(courses, key = { it.id }) { course ->
                 CourseFullWidthCard(
                     course = course,
