@@ -2,15 +2,17 @@
 
 Native **iOS** (Swift 6 / SwiftUI) and **Android** (Kotlin / Jetpack Compose) academic life companion tailored for **University of Central Missouri (UCM)** Brightspace workflows.
 
-> **Current Status:** Offline **Demo Mode** (`InstitutionConfig` configured for **UCM** with fictional student **Jordan Patel**). Zero live Brightspace API calls are executed until official UCM D2L OAuth 2.0 / Valence API authorization is approved.
+> **Current Status (`v0.1.0-demo` on `main` @ `ec5b5ae`):** Internal offline **Demo Mode** baseline (`InstitutionConfig` configured for **UCM** with fictional student **Jordan Patel**; PRs #1–#5 merged). Zero live Brightspace API calls are executed until official UCM D2L OAuth 2.0 / Valence API authorization is approved.
 
 ---
 
 ## Core Features
 
-* **Direct Demo Mode Entry:** Opens immediately into **Home** with a subtle **`Demo / Sample Data`** indicator and a single provider boundary (`AcademicDataProvider`) ready for future UCM Brightspace integration.
-* **Today-First Home:** Displays **Today Summary** cards, **Upcoming Deadlines**, conditional **Remaining Classes Today** (automatically hidden when 0 classes remain), and favorited **Course Shortcuts**—without a cluttered updates stream.
-* **Single-Bar Course Navigation:** Each course uses one horizontal Apple Mail-style category bar (**Overview**, **Content**, **Activities**, **Grades**, **More**) with nested module/submodule drill-down, compact activity filtering, weighted grade charts (respecting instructor `classStatsPermitted` restrictions), and course-adaptive **More** tools.
+* **Direct Demo Mode Entry:** Opens immediately into **Home** with a subtle **`Demo / Sample Data`** badge and a single provider boundary (`AcademicDataProvider`) ready for future UCM Brightspace integration.
+* **Today-First Home:** Opens with a native **Home** header (collapsible `.large` navigation title on iOS; bold `Home` heading on Android), displays **3** **Today Summary** cards (**Overdue**, **Due Today**, **Completed Today**), **Upcoming Deadlines** (up to 5 tasks routing directly to Task Detail/Planner), and favorited **Course Shortcuts**—without class-schedule or updates-stream clutter.
+* **Single-Bar Course Navigation & Filtered Activities:** Each course uses one horizontal Apple Mail-style category bar (**Overview**, **Content**, **Activities**, **Grades**, **More**) with nested module/submodule drill-down, **7 activity filters** (**All Activities**, **Incomplete Only**, **Assignments**, **Discussions**, **Quizzes**, **Exams**, **Projects**) tucked into the top-right **3-dot** course options menu when **Activities** is active, weighted grade charts (respecting instructor `classStatsPermitted` restrictions), and course-adaptive **More** tools.
+* **Planner & Updates UI Baseline:** Both platforms align **Planner** (**To-Do** without inline check circles; **Calendar** with collapsible `Academic Tasks` and `External Events` sections) and **Updates** (**All** / **Unread**, defaulting to **Unread**). Android uses transparent scrollable headers (`Home`, `Planner`, `Updates`), while iOS retains `.inline` + `.ultraThinMaterial` headers on **Planner** and **Updates** (collapsible/frosted iOS header refinement is **deferred**).
+* **Verification & Stage Scope (`v0.1.0-demo`):** Verified on `main` (`ec5b5ae`) with **106** Android unit tests (`11` suites), **91** Linux Swift unit tests (`15` suites; **6** additional `#if os(iOS)` `ViewerManager` runtime tests compile cleanly under `xtool dev build` and await execution on iOS Simulator or hardware), completed Phase 2B.2.1–2B.2.4 performance optimizations, and successful manual physical-device testing by the project owner (observing smooth day-to-day behavior without significant functional or performance issues). Pending items are official UCM Brightspace OAuth authorization, the 6 `#if os(iOS)` runtime tests, formal post-PR #5 hardware profiling (`dumpsys gfxinfo` / Perfetto / Xcode Instruments), and deferred iOS header refinements.
 * **Shared Task Detail:** Unified detail view from Home, Courses, Planner, and Updates supporting local **Save Draft**, sample attachment picking, simulated assignment submission, discussion replies, Brightspace Web fallback for interactive quizzes, and explicit **Respondus LockDown Browser** notices for proctored exams.
 * **Planner (`To-Do` & Swipeable `Calendar`):** Separates local checklist status from Brightspace submission status, defaults **`New Personal Task`** creation to **Tomorrow at 5:00 PM**, and swipes across weekly strips with numeric deadline badges. Persists Planner view preference across launches while resetting `calendarSelectedDate` to Today on each fresh launch.
 * **Updates & Quiet-Hours Reminders:** Defaults to **`Unread`** on every fresh launch, groups duplicate notifications by `contentKey`, marks opened items/groups read on navigation, and schedules deadline previews respecting **`8:00 AM`** default time and **`10:00 PM – 7:00 AM`** quiet hours.
@@ -61,7 +63,7 @@ source env.sh
      ./scripts/start-usbmuxd-wsl-zlp.sh
      cd ios && xtool dev --usb
      ```
-   * Tap the **Niku** app icon directly on the iPhone Home Screen to launch (see [iOS Setup](docs/IOS_SETUP.md) for iOS `17+ / 27.2` launch notes and 7-day free-team re-signing).
+   * After installation completes, launch via `pymobiledevice3 developer dvt launch` (when a RemoteXPC DVT tunnel is active) or **tap the Niku app icon directly on the iPhone Home Screen** (see [iOS Setup](docs/IOS_SETUP.md) for iOS `17+ / 27.2` launch notes, `ld64.lld` SDK notes, and 7-day free-team re-signing).
 
 ---
 
@@ -101,8 +103,20 @@ After attaching the iPhone via `usbipd` and starting WSL2's ZLP-free `usbmuxd` (
 
 ## Documentation
 
-* [Demo Verification Checklist](docs/DEMO_VERIFICATION_CHECKLIST.md) — Repeatable presenter and QA walkthrough covering all 5 tabs, flows, persistence rules, and viewers
-* [Brightspace API Requirements](docs/BRIGHTSPACE_API_REQUIREMENTS.md) — UCM IT / Brightspace brief covering demo isolation, Valence scope targets, web/LockDown Browser boundaries, and OAuth/FERPA items
-* [Build & Verification Results](docs/BUILD_RESULTS.md) — Verified build outputs, unit test runs, desktop preview checks, and physical hardware test status
-* [Android Environment Setup](docs/ANDROID_SETUP.md) & [Android Physical Device Test](docs/ANDROID_DEVICE_TEST.md)
-* [iOS Environment Setup](docs/IOS_SETUP.md) & [iOS Deployment Diagnostics](docs/IOS_DEPLOYMENT_DIAGNOSTICS.md)
+* **Stage Handoff & Engineering Reference:** [Niku Master Handoff](NIKU_MASTER_HANDOFF.md) — Current `v0.1.0-demo` architecture, cross-platform feature map, stage closure limits, and workspace reference
+* **Builds, Tests & Performance:**
+  * [Build & Verification Results](docs/BUILD_RESULTS.md) — Current `v0.1.0-demo` (`ec5b5ae`) test/build metrics, PR #5 screenshot artifacts, and project owner physical-device verification notes
+  * [Performance Baseline & Optimizations](docs/PERFORMANCE_BASELINE.md) — Phase 2B.1 diagnostics, completed Phase 2B.2.1–2B.2.4 optimizations, and `v0.1.0-demo` closure status
+* **UCM Demo & QA Walkthroughs:**
+  * [Demo Verification Checklist](docs/DEMO_VERIFICATION_CHECKLIST.md) — Repeatable presenter and QA walkthrough covering all 5 tabs, PR #5 UI flows, persistence rules, and viewers
+  * [UCM Demo Script](docs/UCM_DEMO_SCRIPT.md) — Walkthrough script and screenshot tour for stakeholder demonstrations
+  * [Demo Data Consistency Report](docs/DEMO_DATA_CONSISTENCY_REPORT.md) — Cross-platform parity summary between iOS and Android offline demo fixtures
+  * [UCM Institutional Authorization Package](docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md) — UCM IT / Brightspace approval brief and readiness package
+* **Brightspace Integration Architecture (Pre-Auth Reference):**
+  * [Brightspace API Requirements](docs/BRIGHTSPACE_API_REQUIREMENTS.md) — Demo isolation, Valence scope targets, web/LockDown Browser boundaries, and OAuth/FERPA items
+  * [Brightspace API Coverage](docs/BRIGHTSPACE_API_COVERAGE.md) — Feature-to-Valence endpoint mapping and demo vs. target API coverage
+  * [Brightspace Sync Strategy](docs/BRIGHTSPACE_SYNC_STRATEGY.md) — Background sync, caching, and due-date delta refresh architecture
+  * [Brightspace Quiz Auth Research](docs/BRIGHTSPACE_QUIZ_AUTH_RESEARCH.md) — Assessment session handling, Demo WebView boundaries, and live SSO design notes
+* **Environment Setup & Historical Milestone Snapshots:**
+  * [Android Environment Setup](docs/ANDROID_SETUP.md) & [iOS Environment Setup](docs/IOS_SETUP.md)
+  * Historical bring-up & pre-PR #5 snapshots: [Android Physical Device Test (M1B)](docs/ANDROID_DEVICE_TEST.md), [iOS Deployment Diagnostics (M1C)](docs/IOS_DEPLOYMENT_DIAGNOSTICS.md), [iOS Native UI Audit (Phase 1.9/1.10)](docs/IOS_NATIVE_UI_AUDIT.md)

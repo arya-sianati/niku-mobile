@@ -65,18 +65,18 @@ Expected output confirms:
 
 ## 4. Android Development Workflow
 
-When the native Android project is created in subsequent milestones:
+Android development builds from the Gradle project inside `android/` (run `source env.sh` from the repository root first):
 
 1. **Language & Framework:**
-   * Kotlin 2.0+ (utilizing the integrated Jetpack Compose compiler)
-   * Jetpack Compose with Material 3
+   * Kotlin `2.0.21` (utilizing the integrated Jetpack Compose compiler)
+   * Jetpack Compose with Material 3 (`compileSdk 34`, `minSdk 24`)
 2. **Build System:**
-   * Gradle Wrapper (`./gradlew`) checked into the repository root
-   * Java target compatibility: Java 17 or Java 21 bytecode
-3. **Command-Line Builds:**
-   * Assemble debug APK: `./gradlew assembleDebug`
-   * Run local unit tests: `./gradlew test`
-   * Install and run on device: `./gradlew installDebug`
+   * Gradle Wrapper (`android/gradlew`, Gradle `8.9`, Android Gradle Plugin `8.5.2`) checked into `android/`
+   * Java target compatibility: Java 17 (Android Studio JBR 21 / `JAVA_HOME` configured by `env.sh`)
+3. **Command-Line Builds (from `android/`):**
+   * Assemble debug APK: `cd android && ./gradlew assembleDebug` (outputs `android/app/build/outputs/apk/debug/app-debug.apk`)
+   * Run local unit tests: `cd android && ./gradlew test` (or `./gradlew test --rerun-tasks`)
+   * Install debug build on connected device/emulator: `cd android && ./gradlew installDebug`
 
 ---
 

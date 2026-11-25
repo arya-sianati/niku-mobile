@@ -1,5 +1,7 @@
 # Niku Mobile — Android Physical Device Test Report (Milestone 1B)
 
+> **Historical Snapshot (Milestone 1B):** This document is preserved as the original Milestone 1B physical device bring-up record. For the current **`v0.1.0-demo`** release baseline (`main` @ `ec5b5ae`, **106** Android unit tests in `11` suites, `15,272,268`-byte debug APK, PR #5 UI updates, emulator/device screenshot captures, and the separate record of the project owner's manual physical-device testing), see [Build & Verification Results](BUILD_RESULTS.md) and [Niku Master Handoff](../NIKU_MASTER_HANDOFF.md).
+
 This document records the physical Android hardware deployment and runtime validation of the Niku debug application (`com.niku.app`) built in Milestone 1A.
 
 ## Test Environment & Target Device

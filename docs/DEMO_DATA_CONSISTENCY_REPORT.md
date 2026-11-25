@@ -1,7 +1,7 @@
 # Niku — Demo Data & Documentation Consistency Report
 
-**Document Version:** 1.1.0 (Audited & Reconciled)  
-**Target Milestone:** UCM Demo Readiness & Institutional Authorization Preparation  
+**Document Version:** 1.2.0 (Stage Closure Reconciled — `v0.1.0-demo`)  
+**Target Baseline:** `main` @ `ec5b5ae` (`v0.1.0-demo`, PRs #1–#5 merged) — UCM Demo Readiness & Institutional Authorization Preparation  
 **Source of Truth:** 
 - iOS: `ios/Sources/Niku/Core/AcademicDataProvider.swift` & `ios/Sources/Niku/Core/InstitutionConfig.swift`
 - Android: `android/app/src/main/java/com/niku/app/data/DemoAcademicRepository.kt` & `android/app/src/main/java/com/niku/app/model/InstitutionConfig.kt`
@@ -12,12 +12,12 @@
 
 This report establishes the data integrity and architectural consistency of synthetic academic demonstration data across Niku's native iOS and Android applications. 
 
-To prepare for institutional review by the University of Central Missouri (UCM) IT and Brightspace administration, all sample records, student personas, course catalogs, activities, rubrics, and discussion threads have been audited against the authoritative native source code for:
+To prepare for institutional review by the University of Central Missouri (UCM) IT and Brightspace administration, all sample records, student personas, course catalogs, activities, rubrics, and discussion threads have been audited against the authoritative native source code (`main` @ `ec5b5ae`, `v0.1.0-demo`) for:
 1. **Persona Consistency:** Unification around the approved student persona **Jordan Patel** at UCM.
-2. **Cross-Platform Equivalence:** Exact alignment of entities, IDs, due dates, scores, credits, and weights between iOS (`AcademicDataProvider.swift`) and Android (`DemoAcademicRepository.kt`).
+2. **Cross-Platform Domain Parity:** Alignment of all 6 courses (codes, titles, instructors, published grades, credits, `classStatsPermitted` policies), proctoring/quiz guardrails, and persistence/sync semantics across iOS (`AcademicDataProvider.swift`) and Android (`DemoAcademicRepository.kt`), while explicitly documenting platform-specific fixture IDs and task counts.
 3. **Demo Transparency:** Conspicuous labeling of all synthetic records and simulated actions to ensure no test data is ever mistaken for live institutional records.
 4. **Correction of Documentation Drift:** Resolution of historical documentation anomalies:
-   - Corrected legacy reference to "Alex Rivera" in `docs/BRIGHTSPACE_API_COVERAGE.md` (Alex Rivera is a synthetic peer student/collaborator in CS 4300).
+   - Corrected legacy reference to "Alex Rivera" in `docs/BRIGHTSPACE_API_COVERAGE.md` (Alex Rivera is a synthetic peer student/collaborator in CS 4300 on iOS).
    - Corrected course titles, credits, instructor names, published grades, and class statistics to reflect actual app data contracts.
    - Replaced unverified draft student ID (`700654321`) with actual in-code identifiers.
 
@@ -99,18 +99,18 @@ The following discrepancies between legacy documentation and actual source code 
 
 ## 4. Academic Activities, Quizzes & Proctoring Constraints
 
-All 28 academic activities across both platforms share identical UUIDs, point values, submission types, and proctoring constraints.
+Both platforms provision comprehensive sample academic activities across all active and archived courses (**14** `Activity` fixtures on iOS in `AcademicDataProvider.swift` using `act-*` identifiers and **15** `AcademicTask` fixtures on Android in `DemoAcademicRepository.kt` using `task-*` identifiers). While fixture IDs, relative due-date offsets, and course-specific activity counts vary slightly by platform (and iOS defines `ClassStatistics` per graded item while Android defines course-level and item-level `GradeClassStats`), both datasets enforce identical domain behaviors and institutional policies—and neither renders class schedules in Home or Calendar UI.
 
 ### 4.1 Assessment & Proctoring Governance
 
 1. **LockDown Browser Guard:**
-   * **Target:** `MATH 3010 Midterm Exam 2 — Eigenvalues` (`task-math3010-exam2` / `act-math3010-midterm2`).
+   * **Target:** `MATH 3010` Midterm Exam 2 (**`Midterm Exam 2: Vector Spaces & Eigenvalues`** / `act-math3010-exam2` on iOS, 150 pts, +8d; **`Midterm Exam 2 — Eigenvalues`** / `task-math3010-exam2` on Android, 100 pts, +5d).
    * **Rule:** Configured with `requiresLockDownBrowser = true`.
    * **Behavior:** Both iOS and Android render an explicit proctoring advisory card informing the student that Respondus LockDown Browser is required on an institutional lab workstation or authorized desktop. Mobile taking and Telegram-style dock minimization are strictly inhibited.
 2. **Interactive Web Fallback:**
-   * **Target:** `CS 4300 Relational Algebra Quiz 3` (`task-cs4300-today` / `act-cs4300-quiz3`).
+   * **Target:** `CS 4300` Quiz 3 (**`Quiz 3: Transaction Isolation & MVCC`** / `act-cs4300-quiz3` on iOS, +1d; **`Relational Algebra Quiz 3`** / `task-cs4300-today` on Android, today).
    * **Rule:** Configured with `hasActiveQuizOrForm = true`.
-   * **Behavior:** Renders an in-app web viewer fallback. Both platforms enforce a confirmation prompt before closing to prevent accidental loss of unsubmitted answers.
+   * **Behavior:** Launches inside the in-app web viewer (with a secondary external browser option on Android). Both platforms enforce a confirmation prompt before closing to prevent accidental loss of unsubmitted answers.
 
 ---
 
@@ -119,23 +119,23 @@ All 28 academic activities across both platforms share identical UUIDs, point va
 To satisfy institutional demonstration requirements, every surface displaying synthetic data or handling simulated actions includes clear indicators:
 
 1. **Global Chrome:**
-   * The Home tab header displays a prominent `Demo / Sample Data` badge adjacent to the university selector (`UCM`).
-   * The Settings view displays a dedicated status card: *Demo Mode — Official Brightspace API Authorization Pending*.
+   * The Home tab hero card displays a prominent `Demo / Sample Data` badge (`DemoModePill` on iOS / `DemoBadgeChip` on Android).
+   * The Settings view displays `University of Central Missouri (UCM)` and a dedicated status card: *Demo Mode — Official Brightspace API Authorization Pending*.
 2. **Simulated Assignment Submissions:**
-   * Action buttons read `Submit (Simulated Demo)` (iOS) and `Submit (Demo)` (Android).
-   * File pickers provide bundled synthetic deliverables (`Sample Deliverable File`).
-   * Submission confirmations display a local timestamp with a clear note: *Simulated submission recorded locally for demonstration purposes*.
+   * Action buttons read `Submit Assignment` -> `Confirm Submission` with an explicit Demo Mode message (iOS) and `Submit (Demo)` -> `Confirm & Submit (Demo)` (Android).
+   * File pickers support system files, photos, and camera capture on both platforms, plus bundled tap-to-stage `Sample Deliverables` chips on Android.
+   * Submission confirmations display a local timestamp with a clear note indicating simulated local Demo Mode recording.
 3. **Simulated Discussion Forum Posts:**
-   * Action buttons read `Post (Demo)` (iOS) and `Post Reply (Demo)` (Android).
+   * Action buttons read `Post` (`Write a local demo reply...`) on iOS and `Post Reply (Demo)` on Android.
    * User posts render immediate optimistic feedback with Jordan Patel as author.
 4. **Course Content:**
-   * A persistent banner explains: *Saved locally — syncs to Brightspace when institutional authorization is approved*.
+   * A local-sync notice explains: *Saved locally — syncs with Brightspace when authorized.* (iOS footer) / *Saved locally — syncs to Brightspace when authorized* (Android banner).
 
 ---
 
 ## 6. Audit Sign-Off
 
-The synthetic datasets on branch `phase-3-demo-readiness` are confirmed to be:
-* 100% internally consistent across iOS and Android source code.
+The synthetic datasets on `main` @ `ec5b5ae` (tagged `v0.1.0-demo`, PRs #1–#5 merged) are confirmed to be:
+* Aligned across iOS and Android on student persona, UCM configuration, course catalog, published grades, `classStatsPermitted` gating, proctoring boundaries, and offline persistence semantics (with documented platform-specific fixture IDs and activity/task counts).
 * Free from any real student PII or confidential institutional data.
-* Structured strictly according to D2L Brightspace Valence data contracts.
+* Structured consistently with D2L Brightspace Valence data contracts.

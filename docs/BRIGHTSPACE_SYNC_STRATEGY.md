@@ -145,13 +145,13 @@ When an updated due date is received (via SWR revalidation or pull-to-refresh), 
          ┌──────────────┬─────────────┼─────────────┬──────────────┐
          ▼              ▼             ▼             ▼              ▼
   [Task Detail]   [Home Metrics]   [Planner]    [Calendar]   [Notifications]
-  • Due badge     • Next Due ring  • Chrono-    • Relocates   • Cancels old OS
-  • Countdown     • Urgent alert     logical      event chip    notification
+  • Due badge     • Today counts   • Chrono-    • Relocates   • Cancels old OS
+  • Countdown     • Urgent task      logical      event chip    notification
   • Status pill     re-eval          re-sort    • Week agenda • Re-schedules
 ```
 
 1. **Task Detail View:** Updates the due date badge, calculates remaining time countdown, and refreshes the submission urgency pill.
-2. **Home Screen Upcoming & Ring:** Recomputes the "Next Due" circular progress ring and updates the Home upcoming assignment carousel.
+2. **Home Screen Summary & Deadlines:** Recomputes the **Today Summary** metric cards (`Overdue`, `Due Today`, `Completed Today`) and reorders the **Upcoming Deadlines** list.
 3. **Planner Screen (To-Do Tab):** Dynamically shifts the assignment card within chronological date sections (`Today`, `Tomorrow`, `This Week`, `Later`).
 4. **Calendar Screen:** Relocates the event dot/chip to the newly assigned day cell. If the user is inspecting the old date, the event disappears; inspecting the new date reveals it.
 5. **Course Activities Tab:** Updates the course-specific activity timeline and sorts items by closest upcoming deadline.
@@ -176,8 +176,8 @@ Niku avoids jarring full-screen blocking spinners during background revalidation
 
 To enable rigorous automated verification of deadline propagation without relying on live LMS faculty privileges, Niku includes a built-in **Deterministic Due Date Simulator**:
 
-* **Trigger:** Available in Demo Mode via Settings -> Developer / Verification Tools, or programmatically in UI tests via `store.simulateDueDateChange(activityId: "cs4120-a2", newDate: Date().addingTimeInterval(86400 * 2))`.
-* **Behavior:** Directly mutates the activity's `dueDate` in the repository, immediately firing the entire reactive diffusion cascade. Automated tests verify that Home, Planner, Calendar, Task Detail, and Reminders update simultaneously.
+* **Trigger:** Invoked programmatically in automated unit tests via `store.simulateDueDateChange(activityId: ..., newDate: ...)` on iOS and `state.simulateDueDateChange(taskId = ..., newDueAtMillis = ...)` on Android (not exposed as a visible toggle in the Demo Settings UI).
+* **Behavior:** Directly mutates the activity's due date in the active state store, immediately firing the entire reactive diffusion cascade. Automated tests verify that Home, Planner, Calendar, Task Detail, and Reminders update simultaneously.
 
 ---
 

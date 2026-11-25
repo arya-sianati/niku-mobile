@@ -227,7 +227,7 @@ Apple requires all binaries executing on physical hardware to be signed with an 
    (`XTL_DEBUG_ERRORS=1 xtool dev --usb` prints verbose stage diagnostics from `[Unpacking app] 100%` through `[Installing] 100%` and `[Verifying] 100%`.)
 2. **Launching the App on iOS 17+ / `27.2`:**
    * Programmatic CLI launch via `xtool launch --usb` fails on iOS `27.2` with `SwiftyMobileDevice.DebugserverClient.Error.unknown` because `com.apple.debugserver.DVTSecureSocketProxy` is unsupported on iOS 17+ / `27.2` without a mounted Developer Disk Image (`ideviceimagemounter --list` empty) and CoreDevice RemoteXPC tunneling.
-   * After `xtool dev --usb` finishes installing, **tap the Niku app icon directly on the iPhone Home Screen** to launch and test it.
+   * After `xtool dev --usb` finishes installing, **tap the Niku app icon directly on the iPhone Home Screen** to launch and test it (or use `pymobiledevice3 developer dvt launch` when an active RemoteXPC DVT tunnel is established).
 3. **Weekly Re-Signing (Before 7-Day Expiry):**
    * Reconnect the iPhone over USB (stopping Windows `AppleDevices*` processes and running `usbipd attach --wsl --busid <BUSID>`), run `./scripts/start-usbmuxd-wsl-zlp.sh`, and re-run `cd ios && xtool dev --usb`.
 
@@ -257,9 +257,9 @@ For desktop viewing and control of a USB-attached physical iPhone from WSL2 + Wi
 > **Loopback-Only (`127.0.0.1`) Binding:**
 > [`scripts/ios-preview.sh`](../scripts/ios-preview.sh) and [`scripts/ios-preview-screenshot-viewer.py`](../scripts/ios-preview-screenshot-viewer.py) refuse any non-loopback `--bind` address (`0.0.0.0` or LAN IPs). WSL2 `networkingMode=nat` forwards `127.0.0.1` to Windows Chrome/VNC without exposing preview ports to the network, and no Windows startup tasks are registered.
 
-1. Attach the iPhone from Windows PowerShell (Admin) and start WSL2 ZLP-free `usbmuxd`:
+1. Attach the iPhone from Windows PowerShell (Admin) and start WSL2 ZLP-free `usbmuxd` (run without `sudo` so `$HOME` stays `/home/arya` for `STATE_DIR` logs/PID files; the script elevates internally when starting `usbmuxd`):
    ```bash
-   sudo ./scripts/start-usbmuxd-wsl-zlp.sh
+   ./scripts/start-usbmuxd-wsl-zlp.sh
    ```
 2. Run the non-mutating preflight check (verifies ZLP `usbmuxd`, `/var/run/usbmuxd`, venv `pymobiledevice3` + PyAV, `doctor`, attached iOS capabilities, and Windows Chrome/Edge/VNC readiness):
    ```bash
@@ -296,5 +296,11 @@ For desktop viewing and control of a USB-attached physical iPhone from WSL2 + Wi
   On the device, visit *Settings -> Privacy & Security -> Developer Mode*. iOS will not launch custom builds without Developer Mode enabled.
 * **SDK status check:**
   Run `xtool sdk status` to check whether Darwin SDK is installed and ready.
+* **`ld64.lld` Mach-O SDK `27.2` `LC_BUILD_VERSION` rewrite:**
+  The `xtool` / Darwin SDK toolchain links arm64 Mach-O binaries using `/home/arya/.swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld`, which relies on the toolchain's `LC_BUILD_VERSION` SDK `27.2` rewrite compatibility handling when linking against `iPhoneOS27.2.sdk` on Linux.
+* **Linux `swift test` vs `#if os(iOS)` runtime tests:**
+  Running `source env.sh && cd ios && swift test` executes **91** cross-platform Swift unit tests across **15** suites on `x86_64-unknown-linux-gnu`. Six additional runtime tests in `Phase2b2ViewerLifecycleTests` (`ios/Tests/NikuTests/NikuTests.swift` L2428–2603: `AVPlayer` teardown, `WKWebView` LRU retention/eviction, and active quiz/form protection) are wrapped in `#if os(iOS)` because they instantiate `UIKit`, `WebKit`, and `AVFoundation`; they compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) and require an iOS Simulator or physical iOS XCTest runner to execute at runtime.
+* **Programmatic launch on iOS `17+ / 27.2`:**
+  Use `pymobiledevice3 developer dvt launch` only when an active RemoteXPC DVT tunnel is established; otherwise install with `cd ios && xtool dev --usb` and tap the **Niku** app icon directly on the iPhone Home Screen.
 
 For full forensic root-cause details and physical verification logs, see [IOS_DEPLOYMENT_DIAGNOSTICS.md](IOS_DEPLOYMENT_DIAGNOSTICS.md) and [BUILD_RESULTS.md](BUILD_RESULTS.md).

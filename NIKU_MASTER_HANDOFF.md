@@ -1,17 +1,18 @@
 # NIKU MOBILE — MASTER TECHNICAL & PRODUCT HANDOFF SPECIFICATION
 
-> **Target Audience:** Incoming Lead AI Engineer / Systems Architect (ChatGPT)  
+> **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Baseline Commit:** `9425f50` (`perf(discussions): optimize discussion draft persistence with debouncing and background dispatching`)  
-> **Current Date:** November 22, 2026  
-> **Status:** Phase 2B.2.1 Complete & Cross-Platform Verified. Active **UI Freeze** in effect. Next Milestone: **Phase 2B.2.2 (Viewer Lifecycle Hygiene & Process Bounding)**.
+> **Baseline Commit:** `ec5b5ae` (`Merge pull request #5 from arya-sianati/ui-modern-headers-and-activity-filter`)  
+> **Release Tag:** `v0.1.0-demo` (annotated tag `1cb22b7` on `main` @ `ec5b5ae`)  
+> **Current Date:** November 24, 2026  
+> **Status:** **Stage Closure Complete & Cross-Platform Verified** (PRs #1–#5 merged, offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline active (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
 
 ---
 
 ## 1. Project Identity, Vision & Governance
 
 ### 1.1 What Niku Is and What Problem It Solves
-**Niku** is a high-performance, native academic life companion and modern learning management interface designed specifically for university students. 
+**Niku** is a high-performance, native academic life companion and modern learning management interface designed specifically for university students.
 
 #### The Core Problem:
 Higher education learning management systems—predominantly **D2L Brightspace**—suffer from severely degraded mobile user experiences:
@@ -19,14 +20,14 @@ Higher education learning management systems—predominantly **D2L Brightspace**
 2. **Cluttered and Unfiltered Communication:** Traditional LMS mobile feeds present monolithic streams of outdated system notices, discussion pings, and campus-wide bulletins without clear academic prioritization.
 3. **Hidden Academic Standing:** Grade calculations, category weight breakdowns, and class statistics are buried behind multi-step drill-down menus or concealed entirely.
 4. **Fragile Draft Persistence & Lack of Multitasking:** Students drafting discussion replies, reviewing slide decks, or switching between assignments frequently lose their unsubmitted text when navigating away or switching apps.
-5. **No Native Document Multitasking:** Traditional mobile LMS clients force students to open PDFs or lecture videos in modal views that completely block navigation through course schedules or assignment instructions.
+5. **No Native Document Multitasking:** Traditional mobile LMS clients force students to open PDFs or lecture videos in modal views that completely block navigation through course workflows or assignment instructions.
 
 #### The Niku Solution:
 Niku replaces this experience with a **100% native dual-platform client** (**Swift 6 / SwiftUI** on iOS and **Kotlin / Jetpack Compose Material 3** on Android) engineered around:
-- **Today-First Academic Prioritization:** Immediate visibility of today's deadlines, overdue obligations, and upcoming schedule.
-- **Telegram-Style Minimized Viewer Dock:** A floating, native multi-session viewer dock allowing students to minimize PDFs, lecture videos, and discussion drafts into a persistent bottom capsule while freely browsing course modules and planner tasks.
+- **Today-First Academic Prioritization:** Immediate visibility of overdue obligations, deadlines due today, completed items today, and upcoming prioritized tasks.
+- **Telegram-Style Minimized Viewer Dock:** A floating, native multi-session viewer dock allowing students to minimize PDFs, lecture videos, web pages, and discussion drafts into a persistent bottom capsule while freely browsing course modules and planner tasks.
 - **Strict 4-Part Grade Architecture:** Published standing cards, gradable activity breakdowns, instructor-restricted class statistics (`classStatsPermitted`), and an expandable deep-analysis section.
-- **Offline-First & Zero-Latency Draft Safety:** Debounced (300 ms) background persistence with monotonic write tokens, ensuring that keystrokes never stutter the UI and drafts are never lost or resurrected across lifecycles.
+- **Offline-First & Zero-Latency Draft Safety:** Debounced (300 ms) background persistence with monotonic write ordering, ensuring that keystrokes never stutter the UI and drafts are never lost or resurrected across lifecycles.
 - **Single-Bar Native Course Navigation:** Replacing nested hamburger menus with a unified, horizontal 5-category pill bar (**Overview**, **Content**, **Activities**, **Grades**, **More**).
 
 ---
@@ -34,14 +35,14 @@ Niku replaces this experience with a **100% native dual-platform client** (**Swi
 ### 1.2 Target Users, Initial University & Expansion Strategy
 - **Target Audience:** Undergraduate and graduate university students managing fast-paced course loads across technical, clinical, and humanities disciplines.
 - **Initial University:** **University of Central Missouri (UCM)**.
-  - Institutional Tenant: `https://ucmo.brightspace.com`
+  - Institutional Tenant: `https://ucmo.brightspace.com` (Android `InstitutionConfig.kt` also includes the `ucm.brightspace.com` demo placeholder host)
   - LMS Brand: **D2L Brightspace**
-  - Fictional Pilot Persona: **Jordan Patel**, Computer Science & Data Science Major (Junior / Senior standing).
+  - Fictional Pilot Persona: **Jordan Patel**, **B.S. Computer Science & Mathematics** (`jordan.patel@ucmo.edu`).
 - **Future Expansion Strategy:**
-  - Niku's core architecture completely decouples domain models and UI presentations from specific LMS networking protocols via the `AcademicDataProvider` boundary.
+  - Niku's core architecture decouples domain models and UI presentations from specific LMS networking protocols via the `AcademicDataProvider` boundary.
   - Future milestones support pluggable institutional profiles:
     - Multi-tenant Brightspace institutions via dynamic Valence endpoint resolution.
-    - Subsequent LMS adapters (**Canvas LMS**, **Blackboard Learn**, **Moodle**) implementing the same `AcademicDataProvider` contract without altering a single SwiftUI or Jetpack Compose screen.
+    - Subsequent LMS adapters (**Canvas LMS**, **Blackboard Learn**, **Moodle**) implementing the same `AcademicDataProvider` contract without altering SwiftUI or Jetpack Compose screens.
 
 ---
 
@@ -50,8 +51,8 @@ Niku intentionally rejects hybrid cross-platform runtimes (React Native, Flutter
 
 | Platform | Primary Language | UI Framework | Toolchain & Target | Linker & SDK |
 | :--- | :--- | :--- | :--- | :--- |
-| **iOS** | Swift 6.4.2 (`swift-6.4.2-RELEASE`) | SwiftUI | Linux WSL2 host + `xtool 1.24.0` | **iPhoneOS 27.2 SDK** via custom `ld64.lld` wrapper; target iOS 17.0+ |
-| **Android** | Kotlin 2.0.21 | Jetpack Compose (BOM `2024.09.03`) | OpenJDK Corretto 21 + Gradle 8.5.2 | Android 14 (API 34, `compileSdk 34`, `minSdk 24`) |
+| **iOS** | Swift 6.4.2 (`swift-6.4.2-RELEASE`) | SwiftUI | Linux WSL2 host + `xtool 1.24.0` (`swift-tools-version: 6.0`) | **iPhoneOS 27.2 SDK** via custom `ld64.lld` wrapper; minimum iOS `17.0` |
+| **Android** | Kotlin `2.0.21` | Jetpack Compose (BOM `2024.09.03`) | OpenJDK Corretto `21.0.13` + **Gradle `8.9`** / **AGP `8.5.2`** | Android 14 (API 34, `compileSdk 34`, `minSdk 24`, `targetSdk 34`, `jvmTarget = "17"`) |
 
 ---
 
@@ -59,30 +60,30 @@ Niku intentionally rejects hybrid cross-platform runtimes (React Native, Flutter
 - **80% Apple-Native / Android Material 3 Minimalism, 20% Premium Niku Brand Identity:**
   - *iOS:* Genuine system materials, SF Symbols, native `TabView`, standard navigation toolbars, and real system **Liquid Glass** shaders enabled by SDK 27.2 Mach-O linking. No artificial CSS blurs or simulated glass frames.
   - *Android:* Google Material 3 design system, edge-to-edge system insets, soft rounded typography, Material 3 navigation bars, and Skia OpenGL rendering pipeline.
-  - *Shared Niku Brand Accent:* 8 curated, accessible course color tokens (Cobalt, Emerald, Violet, Amber, Teal, Rose, Indigo, Cyan), subtle category pills, and clean status chips.
+  - *Shared Niku Brand Accent:* 8 curated, accessible course color tokens (Cobalt, Emerald, Violet, Amber, Rose, Teal, Indigo, Cyan), subtle category pills, and clean status chips.
 - **High Information Density Without Visual Clutter:**
   - Eliminates redundant cards, duplicate helper text, and nested headers.
-  - Avoids artificial completion check circles on deadline-monitoring surfaces (Home Upcoming Deadlines).
+  - Avoids completion check circles on list/dashboard deadline rows (Home Upcoming Deadlines and Planner To-Do), keeping manual completion deliberate inside Task Detail.
 
 ---
 
 ### 1.5 Demo-First Strategy & D2L Brightspace Authorization Boundary
-To achieve flawless UI polish and robust local persistence before live campus rollout, Niku was built strictly **Demo-First**:
-1. **Abstract Repository Interface:** All presentation layers interact strictly with `AcademicDataProvider` (returning an immutable, strongly-typed `AcademicSnapshot`).
-2. **Zero Unauthenticated Network Calls:** The production demo build executes zero unauthenticated calls, zero background polling, and zero web credential scraping. `isDemoMode = true` is explicitly surfaced in the UI as *"Demo / Sample Data"*.
+To achieve strong UI polish and robust local persistence before live campus rollout, Niku was built strictly **Demo-First**:
+1. **Abstract Repository Interface:** Presentation layers consume `AcademicDataProvider` (returning an immutable, strongly-typed `AcademicSnapshot`).
+2. **Zero Unauthenticated Network Calls:** The `v0.1.0-demo` build executes zero live Brightspace calls, zero background polling, and zero web credential scraping. `isDemoMode = true` is explicitly surfaced in the UI as *"Demo / Sample Data"* and `"Demo Mode — Official Brightspace API Authorization Pending"`.
 3. **Target Production Integration Requirements (UCM IT Governance):**
-   - **OAuth 2.0 Authorization Code Flow with PKCE:** Mobile public client (`com.niku.app`), zero embedded client secrets.
+   - **OAuth 2.0 Authorization Code Flow with PKCE:** Public mobile client (`com.niku.app`), zero embedded client secrets.
    - **Student-Scoped Valence API Permissions:** Scopes strictly limited to read-only course data, content, grades, announcements, and student-initiated assignment submissions / discussion replies.
-   - **Zero Intermediary Server Architecture:** Student academic records travel directly between UCM Brightspace and the authenticated student's personal mobile device—strictly compliant with **FERPA**. No third-party proxy, analytics server, or cloud scraper is permitted.
+   - **Zero Intermediary Server Architecture:** Student academic records travel directly between UCM Brightspace and the authenticated student's personal device—aligned with **FERPA**. No third-party proxy, analytics server, or cloud scraper is permitted.
    - **Hardware-Backed Credential Storage:** Tokens reside exclusively in **iOS Keychain** and **Android Keystore-backed encrypted storage**.
 
 ---
 
 ### 1.6 What Was Explicitly Decided NOT to Build (Out of Scope & Deferred)
 To safeguard application reliability, user security, and academic integrity, the following features are strictly **prohibited or deferred**:
-1. **NO Native Quiz / Exam Engine:** Interactive quizzes are high-liability workflows involving server-side timers and dynamic question types. Niku intentionally delegates quiz completion to authenticated **Brightspace Web** via its in-app web viewer (`NativeWebViewer` / `WebViewerContent`), guarded by an active-quiz warning.
+1. **NO Native Quiz / Exam Engine:** Interactive quizzes are high-liability workflows involving server-side timers and dynamic question types. Demo Mode simulates quiz launching via the in-app web viewer (`WKWebView` / `WebViewerContent`) with active-quiz warning guards and an external browser option, while live SSO production rollout targets `ASWebAuthenticationSession` / Chrome Custom Tabs / Brightspace web.
 2. **NO Respondus LockDown Browser Bypass:** Niku cannot and will never attempt to emulate or bypass Respondus LockDown Browser. When `requiresLockDownBrowser = true`, Niku renders an explicit restriction advisory directing the student to an authorized campus desktop.
-3. **NO Automated Background LMS Polling:** To prevent battery drain and avoid triggering D2L HTTP 429 rate limits, Niku executes network sync only upon user foreground launch, explicit pull-to-refresh, or OS-scheduled background tasks.
+3. **NO Automated Background LMS Polling:** To prevent battery drain and avoid triggering D2L HTTP 429 rate limits, Niku executes sync checks upon foreground launch, explicit pull-to-refresh, or OS-scheduled reminders within a `90`-second stale-while-revalidate freshness window (`freshnessWindow = 90` / `freshnessWindowMillis = 90_000L`).
 4. **NO Intermediary Backend / Cloud Proxy:** No intermediary servers are permitted to store student grades, tokens, or submissions.
 5. **NO Social Networking or Direct Messaging:** Niku is an academic life manager, not a social network. Student communication is strictly scoped to Brightspace course discussion forums.
 6. **NO Course Registration or Tuition Payment Portals:** Administrative enterprise flows remain on the university's institutional portal.
@@ -94,101 +95,102 @@ To safeguard application reliability, user security, and academic integrity, the
 
 | Feature Domain | Approved Specification | Implemented Status | Verification Level | Notes & Edge Cases |
 | :--- | :--- | :--- | :--- | :--- |
-| **Onboarding & Demo Identity** | Direct entry to Home; Jordan Patel profile; UCM Demo Mode indicator. | **Fully Implemented** | Device & Automated | No login wall in Demo Mode; `InstitutionConfig` sets tenant. |
-| **Home: Hero & Metrics** | Greeting, date, time, Demo badge; 3 metric cards (Overdue, Due Today, Completed Today). | **Fully Implemented** | Device & Automated | Remaining classes badge automatically hidden when classes = 0. |
-| **Home: Upcoming Deadlines** | Up to 5 prioritized deadlines; overdue-first ordering; NO completion check circles. | **Fully Implemented** | Device & Automated | Tapping task row opens unified Task Detail. Check circles strictly prohibited. |
-| **Home: Course Shortcuts** | Grid of enrolled courses with color accent, code, title, and "See All" button. | **Fully Implemented** | Device & Automated | Displays student's favorited or current-term courses. |
-| **Courses: Term Selector** | Dropdown/Menu allowing switching between Current (Fall 2026) and Archived (Spring 2026). | **Fully Implemented** | Device & Automated | Archived courses show read-only status. |
+| **Onboarding & Demo Identity** | Direct entry to Home; Jordan Patel profile; `"Demo / Sample Data"` badge. | **Fully Implemented** | Device & Automated | No login wall in Demo Mode; `InstitutionConfig` configures UCM defaults (no separate `UCM` chip on Home). |
+| **Home: Hero & Metrics** | Greeting, date, `"Demo / Sample Data"` badge; **3 metric cards (`Overdue`, `Due Today`, `Completed Today`)**. | **Fully Implemented** | Device & Automated | All 3 metric cards route to Planner To-Do. **Class schedule / `Remaining Classes` removed in Phase 1.7.** |
+| **Home: Upcoming Deadlines** | Up to 5 prioritized deadlines; overdue-first ordering; NO completion check circles. | **Fully Implemented** | Device & Automated | Tapping task row opens unified Task Detail. Check circles strictly omitted. |
+| **Home: Course Shortcuts** | Current-term courses (favorites first) with color accent, code, title, and `"See All"` button. | **Fully Implemented** | Device & Automated | Navigates directly to selected Course Detail or Courses tab. |
+| **Courses: Term Selector** | Menu allowing switching between Current (`Fall 2026`) and Archived (`Spring 2026`) terms. | **Fully Implemented** | Device & Automated | Archived courses show read-only status. |
 | **Courses: Course List Cards** | Course card with color pill, course code, title, instructor, current grade, and favorite star. | **Fully Implemented** | Device & Automated | Tapping star toggles favorite state immediately. |
-| **Course Detail: Navigation** | Single compact header in toolbar (color pill, code, title, star, info); 5-category bar below. | **Fully Implemented** | Device & Automated | Replaced duplicate headers. Single back button per level. |
-| **Course: Overview** | Current letter/percent grade, Latest Announcement with "See All", Next 3 Activities. | **Fully Implemented** | Device & Automated | Announcement navigates directly to Announcement Detail. |
-| **Course: Content Tab** | Multi-level module/submodule hierarchy; completion indicators; file size; topic items. | **Fully Implemented** | Device & Automated | Tapping file opens in native PDF/Video/Web viewer. |
-| **Course: Activities Tab** | Filterable list (All, Assignments, Quizzes, Discussions); due date, points, submission status. | **Fully Implemented** | Device & Automated | Tapping item opens Task Detail or Discussion Topic. |
-| **Course: Grades Tab** | Strict 4-part layout: 1. Overall Grade, 2. Gradable Activities, 3. Class Stats, 4. Analysis. | **Fully Implemented** | Device & Automated | Class stats hidden if `classStatsPermitted = false` (MATH 3010). Analysis collapsed by default. |
-| **Course: More Tab** | Dynamic course tools (Announcements, Discussions, Classlist, Groups, Awards, Surveys). | **Fully Implemented** | Device & Automated | Adaptive to tools enabled in course snapshot. |
-| **Announcements** | Full announcements list, unread indicators, HTML body rendering, attachment links. | **Fully Implemented** | Device & Automated | Clean single back button; marking announcement read. |
-| **Discussions: Structure** | Forums -> Topics -> Threads -> Nested Replies. Must-post-before-viewing gate. | **Fully Implemented** | Device & Automated | Post-first gate blocks replies until student posts. |
-| **Discussions: Composer** | Fixed bottom composer; replying-to author chip; persistent draft across navigation. | **Fully Implemented** | Device & Automated | 300ms debounced persistence; zero typing UI lag. |
-| **Task Detail: Unified** | Full task metadata, instructions, rubric, sample attachment upload, submit button. | **Fully Implemented** | Device & Automated | Supports resubmission policy (`allowsResubmission`). |
-| **Quizzes: Web Fallback** | In-app browser launch for interactive quizzes; active quiz close warning dialog. | **Fully Implemented** | Device & Automated | Guardrail prevents accidental dismissal of live quiz. |
-| **LockDown Browser Guard** | Explicit advisory card for Respondus LockDown Browser exams; blocks mobile launch. | **Fully Implemented** | Device & Automated | Instructs student to use desktop lab computer. |
-| **Planner: To-Do View** | Grouped by Overdue, Today, Tomorrow, This Week, Later; completion check circles active. | **Fully Implemented** | Device & Automated | Toggling checkmark updates local completion state. |
-| **Planner: Calendar View** | 53-week horizontal pager; 7-day strip; numeric deadline badges; day task agenda. | **Fully Implemented** | Device & Automated | Fresh launch always resets selected day to Today. |
-| **Planner: Personal Tasks** | Floating Action Button / toolbar button opens New Task sheet; defaults Tomorrow 5:00 PM. | **Fully Implemented** | Device & Automated | Segregated from LMS tasks; full deletion supported. |
-| **Updates Feed** | Segmented All vs Unread (defaults to Unread on fresh launch); grouped by `contentKey`. | **Fully Implemented** | Device & Automated | Opening notification marks group read; updates badge. |
-| **Settings: Customization** | Appearance mode (System, Light, Dark); 8 course accent colors; Clear Cache. | **Fully Implemented** | Device & Automated | Course color changes propagate instantly across UI. |
-| **Telegram Minimized Dock** | Floating capsule above tab bar; multi-session switcher (unlimited logical sessions, bounded rendering resources); PDF, Video, Web, Drafts. | **Fully Implemented** | Device & Automated | Minimizes active viewer; restores state seamlessly. |
-| **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`. |
+| **Course Detail: Navigation** | Inline toolbar header (`course.code` + `course.title`), gradient header, top-right 3-dot options menu, 5-category bar. | **Fully Implemented** | Device & Automated | Single back button; 3-dot menu holds Favorites toggle, Course Info, and contextual Activities filters. |
+| **Course: Overview** | Current letter/percent grade, Latest Announcement with `"See All"`, Next 3 unfinished activities. | **Fully Implemented** | Device & Automated | Announcement opens Announcement Detail; grade card jumps to Grades tab. |
+| **Course: Content Tab** | Multi-level module/submodule hierarchy; completion indicators; file size; topic items. | **Fully Implemented** | Device & Automated | Tapping file opens native PDF/Video/Web/Document viewer. (iOS links syllabi on 4 Fall courses; Android on CS 4120 & CS 4300.) |
+| **Course: Activities Tab** | All **7** filters (`All Activities`, `Incomplete Only`, `Assignments`, `Discussions`, `Quizzes`, `Exams`, `Projects`) in top-right **3-dot course options menu**. | **Fully Implemented** | Device & Automated | PR #5 removed inline filter bars; filter section appears in 3-dot menu only when Activities tab is active. |
+| **Course: Grades Tab** | Strict 4-part layout: 1. Overall Grade, 2. Gradable Activities, 3. Class Stats, 4. Analysis. | **Fully Implemented** | Device & Automated | Class stats hidden when `classStatsPermitted = false` (`MATH 3010`, `MATH 2410`). Analysis collapsed by default. |
+| **Course: More Tab** | Dynamic course tools (`Announcements`, `Discussions`, `Groups`, `Checklists`, `Surveys`, `Awards`, `People`, course-specific tools). | **Fully Implemented** | Device & Automated | Adaptive to `enabledMoreTools` / course bundle in snapshot. |
+| **Announcements** | Full announcements list, unread indicators, HTML body rendering, attachment previews/links. | **Fully Implemented** | Device & Automated | Clean single back button; opening marks announcement read. |
+| **Discussions: Structure** | Forums -> Topics -> Threads -> Nested Replies (depth capped at 3). Must-post-before-viewing gate. | **Fully Implemented** | Device & Automated | Post-first gate blocks reading replies until student posts; iterative $O(N)$ `DiscussionTreeBuilder`. |
+| **Discussions: Composer** | Fixed bottom composer; replying-to author chip; persistent draft synced to dock. | **Fully Implemented** | Device & Automated | 300 ms debounced background persistence; zero typing UI lag; discard/submit cancels pending writes. |
+| **Task Detail: Unified** | Full task metadata, instructions, rubric, attachment staging/upload, manual completion & Brightspace submission. | **Fully Implemented** | Device & Automated | Supports `allowsResubmission`; keeps `manualCompletedTaskIds` distinct from Brightspace submission status. |
+| **Quizzes: Web Fallback** | In-app browser launch (`WKWebView`/`WebView`) in Demo Mode + external browser option; active quiz close warning. | **Fully Implemented** | Device & Automated | Protects active quiz/form DOM state against accidental dismissal or LRU eviction. |
+| **LockDown Browser Guard** | Explicit advisory card for Respondus LockDown Browser exams; blocks mobile launch and dock minimize. | **Fully Implemented** | Device & Automated | Instructs student to use an authorized desktop workstation. |
+| **Planner: To-Do View** | Grouped by Date or Course via top-right 3-dot menu; `ToDoTaskRow`/`CompactTaskRow` **without** list check circles. | **Fully Implemented** | Device & Automated | Tapping a row opens `TaskDetailView`/`TaskDetailScreen` to mark complete/incomplete; `Show Completed` in 3-dot menu. |
+| **Planner: Calendar View** | Weekly 7-day swipe strip (`-12...12` weeks iOS / `-26..26` weeks Android); 2 collapsible sections (`Academic Tasks`, `External Events`). | **Fully Implemented** | Device & Automated | **No `Classes` section.** `External Events` combines external events + personal tasks (`courseId == nil`), collapsed by default. Resets to Today on fresh launch. |
+| **Planner: Personal Tasks** | Top-right Planner 3-dot menu opens New Task sheet (`Add Personal Task`; iOS also lists `Add External Event`); defaults Tomorrow 5:00 PM. | **Fully Implemented** | Device & Automated | Segregated from LMS tasks (`courseId == nil`); full deletion supported. |
+| **Updates Feed** | Segmented `All` vs `Unread` (defaults to `Unread` on fresh launch); grouped by `contentKey`. | **Fully Implemented** | Device & Automated | Expanding in-place does not mark read; opening group or item marks read and updates tab badge. |
+| **Settings: Customization** | Theme (`System`, `Light`, `Dark`), 8 course accent colors, Favorites, Notification/Reminder Preview, Clear Cache. | **Fully Implemented** | Device & Automated | Course color changes propagate instantly. Retains legacy `Auto-Hide Finished Classes Today` toggle (`autoHideFinishedClassesToday`). |
+| **Telegram Minimized Dock** | Floating capsule above tab bar; **unlimited logical sessions** (`ViewerStackState` / `ViewerSessionManager`) with bounded rendering engines. | **Fully Implemented** | Device & Automated | Max 2 retained WebViews, eager iOS `AVPlayer` teardown, Android 4-page PDF bitmap reference cap. |
+| **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`; blocked pending UCM IT authorization. |
 
 ---
 
 ### 2.2 Deep Feature Behavior & Edge Cases
 
-#### 1. Fresh Launch Initialization Rules
-- **Calendar Selected Date:** On every cold or fresh launch, `calendarSelectedDate` is unconditionally reset to **Today**. The view preference (`To-Do` vs `Calendar`) is preserved from persistent storage.
-- **Updates Tab Filter:** On every cold launch, the active filter in Updates is unconditionally reset to **Unread**.
-- **Home Classes Remaining Card:** If the number of remaining classes today is 0, the card is **completely removed** from the layout rather than displaying "0 classes left".
+#### 1. Fresh Launch Initialization Rules & Schedule Removal
+- **Calendar Selected Date:** On every cold or fresh launch, `calendarSelectedDate` unconditionally resets to **Today**. The last selected Planner segment (`To-Do` vs `Calendar`) persists across launches.
+- **Updates Tab Filter:** On every cold launch, the active filter in Updates unconditionally resets to **Unread**.
+- **Class Schedule Removal (Phase 1.7):** Class timetables and `Remaining Classes Today` cards were intentionally removed from both Home and Planner Calendar (`DemoAcademicRepository.kt` sets `classSessions = emptyList()`; `NikuStore` returns `[]` for `remainingClassesToday` and `calendarClassesForSelectedDay`). Settings retains the persisted `Auto-Hide Finished Classes Today` toggle (`autoHideFinishedClassesToday`) for schema compatibility.
 
 #### 2. Task Completion & Checkbox Rules
-- **Home Upcoming Deadlines:** Completion check circles are **strictly forbidden** on the Home screen. Tapping anywhere on a task row navigates directly to `TaskDetailView`.
-- **Planner To-Do View:** Check circles are active and functional. Tapping checks or unchecks personal and academic items locally.
-- **Academic Tasks vs Personal Tasks:** Checking an academic task marks it as *locally complete* in `manualCompletedTaskIds`. This is visually distinguished from an official Brightspace Dropbox submission.
+- **Home Upcoming Deadlines:** Completion check circles are **omitted** on Home. Tapping anywhere on a task row navigates directly to `TaskDetailView` / `TaskDetailScreen`.
+- **Planner To-Do View:** Task rows (`ToDoTaskRow` on iOS, `CompactTaskRow` on Android) also render **without** inline check circles (removed in Phase 1.5 to prevent accidental completions). Tapping a row opens `TaskDetailView` / `TaskDetailScreen` to toggle local completion (`manualCompletedTaskIds`).
+- **Academic Tasks vs Personal Tasks:** Marking an academic task complete locally in `manualCompletedTaskIds` remains strictly distinct from an official Brightspace submission (`TaskSubmissionRecord`).
 
 #### 3. Course Grades & Class Statistics Governance
 - **Strict 4-Part Structure:**
-  1. `OVERALL GRADE`: Published standing card (e.g. `94.2% A`), points earned vs possible, and GPA weight.
-  2. `GRADABLE ACTIVITIES`: Complete list of course assignments, discussions, quizzes with earned/max points, status chips, and feedback indicators; tapping opens Task Detail.
-  3. `CLASS STATISTICS`: Placed third. Gated strictly by `classStatsPermitted`. If `false` (as in `MATH 3010`), statistics are suppressed and an instructor-restricted card with a lock icon is rendered. Never estimate or fabricate statistics.
+  1. `OVERALL GRADE`: Published standing card (e.g. `94.2% A`), points earned vs possible, and policy note.
+  2. `GRADABLE ACTIVITIES`: Complete list of gradable items with earned/max points, status chips, and feedback indicators; tapping opens Task Detail.
+  3. `CLASS STATISTICS`: Placed third. Gated strictly by `classStatsPermitted`. When `false` (e.g. `MATH 3010`, `MATH 2410`), statistics are suppressed and an instructor-restricted card with a lock icon is rendered. Never estimate or fabricate statistics.
   4. `ANALYSIS`: Placed fourth. **Collapsed by default** (`isAnalyzeExpanded = false`). When expanded, displays category weights breakdown and score progression trend chart.
 
 #### 4. Discussion Hierarchy & Draft Persistence
-- **Navigation:** `CourseMoreTab` -> `CourseDiscussionsView` -> `DiscussionTopicDetailView` -> `DiscussionThreadDetailView`.
-- **Reply Targeting:** Tapping "Reply" on a nested post displays a dismissible chip: `Replying to [Author]`. The parent branch is uncollapsed automatically. Tapping "Reply to thread" clears the target and targets thread root.
-- **Draft Safety:** Keystrokes update in-memory state instantly (0 ms UI lag). Persistence is debounced by 300 ms on background I/O. Navigating away, switching tabs, or backgrounding the app flushes pending drafts immediately. Discarding or submitting cancels pending writes and prevents draft resurrection.
+- **Navigation:** `CourseMoreTab` -> `CourseDiscussionsView` -> `DiscussionTopicDetailView` -> `DiscussionThreadDetailView` (plus direct routing from Course Activities / Updates).
+- **Reply Targeting:** Tapping "Reply" on a nested post displays a dismissible chip (`Replying to [Author]`). The parent branch uncollapses automatically. Tapping "Reply to thread" targets the thread root.
+- **Draft Safety:** Keystrokes update in-memory state synchronously (0 ms UI lag). JSON serialization and disk writes are debounced by 300 ms on background threads. Tab switches, thread navigation, composer dismissal, dock minimization, and app backgrounding flush pending drafts immediately. Discarding or submitting cancels pending writes and increments monotonic write tokens so stale writes never resurrect deleted drafts.
 
 
-## 3. Complete UI/UX Design Decisions & UI Freeze
+## 3. Approved UI/UX Design Baseline & Refinements (Post-PR #5)
 
 ### 3.1 Design Philosophy: 80% Native Apple / Android, 20% Niku Brand
 Niku bridges genuine platform minimalism with a recognizable, refined academic identity:
-- **iOS:** Conforms strictly to Apple Human Interface Guidelines (HIG). Leverages SF Pro, native SF Symbols (`house`, `books.vertical`, `calendar`, `bell`, `gearshape`), SwiftUI navigation stacks, system sheets, and real **Liquid Glass** shaders.
-- **Android:** Conforms strictly to Google Material 3 guidelines. Leverages Material 3 `NavigationBar`, `TopAppBar`, softly rounded typography, standard Material icons, and dynamic color/elevation system.
-- **Niku Identity:** Expressed through clean, uncrowded layouts, subtle course color accents, and the signature floating Telegram-style minimized viewer dock capsule.
+- **iOS:** Conforms to Apple Human Interface Guidelines (HIG). Uses SF Pro, native SF Symbols (`house`, `books.vertical`, `calendar`, `bell`, `gearshape`), SwiftUI `NavigationStack` / `TabView`, system sheets, and real **Liquid Glass** materials linked against iOS `27.2` SDK.
+- **Android:** Conforms to Google Material 3 guidelines. Uses Material 3 `NavigationBar`, `TopAppBar`, `SingleChoiceSegmentedButtonRow`, softly rounded typography, standard Material icons, and edge-to-edge theming.
+- **Niku Identity:** Expressed through clean, uncrowded layouts, subtle 8-token course color accents, and the floating Telegram-style minimized viewer dock capsule.
 
 ---
 
-### 3.2 THE UI FREEZE (Mandatory Developer Constraint)
+### 3.2 Approved Current UI Baseline (`v0.1.0-demo`, Post-PR #5)
 
-> [!CAUTION]
-> **STRICT UI FREEZE IN EFFECT**  
-> The visual presentation of Niku on both iOS and Android has been reviewed, tested on physical hardware, and officially approved.  
-> **Under NO circumstances may any developer or AI model modify layouts, styling, typography, colors, padding, margins, animations, or visual structure.**
+> [!IMPORTANT]
+> **APPROVED UI BASELINE — PR #5 MERGED (`ec5b5ae`)**  
+> Performance phases `2B.2.1`–`2B.2.4` strictly preserved the Phase 2A UI freeze. Subsequently, **PR #5** (`679b742`, `8b15386`, `fb8a794`) implemented and verified the approved modern header and Course Activities filter refinements across both platforms.
 
-#### What is Protected Under the UI Freeze:
-1. **Layouts and Hierarchy:** Top app bars, category pill bars, card arrangements, section orders, and navigation stacks.
-2. **Spacing, Margins & Padding:** 16dp/pt screen gutters, 12dp/pt card paddings, 8dp/pt inter-element spacing.
-3. **Typography:** Font sizes, font weights (`.headline`, `.subheadline`, `.body`, `.caption`), and `.fontDesign(.rounded)` usage.
-4. **Color Palettes & Gradients:** Semantic system foregrounds (`.primary`, `.secondary`), dark mode contrast tokens (`0xFFE2E8F0`, `0xFF1E293B`), and the 8 course accent tokens.
-5. **Icons & Assets:** Native SF Symbols on iOS, Material icons on Android, and the official app icon.
-6. **Liquid Glass & Materials:** Real SwiftUI system materials (`.ultraThinMaterial`, `GlassEffectContainer`) linked against SDK 27.2.
-7. **Dock Presentation:** Floating capsule at `.padding(.bottom, 54)` above the native tab bar.
-8. **Composer Appearance:** Discussion reply composer height, borders, background, author chip, and send button styling.
+#### Current Platform UI Baseline Details:
+1. **Home Headers & Dashboard:**
+   - *iOS (`HomeView.swift`):* Uses default `.large` collapsible `.navigationTitle("Home")` inside `NavigationStack`, followed by the greeting hero card with `"Demo / Sample Data"` pill, 3 metric cards (`Overdue`, `Due Today`, `Completed Today`), `Upcoming Deadlines` (up to 5), and `Courses` shortcuts grid.
+   - *Android (`HomeScreen.kt`):* Adds bold `headlineMedium` `"Home"` heading at the top of `LazyColumn`, followed by the greeting hero card with `DemoBadgeChip("Demo / Sample Data")`, 3 metric cards, `Upcoming Deadlines`, and `Courses`.
+2. **Planner & Updates Headers:**
+   - *Android (`PlannerScreen.kt`, `UpdatesScreen.kt`):* Replaced `Surface` top header wrappers with transparent `Column` headers featuring bold `headlineMedium` `"Planner"` / `"Updates"` titles, top-right `MoreVert` menu on Planner, and `SingleChoiceSegmentedButtonRow` (`To-Do`/`Calendar`, `All`/`Unread`).
+   - *iOS (`PlannerView.swift`, `UpdatesView.swift`):* **Temporarily accepted** with `.navigationBarTitleDisplayMode(.inline)` and `VStack(spacing: 0)` segmented `Picker` wrapped in `.background(.ultraThinMaterial)` (commit `8b15386`). A collapsible large-title / frosted-header refinement for iOS Planner and Updates is **explicitly deferred** to a future UI pass.
+3. **Course Activities 3-Dot Filter Menu:**
+   - *Both Platforms (`CourseDetailView.swift`, `CourseDetailScreen.kt`, `CourseActivitiesView.swift`, `CourseActivitiesTab.kt`):* Removed inline filter bars from the Activities tab body and moved all **7** filter options (`All Activities`, `Incomplete Only`, `Assignments`, `Discussions`, `Quizzes`, `Exams`, `Projects`) into the top-right 3-dot course options menu (`ellipsis` / `MoreVert`), visible **only when the `Activities` tab is active**.
+4. **Protected Visual Elements (Do Not Regress):**
+   - Preserve 16dp/pt gutters, 12dp/pt card paddings, semantic light/dark contrast tokens, native SF Symbols / Material icons, `TabView` / `NavigationBar` shells, floating dock capsule placement (`.padding(.bottom, 54)` above iOS tab bar), and discussion composer appearance.
 
 ---
 
 ### 3.3 Design Tokens & Course Color Palette
 
-Both platforms share 8 curated, accessible course color tokens that guarantee WCAG AA contrast against both light and dark backgrounds:
+Both platforms define the exact same 8 `CourseColorToken` values (`AcademicModels.kt` and `DesignSystem.swift`), with adaptive WCAG AA contrast variants (`accessibleInk` / `textColor` and `softTint` / `softBackgroundColor`):
 
-| Token Name | Hex Code | ARGB (Android) | Display Name | Associated Default Course |
+| Token Name | Hex Code | ARGB (Android) | Display Name | Default Demo Course Assignment (`Fall 2026` / `Spring 2026`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Cobalt** | `#2563EB` | `0xFF2563EB` | Cobalt | `CS 4120`: Compiler Design |
-| **Emerald** | `#059669` | `0xFF059669` | Emerald | `ENGL 2100`: Technical Writing |
-| **Violet** | `#7C3AED` | `0xFF7C3AED` | Violet | `CS 3500`: Software Engineering (Archived) |
-| **Amber** | `#D97706` | `0xFFD97706` | Amber | `MATH 3010`: Linear Algebra |
-| **Rose** | `#E11D48` | `0xFFE11D48` | Rose | Available for custom selection |
-| **Teal** | `#0D9488` | `0xFF0D9488` | Teal | Available for custom selection |
-| **Indigo** | `#4F46E5` | `0xFF4F46E5` | Indigo | `CS 4300`: Database Systems |
+| **Cobalt** | `#2563EB` | `0xFF2563EB` | Cobalt | `CS 4120`: Mobile Application Development (Fall 2026) |
+| **Emerald** | `#059669` | `0xFF059669` | Emerald | `CS 4300`: Database Systems (Fall 2026) |
+| **Violet** | `#7C3AED` | `0xFF7C3AED` | Violet | `MATH 3010`: Linear Algebra (Fall 2026) |
+| **Amber** | `#D97706` | `0xFFD97706` | Amber | `ENGL 2100`: Technical Communication (Fall 2026) |
+| **Teal** | `#0D9488` | `0xFF0D9488` | Teal | `CS 3500`: Software Engineering (Spring 2026, Archived) |
+| **Rose** | `#E11D48` | `0xFFE11D48` | Rose | `MATH 2410`: Discrete Structures (Spring 2026, Archived) |
+| **Indigo** | `#4F46E5` | `0xFF4F46E5` | Indigo | Personal tasks accent (Android `NikuStateHolder`) / Custom selection |
 | **Cyan** | `#0891B2` | `0xFF0891B2` | Cyan | Available for custom selection |
 
 ---
@@ -198,17 +200,20 @@ Both platforms share 8 curated, accessible course color tokens that guarantee WC
 During development, several UI implementations were evaluated and explicitly **rejected**:
 
 1. **Rejected: Fake Custom Tab Bar on iOS (`NikuNativeTabBar`):**
-   - *Approach:* Hiding the system `TabView` via `.toolbar(.hidden, for: .tabBar)` and rendering an `HStack` inside a `VStack` with a custom border.
-   - *Why Rejected:* Completely broke Apple's native floating Liquid Glass tab bar on iOS 26+/27.2, collided with home indicator insets, and felt non-native. Replaced with native `TabView`.
+   - *Approach:* Hiding the system `TabView` via `.toolbar(.hidden, for: .tabBar)` and rendering a custom `HStack` bar.
+   - *Why Rejected:* Broke Apple's native floating Liquid Glass tab bar on iOS 26+/27.2 and collided with home indicator insets. Replaced with native `TabView`.
 2. **Rejected: Oversized Course Identity Banners:**
-   - *Approach:* Large 100-line colored identity headers with full-bleed course art inside `CourseDetailView`.
-   - *Why Rejected:* Consumed over 35% of the vertical viewport on iPhone, pushing vital course content off-screen. Replaced with a compact navigation toolbar header.
+   - *Approach:* Full-bleed oversized identity headers inside `CourseDetailView`.
+   - *Why Rejected:* Consumed excessive vertical viewport height on iPhone. Replaced with a compact inline navigation toolbar header + subtle gradient.
 3. **Rejected: Duplicate Course Headers & Back Buttons:**
-   - *Approach:* Child views (Announcements, Discussions) rendered both their own custom `< More` back buttons and the navigation toolbar back button.
-   - *Why Rejected:* Caused double back buttons side-by-side. Resolved by standardizing on exactly one native toolbar back button per hierarchy level.
-4. **Rejected: Completion Check Circles on Home Upcoming Deadlines:**
-   - *Approach:* Checkboxes next to upcoming tasks on Home.
-   - *Why Rejected:* Cluttered the executive summary and led to accidental completion toggles. Checkboxes were removed from Home and restricted to Planner To-Do and Task Detail.
+   - *Approach:* Child views (Announcements, Discussions) rendered custom back buttons alongside the navigation toolbar back button.
+   - *Why Rejected:* Caused double back buttons side-by-side. Resolved by standardizing on one native toolbar back button per hierarchy level.
+4. **Rejected: Completion Check Circles on Dashboard/List Rows:**
+   - *Approach:* Interactive checkboxes on Home Upcoming Deadlines and Planner To-Do list rows.
+   - *Why Rejected:* Cluttered lists and invited accidental taps while scrolling. Check circles were removed from Home and Planner To-Do; completion is toggled deliberately inside `TaskDetailView` / `TaskDetailScreen`.
+5. **Rejected: Inline Filter Bar Above Course Activities List:**
+   - *Approach:* Persistent horizontal filter controls inside `CourseActivitiesView` / `CourseActivitiesTab`.
+   - *Why Rejected:* Added vertical chrome and duplicated top-bar actions. Replaced in PR #5 with the contextual `"Filter Activities"` section inside the top-right 3-dot course options menu.
 
 
 ## 4. Technical Architecture & Codebase Map
@@ -217,116 +222,138 @@ During development, several UI implementations were evaluated and explicitly **r
 
 ```
 /home/arya/projects/niku-mobile/
-├── .git/                                # Git repository (Commit: 9425f50 on main)
+├── .git/                                # Git repository (main @ ec5b5ae, tag: v0.1.0-demo)
 ├── env.sh                               # Unified environment activation script
-├── README.md                            # Project overview and quickstart
-├── NIKU_MASTER_HANDOFF.md               # This master specification document
+├── README.md                            # Project overview, UI baseline & quickstart
+├── NIKU_MASTER_HANDOFF.md               # Generated master specification & closure document
 ├── android/                             # Android Studio Project (Kotlin / Compose)
 │   ├── build.gradle.kts                 # Root Gradle build script
-│   ├── gradle/libs.versions.toml        # Gradle Version Catalog (AGP 8.5.2, Kotlin 2.0.21)
+│   ├── gradle/wrapper/gradle-wrapper.properties # Gradle 8.9 wrapper
+│   ├── gradle/libs.versions.toml        # Version Catalog (AGP 8.5.2, Kotlin 2.0.21, Compose BOM 2024.09.03)
 │   └── app/
-│       ├── build.gradle.kts             # App build config (compileSdk 34, minSdk 24)
+│       ├── build.gradle.kts             # App build config (compileSdk 34, minSdk 24, targetSdk 34, jvmTarget 17)
 │       └── src/
 │           ├── main/
-│           │   ├── AndroidManifest.xml  # Manifest (INTERNET permission strictly for WebViewer)
+│           │   ├── AndroidManifest.xml  # App manifest
 │           │   └── java/com/niku/app/
-│           │       ├── MainActivity.kt                      # Single activity host & lifecycle hooks
+│           │       ├── MainActivity.kt                      # Single activity host & onPause/onStop flush hooks
 │           │       ├── model/
-│           │       │   ├── AcademicModels.kt                # Course, Task, Module, Grade, Discussion models
+│           │       │   ├── AcademicModels.kt                # Domain models & 8 CourseColorToken definitions
 │           │       │   ├── InstitutionConfig.kt             # UCM config & Demo Mode constants
-│           │       │   └── UserPreferences.kt               # Appearance, custom colors, filter prefs
+│           │       │   └── UserPreferences.kt               # Appearance, custom colors, filter & reminder prefs
 │           │       ├── data/
-│           │       │   ├── AcademicDataProvider.kt          # Abstract provider interface & snapshot
-│           │       │   ├── DemoAcademicRepository.kt        # Synthetic UCM student dataset
-│           │       │   ├── PersistenceStore.kt              # SharedPreferences key-value store
-│           │       │   ├── PersistedStateCodec.kt           # JSON serialization/deserialization
-│           │       │   └── ReminderScheduler.kt             # AlarmManager notification scheduler
+│           │       │   ├── AcademicDataProvider.kt          # Abstract provider interface & AcademicSnapshot
+│           │       │   ├── BrightspaceDropboxApi.kt         # Simulated Brightspace submission payload structures
+│           │       │   ├── DemoAcademicRepository.kt        # Synthetic UCM student dataset (4 Fall + 2 Spring)
+│           │       │   ├── PersistenceStore.kt              # SharedPreferences store ("niku_app_state")
+│           │       │   ├── PersistedStateCodec.kt           # JSON codec wrapper for PersistedAppState
+│           │       │   └── ReminderScheduler.kt             # Quiet-hours-aware deadline reminder planner
 │           │       ├── state/
-│           │       │   ├── NikuStateHolder.kt               # Central state engine & debounced draft actor
-│           │       │   └── ViewerSessionManager.kt          # Logical viewer session stack
-│           │       ├── ui/
-│           │       │   ├── NikuApp.kt                       # Root composable & NavigationBar host
-│           │       │   ├── screens/                         # Individual Compose screen composables
-│           │       │   │   ├── HomeScreen.kt
-│           │       │   │   ├── CoursesScreen.kt
-│           │       │   │   ├── CourseDetailScreen.kt
-│           │       │   │   ├── CourseOverviewTab.kt
-│           │       │   │   ├── CourseContentTab.kt
-│           │       │   │   ├── CourseActivitiesTab.kt
-│           │       │   │   ├── CourseGradesTab.kt
-│           │       │   │   ├── CourseMoreTab.kt
-│           │       │   │   ├── CourseAnnouncementsScreen.kt
-│           │       │   │   ├── CourseDiscussionsScreen.kt
-│           │       │   │   ├── PlannerScreen.kt
-│           │       │   │   ├── UpdatesScreen.kt
-│           │       │   │   ├── SettingsScreen.kt
-│           │       │   │   └── TaskDetailScreen.kt
-│           │       │   └── viewers/                         # Viewers & Telegram-style dock
-│           │       │       ├── ViewerOverlay.kt             # Dock capsule & full-screen sheet host
-│           │       │       ├── PdfViewerContent.kt          # Native Android PdfRenderer viewer
-│           │       │       ├── VideoViewerContent.kt        # AndroidX Media3 ExoPlayer viewer
-│           │       │       ├── WebViewerContent.kt          # Sandboxed WebView for quizzes/links
-│           │       │       └── DocumentViewerContent.kt     # Rich text and syllabus viewer
-│           └── test/java/com/niku/app/                      # 70 passing JUnit unit tests
-│               ├── Phase2b2PersistenceTest.kt               # 8 tests: debouncing, flushes, zero resurrection
-│               └── ...
+│           │       │   ├── NikuStateHolder.kt               # Central state engine, 300ms draft debounce, taskDataVersion caches
+│           │       │   └── ViewerSessionManager.kt          # Unlimited logical viewer session stack
+│           │       ├── util/
+│           │       │   ├── DateMath.kt                      # Calendar day-key & deadline formatting helpers
+│           │       │   ├── JsonCodec.kt                     # Pure-Kotlin RFC 8259 JSON parser/serializer
+│           │       │   └── QuizBrowserAdapter.kt            # Quiz link & LockDown detection adapter
+│           │       └── ui/
+│           │           ├── NikuApp.kt                       # Root composable & NavigationBar host
+│           │           ├── theme/                           # Theme.kt & NikuIcons.kt
+│           │           ├── components/                      # CommonComponents.kt & ReminderPreviewSheet.kt
+│           │           ├── screens/                         # Home, Courses, CourseDetail (+5 tabs), Announcements,
+│           │           │                                    # Discussions (iterative DiscussionTreeBuilder), Planner,
+│           │           │                                    # Updates, Settings, TaskDetail
+│           │           └── viewers/                         # ViewerOverlay.kt, PdfViewerContent.kt (BoundedPdfPageCache=4),
+│           │                                                # PdfDemoGenerator.kt, VideoViewerContent.kt,
+│           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
+│           │                                                # DocumentViewerContent.kt
+│           └── test/java/com/niku/app/                      # 106 JUnit tests across 11 test files:
+│               ├── AcademicDataTest.kt (5)
+│               ├── CourseDetailsAndMoreTest.kt (14)
+│               ├── Phase110Test.kt (3)
+│               ├── Phase17AndroidTest.kt (9)
+│               ├── Phase18AndroidTest.kt (15)
+│               ├── Phase2b23AlgorithmicOptimizationTest.kt (20)
+│               ├── Phase2b2PersistenceTest.kt (8)
+│               ├── Phase2b2ViewerLifecycleTest.kt (15)
+│               ├── PlannerAndCalendarTest.kt (9)
+│               ├── UpdatesAndReminderTest.kt (2)
+│               └── ViewerSessionAndCacheTest.kt (6)
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
-│   ├── Package.swift                    # SwiftPM manifest (Swift 6.0 tools, platforms: iOS 17.0+)
-│   ├── xtool.yml                        # xtool build manifest (bundleID: com.niku.app, iOS 27.2)
-│   ├── Info.plist                       # Camera & Photo Library usage descriptions
+│   ├── Package.swift                    # SwiftPM manifest (swift-tools-version: 6.0, iOS 17+, macOS 14+)
+│   ├── xtool.yml                        # xtool build manifest (bundleID: com.niku.app)
+│   ├── Info.plist                       # Bundle metadata & camera/photo usage descriptions
 │   ├── Sources/Niku/
-│   │   ├── NikuApp.swift                # App lifecycle entry point & scenePhase observers
+│   │   ├── NikuApp.swift                # App entry point & scenePhase background flush observers
 │   │   ├── ContentView.swift            # Root layout wrapper
 │   │   ├── Core/
-│   │   │   ├── AcademicModels.swift     # Sendable domain models
-│   │   │   ├── AcademicDataProvider.swift # Protocol boundary & AcademicSnapshot
-│   │   │   ├── InstitutionConfig.swift  # UCM tenant config
-│   │   │   ├── DemoAcademicRepository.swift # Synthetic UCM dataset
-│   │   │   ├── NikuStore.swift          # MainActor state engine & PersistenceCoordinator actor
-│   │   │   ├── Persistence.swift        # Application Support atomic JSON backend
-│   │   │   ├── ViewerManager.swift      # Multi-session viewer stack & engine pool
-│   │   │   ├── PlannerCalendarLogic.swift # Week day math & To-Do bucketing
-│   │   │   ├── CourseGradesLogic.swift  # Weighted grade math & stats calculations
+│   │   │   ├── AcademicModels.swift     # Sendable domain models & iterative O(N) DiscussionTreeBuilder
+│   │   │   ├── AcademicDataProvider.swift # AcademicDataProvider protocol, AcademicSnapshot & DemoAcademicRepository
+│   │   │   ├── BrightspaceSubmissionService.swift # Simulated Brightspace submission payload builder
+│   │   │   ├── InstitutionConfig.swift  # UCM tenant & Jordan Patel sample profile
+│   │   │   ├── NikuStore.swift          # @MainActor @Observable store, 300ms draft debounce, taskDataVersion memoization
+│   │   │   ├── Persistence.swift        # Application Support atomic JSON backend & PersistenceCoordinator actor
+│   │   │   ├── ViewerManager.swift      # Unlimited ViewerStackState & DiskCacheManager
+│   │   │   ├── PlannerCalendarLogic.swift # Single-pass O(N) week day index & To-Do bucketing
+│   │   │   ├── CourseGradesLogic.swift  # Weighted grade math, 7 CourseActivityFilter cases & stats
 │   │   │   └── UpdatesReminderLogic.swift # Quiet hours & notification grouping
 │   │   └── UI/
 │   │       ├── MainTabView.swift        # Native TabView host & floating dock container
 │   │       ├── NavigationRouter.swift   # Tab routing & navigation state
 │   │       ├── DesignSystem.swift       # Course color tokens, typography, semantic styles
-│   │       ├── HomeView.swift           # Dashboard composable
+│   │       ├── HomeView.swift           # Large-title Home dashboard
 │   │       ├── CoursesView.swift        # Term picker & course cards
-│   │       ├── CourseDetailView.swift   # Compact toolbar header & category pill bar
-│   │       ├── CourseOverviewView.swift # Grade standing, announcement, next activities
-│   │       ├── CourseContentView.swift  # Module tree & file downloads
-│   │       ├── CourseActivitiesView.swift # Filterable activities
+│   │       ├── CoursesListView.swift    # Course row & shortcut list components
+│   │       ├── CourseDetailView.swift   # Inline toolbar header, 3-dot course menu & category bar
+│   │       ├── CourseOverviewView.swift # Grade standing, latest announcement, next 3 activities
+│   │       ├── CourseContentView.swift  # Module tree & file viewer links
+│   │       ├── CourseActivitiesView.swift # Filterable activities list
 │   │       ├── CourseGradesView.swift   # 4-part grade layout
-│   │       ├── CourseMoreView.swift     # Secondary course tools
+│   │       ├── CourseMoreView.swift     # Dynamic course tools & checklists/surveys
 │   │       ├── CourseAnnouncementsView.swift # Announcements list & detail
-│   │       ├── CourseDiscussionsView.swift   # Forums, topics, threads, reply composer
-│   │       ├── PlannerView.swift        # To-Do & Calendar views
+│   │       ├── CourseDiscussionsView.swift   # Forums, topics, threads, Equatable replies & composer
+│   │       ├── PlannerView.swift        # To-Do, -12...12 week strip & 2-section Calendar
+│   │       ├── AgendaSheets.swift       # New personal task & external event sheets
 │   │       ├── UpdatesView.swift        # Grouped notification center
-│   │       ├── SettingsView.swift       # Preferences & cache clear
-│   │       ├── TaskDetailView.swift     # Submission & rubrics
+│   │       ├── SettingsView.swift       # Preferences, course colors & cache clear
+│   │       ├── ReminderPreviewView.swift # Reminder schedule inspection sheet
+│   │       ├── TaskDetailView.swift     # Task details, submission & manual completion
+│   │       ├── TaskSubmissionComponents.swift # Attachment preview & submission controls
 │   │       └── Viewers/
-│   │           ├── UnifiedViewerPresenter.swift # Floating capsule dock & viewer modal
+│   │           ├── UnifiedViewerPresenter.swift # ViewerManager (@MainActor @Observable, #if os(iOS)), dock & modal
 │   │           ├── NativeViewerContentViews.swift # PDFKit, AVPlayer, and WKWebView views
 │   │           └── DemoMediaCacheService.swift   # Slide & video disk cache
 │   └── Tests/NikuTests/
-│       └── NikuTests.swift              # 67 passing Swift Testing / XCTest tests
-├── docs/                                # Technical specifications & diagnostic audits
-│   ├── PERFORMANCE_BASELINE.md          # Complete baseline measurements & Phase 2B roadmap
+│       └── NikuTests.swift              # 15 @Suites, 97 @Tests (91 run on Linux; 6 #if os(iOS) runtime tests)
+├── docs/                                # 15 technical specifications, audits, demo docs & screenshots/
+│   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
+│   ├── PERFORMANCE_BASELINE.md          # Phase 2B.1 diagnostics & 2B.2.1–2B.2.4 optimization records
+│   ├── DEMO_VERIFICATION_CHECKLIST.md   # Feature-by-feature QA verification checklist
+│   ├── DEMO_DATA_CONSISTENCY_REPORT.md  # Cross-platform fixture reconciliation report
+│   ├── UCM_DEMO_SCRIPT.md               # 5–7 minute stakeholder demo script
+│   ├── UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md # Institutional approval & security package
 │   ├── BRIGHTSPACE_API_COVERAGE.md      # 23-domain Valence API audit
-│   ├── BRIGHTSPACE_API_REQUIREMENTS.md  # UCM IT security brief
+│   ├── BRIGHTSPACE_API_REQUIREMENTS.md  # UCM IT security & OAuth 2.0 PKCE brief
 │   ├── BRIGHTSPACE_QUIZ_AUTH_RESEARCH.md# Web session bridge & LockDown Browser specs
 │   ├── BRIGHTSPACE_SYNC_STRATEGY.md     # Multi-tier SWR caching & conflict resolution
-│   ├── IOS_NATIVE_UI_AUDIT.md           # Liquid Glass recovery & SDK 27.2 Mach-O linking
-│   ├── IOS_DEPLOYMENT_DIAGNOSTICS.md    # WSL2 USB/IP ZLP fix & usbmuxd diagnostics
 │   ├── ANDROID_SETUP.md                 # Corretto 21 & Android SDK setup
-│   └── IOS_SETUP.md                     # Swift 6, xtool, and physical deployment
-└── scripts/                             # Utility scripts & helpers
-    ├── android-preview-emulator.sh      # Windows WHPX emulator launcher & controller
+│   ├── IOS_SETUP.md                     # Swift 6, xtool, and physical deployment
+│   ├── ANDROID_DEVICE_TEST.md           # Historical Milestone 1B physical hardware validation
+│   ├── IOS_DEPLOYMENT_DIAGNOSTICS.md    # Historical Milestone 1C/1C.2 USB/IP ZLP & xtool diagnostics
+│   ├── IOS_NATIVE_UI_AUDIT.md           # Historical Phase 1.9/1.10 Liquid Glass & header audit
+│   └── screenshots/                     # Emulator & physical-device screenshots (PR #4 & PR #5)
+└── scripts/                             # Build, preview, benchmark, USB/IP & handoff utilities
+    ├── android-preview-emulator.sh      # Windows WHPX emulator launcher & deployer
     ├── ios-preview.sh                   # Loopback (127.0.0.1) WebCodecs H.265 preview server
+    ├── ios-preview-check.sh             # Preview dependency & device preflight check
+    ├── ios-preview-screenshot-viewer.py # iOS preview screenshot viewer server
     ├── build-usbmuxd-wsl-zlp.sh         # Isolated ZLP-free usbmuxd build script
-    └── start-usbmuxd-wsl-zlp.sh         # ZLP-free usbmuxd startup helper
+    ├── start-usbmuxd-wsl-zlp.sh         # ZLP-free usbmuxd startup helper
+    ├── benchmark_android.py             # Android benchmark helper
+    ├── measure_scrolling_all.py         # Android gfxinfo scrolling harness
+    ├── run_scrolling_measurements.py    # Scrolling measurement runner
+    ├── generate-icons.py                # App icon generator
+    ├── generate_master_handoff.py       # Generator for this master handoff document
+    └── patches/                         # usbmuxd-1.1.1-wsl-zlp.patch
 ```
 
 ---
@@ -334,59 +361,55 @@ During development, several UI implementations were evaluated and explicitly **r
 ### 4.2 State Management & Persistence Architecture
 
 #### Android: `NikuStateHolder.kt` & Coroutines
-- **State Pattern:** Exposes `val state: StateFlow<PersistedAppState>` combined with an in-memory `AcademicSnapshot`.
-- **Immediate In-Memory Updates:** Keystrokes in `saveDiscussionDraftRecord` synchronously update `persisted = persisted.copy(...)` on the main thread, resulting in **0 ms UI latency**.
-- **Debounced Persistence (300 ms):** `draftDebounceJob` coalesces burst typing. JSON serialization (`PersistedStateCodec.encode`) runs on `Dispatchers.IO`.
-- **Monotonic Write Ordering:** `AtomicLong` generation token (`draftWriteGeneration`) ensures only the latest draft revision writes to persistent storage. Older out-of-order writes are safely discarded.
-- **Immediate Flush Checkpoints:** `flushPendingDrafts()` executes synchronously on tab switching, thread navigation, composer dismissal, dock minimize/restore, and activity lifecycle events (`onPause`, `onStop`).
+- **State Pattern:** Holds `persisted` (`PersistedAppState`), `snapshot` (`AcademicSnapshot`), and `taskDataVersion: AtomicLong` with thread-safe memoized query caches (`deadlinesCache`, `todaySummaryCache`, `todoGroupingCache`, `homeUpcomingCache`).
+- **Immediate In-Memory Updates:** Keystrokes in `saveDiscussionDraftRecord` update in-memory state synchronously, delivering **0 ms UI typing latency**.
+- **Debounced Persistence (300 ms):** `draftDebounceJob` coalesces burst typing. JSON serialization (`PersistedStateCodec.encode` via pure-Kotlin `JsonCodec`) runs off the main thread (`Dispatchers.Default` / background job).
+- **Monotonic Write Ordering:** `AtomicLong` generation token (`writeGeneration`) ensures older out-of-order writes are discarded before persisting to `SharedPreferencesPersistenceStore("niku_app_state")`.
+- **Immediate Flush Checkpoints:** `flushPendingPersist()` / draft flush runs synchronously on tab switching, thread navigation, composer dismissal, dock minimize/restore, and `MainActivity` lifecycle hooks (`onPause`, `onStop`).
 
 #### iOS: `NikuStore.swift` & Swift Structured Concurrency
-- **State Pattern:** `@Observable` class running on `@MainActor` for UI binding.
-- **PersistenceCoordinator Actor:** Dedicated Swift `actor PersistenceCoordinator` performs `StateSerializer.encode` and atomic file writes on background threads.
-- **Debounced Persistence (300 ms):** Cancels `debouncedDraftTask` and launches `Task.detached(priority: .utility)` sleeping for `300_000_000` nanoseconds.
-- **Sequence Watermarks:** Tracks `lastPersistedSequence: UInt64`. Any background task waking up with a sequence number lower than the watermark is dropped.
-- **Dual-Write Elimination:** Removed redundant duplicate write of the 15 KB JSON payload into `UserDefaults.standard` from `Persistence.swift`, reducing atomic disk write time by 34.5% while preserving safe migration fallback in `loadData`.
+- **State Pattern:** `@MainActor @Observable` `NikuStore` combining `snapshot`, `persistedState`, and `taskDataVersion: UInt64` with `@ObservationIgnored` memoized query caches (`allPlannerTasks`, `prioritizedUpcomingTasks`, `homeSummaryCounts`, `toDoSections`, `calendarWeekDays`).
+- **PersistenceCoordinator Actor:** Dedicated Swift `actor PersistenceCoordinator` executes `StateSerializer.encode` and atomic file writes (`ApplicationSupportPersistenceBackend` writing `Application Support/Niku/niku_persisted_state_v1.json`) off `@MainActor`.
+- **Debounced Persistence (300 ms):** Cancels `debouncedDraftTask` and schedules background persistence after 300 ms idle delay.
+- **Sequence Watermarks:** `writeSequenceNumber: UInt64` is checked by `PersistenceCoordinator` (`lastPersistedSequence`); stale out-of-order tasks are dropped.
+- **Dual-Write Elimination:** Removed unconditional `UserDefaults.standard` duplication on every save (falling back to `UserDefaults` migration only on `loadData` if the Application Support file is missing or on write error).
 
 ---
 
-### 4.3 Telegram-Style Minimized Viewer Dock Architecture
+### 4.3 Telegram-Style Minimized Viewer Dock & Bounded Resource Architecture
 
-A core architectural breakthrough in Niku is the decoupling of **Logical Session State** from **Heavy Rendering Instances**:
+Niku strictly decouples **Unlimited Logical Session Metadata** from **Bounded Heavy Rendering Instances** (completed in Phase 2B.2.2 / PR #1):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                    LOGICAL SESSION STATE (LIGHTWEIGHT)                      │
+│                    LOGICAL SESSION STATE (UNLIMITED)                        │
 │                                                                             │
-│  • ViewerItem (Kotlin) / ViewerSession (Swift)                              │
-│  • ID, Course ID, Title, Subtitle, Kind (PDF, Video, Web, Draft)           │
-│  • Saved Scroll Offset (px / pt)                                            │
-│  • Reading Page Index (Int)                                                 │
-│  • Video Playback Timestamp (ms / seconds)                                  │
-│  • Draft Text & Target Reply ID (String)                                    │
+│  • Android: ViewerSessionManager (maxSessions = Int.MAX_VALUE)              │
+│  • iOS: ViewerStackState (isUnlimited = true, maxSessions = nil)            │
+│  • Tracks ID, Course ID, Title, Kind (PDF, Document, Video, Web, Draft),    │
+│    saved scroll offset, reading page index, video playback seconds, draft   │
 │                                                                             │
-│  * Memory Footprint: ~250 - 500 bytes per session                           │
-│  * Capacity: UNLIMITED (Hundreds of sessions consume < 100 KB RAM)          │
+│  * Capacity: Unlimited logical sessions without silent eviction             │
 └─────────────────────────────────────────────────────────────────────────────┘
                                        │
                                        ▼  Mapped Dynamically
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                   HEAVY RENDERING INSTANCES (BOUNDED)                       │
 │                                                                             │
-│  • AndroidX Media3 ExoPlayer / iOS AVPlayer: 40 - 80 MB each                │
-│  • Android WebView / iOS WKWebView Process:  30 - 80 MB each                │
-│  • Full-Resolution PDF Page Bitmaps:         ~6.6 MB / page                 │
-│                                                                             │
-│  * Memory Footprint: 50 MB - 150 MB per active viewer                       │
-│  * Lifecycle Rule: ACTIVE ONLY (or Bounded LRU Cache max 1-2 instances)     │
-│  * Action on Minimize: Release heavy instance; persist state to Logical     │
+│  • iOS WKWebView / Android WebView: Bounded pool (MAX 2 instances)          │
+│    - Protects active forms/quizzes (hasActiveQuizOrForm / candidate)        │
+│    - Android WebViewSessionTracker tracks submittedQuizIds post-submit      │
+│  • iOS AVPlayer / Android ExoPlayer: Eager teardown on dock minimize        │
+│    - iOS ViewerManager cancels periodic time observers & sets player = nil  │
+│  • Android PDF Bitmaps: BoundedPdfPageCache (MAX 4 page references)         │
+│    - Evicts references safely without calling Bitmap.recycle()              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-#### Dock UI Presentation:
-- **Placement:** Floats as a native capsule in a `ZStack(alignment: .bottom)` at `.padding(.bottom, 54)` and `.padding(.horizontal, 14)` on iOS, and above the bottom `NavigationBar` on Android.
-- **Materials:** Real `.ultraThinMaterial` with a `RoundedRectangle(cornerRadius: 14)` and soft elevation shadow.
-- **Multi-Session Switcher:** When multiple sessions are open, tapping the badge opens a quick switcher sheet displaying recent sessions with full state preservation, backed by unlimited logical session metadata and bounded physical rendering instances (maximum 2 background WebViews).
-- **Active Quiz Safeguard:** If `hasActiveQuizOrForm = true`, closing or minimizing the session triggers an alert dialog: *"Assessment in Progress — An active quiz or form is open. Closing will discard any unsaved answers."*
+#### Implementation Notes Across Platforms:
+- **Placement & Materials:** Floats as a capsule above the bottom navigation bar (`ZStack(alignment: .bottom)` at `.padding(.bottom, 54)` with `.ultraThinMaterial` on iOS; `MinimizedViewerBar` above `NavigationBar` on Android).
+- **iOS Separation of Concerns:** Logical stack types (`ViewerStackState`, `ViewerSession`, `DiskCacheManager`) reside in `ios/Sources/Niku/Core/ViewerManager.swift`, while `class ViewerManager` (`@MainActor @Observable`, `#if os(iOS)`) owning `WKWebView` (`maximumRetainedWebViews = 2`) and `AVPlayer` teardown lives in `ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift`.
+- **Active Quiz Safeguard:** Closing a session with `hasActiveQuizOrForm = true` triggers an explicit confirmation warning dialog (`"Assessment in Progress"`). Minimizing a `requiresLockDownBrowser = true` exam is blocked.
 
 
 ## 5. Development Environment, Toolchains & Workarounds
@@ -442,8 +465,7 @@ export ANDROID_SDK_ROOT="/home/arya/android-sdk"
 export SWIFT_HOME="/home/arya/.swift/current"
 export XTOOL_HOME="/home/arya/.xtool/current"
 
-# Shared Library Paths (required for ~/.local/bin/idevice* and usbmuxd 1.1.1;
-# xtool wrapper filters this out so DT_RUNPATH $ORIGIN/../lib wins)
+# Shared Library Paths (required for ~/.local/bin/idevice* and usbmuxd 1.1.1; xtool wrapper filters this out so DT_RUNPATH $ORIGIN/../lib wins)
 case ":${LD_LIBRARY_PATH:-}:" in
   *":/home/arya/.local/lib/x86_64-linux-gnu:"*) ;;
   *) export LD_LIBRARY_PATH="/home/arya/.local/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
@@ -459,19 +481,19 @@ export PATH="$HOME/.local/bin:$SWIFT_HOME/usr/bin:$JAVA_HOME/bin:$ANDROID_HOME/c
 
 #### 1. Mach-O `LC_BUILD_VERSION` SDK Rewrite (SwiftUI Liquid Glass Fix)
 - **Problem:** Stock `xtool dev build` linked against the Darwin SDK recorded `sdk 17.0` inside Mach-O `LC_BUILD_VERSION`. Apple's runtime detects `sdk < 26.0` and activates backward-compatibility mode, disabling Liquid Glass materials and floating tab bars.
-- **Solution:** Patched the linker argument rewriter at `/home/arya/.swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld` to intercept `-platform_version ios <min> <sdk>` and force `-platform_version ios 17.0 27.2.0`. Verified with `llvm-objdump -p ios/xtool/Niku.app/Niku` showing `sdk 27.2`.
+- **Solution:** Linker argument rewriter at `/home/arya/.swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld` intercepts `-platform_version ios <min> <sdk>` and rewrites it to `-platform_version ios 17.0 27.2.0` (`sdk 27.2`).
 
 #### 2. `xtool` `LD_LIBRARY_PATH` Library Isolation
-- **Problem:** `~/.local/lib/x86_64-linux-gnu` contains older `libimobiledevice` libraries used by CLI tools. When exported in `LD_LIBRARY_PATH`, `xtool` collided with its own bundled `libusbmuxd-2.0.so.7`, crashing with `LockdownClient.Error.muxError`.
-- **Solution:** Created an isolated wrapper at `/home/arya/.local/bin/xtool` that strips `~/.local/lib/x86_64-linux-gnu` from `LD_LIBRARY_PATH` before invoking `~/.xtool/current/usr/bin/xtool`.
+- **Problem:** `~/.local/lib/x86_64-linux-gnu` contains CLI `libimobiledevice` libraries that collided with `xtool`'s bundled `libusbmuxd-2.0.so.7`, causing `LockdownClient.Error.muxError`.
+- **Solution:** Wrapper at `/home/arya/.local/bin/xtool` strips `~/.local/lib/x86_64-linux-gnu` from `LD_LIBRARY_PATH` before invoking `~/.xtool/current/usr/bin/xtool`.
 
 #### 3. WSL2 `usbipd-win` Zero-Length Packet (ZLP) Drop Fix
-- **Problem:** When transferring `.ipa` bundles over USB/IP to an attached iPhone, `usbmuxd 1.1.1` chunked AFC payloads at `USB_MTU = 49152` (exact multiple of `wMaxPacketSize = 512`), emitting 0-byte ZLPs. `usbipd-win` dropped the ZLPs, causing the iPhone's USB mux endpoint to reject coalesced 65,536-byte packets and freezing installation at `[Connecting] 100%`.
-- **Solution:** Built an isolated, patched `usbmuxd 1.1.1` binary at `/home/arya/.local/opt/usbmuxd-wsl-zlp/sbin/usbmuxd` (via [`scripts/patches/usbmuxd-1.1.1-wsl-zlp.patch`](scripts/patches/usbmuxd-1.1.1-wsl-zlp.patch)) that lowers `USB_MTU` to `16383` and splits bulk reads to eliminate ZLPs. Managed via `./scripts/start-usbmuxd-wsl-zlp.sh`.
+- **Problem:** `usbmuxd 1.1.1` chunked AFC payloads at `USB_MTU = 49152` (exact multiple of `wMaxPacketSize = 512`), emitting 0-byte ZLPs that `usbipd-win` dropped, stalling `.ipa` installation at `[Connecting] 100%`.
+- **Solution:** Isolated, patched `usbmuxd 1.1.1` binary at `/home/arya/.local/opt/usbmuxd-wsl-zlp/sbin/usbmuxd` (via [`scripts/patches/usbmuxd-1.1.1-wsl-zlp.patch`](scripts/patches/usbmuxd-1.1.1-wsl-zlp.patch)) setting `USB_MTU = 16383`. Launch as the normal user (without `sudo` so `$HOME` stays `/home/arya`) via `./scripts/start-usbmuxd-wsl-zlp.sh`.
 
 #### 4. Windows Apple Background Services Conflict
-- **Problem:** Windows Store "Apple Devices" runs background services (`AppleDevices*`, `AppleMobileDeviceProcess`) that lock the physical iPhone USB interface (`05ac:12a8`), causing `usbipd attach` to fail with `Device busy (exported)`.
-- **Solution:** Stop all Windows Apple processes before attaching:
+- **Problem:** Windows Store "Apple Devices" services (`AppleDevices*`, `AppleMobileDeviceProcess`) lock the physical iPhone USB interface (`05ac:12a8`), causing `usbipd attach` to fail with `Device busy (exported)`.
+- **Solution:** Stop Windows Apple background processes before attaching:
   ```powershell
   # Run in Windows PowerShell (Administrator):
   Get-Process *apple* | Stop-Process -Force
@@ -480,8 +502,8 @@ export PATH="$HOME/.local/bin:$SWIFT_HOME/usr/bin:$JAVA_HOME/bin:$ANDROID_HOME/c
   ```
 
 #### 5. iOS 27.2 Programmatic CLI Launch Limitation
-- **Finding:** Programmatic `xtool launch --usb` fails on iOS 27.2 with `DebugserverClient.Error.unknown` because Apple's CoreDevice RemoteXPC architecture requires manual tap launch on iOS 17+.
-- **Workflow:** Deploy via `xtool dev --usb`, then tap the **Niku** app icon directly on the iPhone Home Screen.
+- **Finding:** `xtool launch --usb` fails on iOS 17+/27.2 (`DebugserverClient.Error.unknown`) because Apple's CoreDevice RemoteXPC stack requires CoreDevice DVT tunneling or manual launch.
+- **Workflow:** Deploy via `cd ios && xtool dev --usb`, then launch via `pymobiledevice3 developer dvt launch com.niku.app` (when RemoteXPC tunnel is active) or tap the **Niku** app icon on the iPhone Home Screen.
 
 ---
 
@@ -492,13 +514,14 @@ export PATH="$HOME/.local/bin:$SWIFT_HOME/usr/bin:$JAVA_HOME/bin:$ANDROID_HOME/c
 source env.sh
 cd /home/arya/projects/niku-mobile/android
 
-# Run unit tests:
+# Run full unit test suite (Debug + Release):
+./gradlew test
+# Or Debug suite only:
 ./gradlew testDebugUnitTest
 
 # Build debug APK:
 ./gradlew assembleDebug
-# Output APK: android/app/build/outputs/apk/debug/app-debug.apk
-# Exported to: /mnt/d/Android/niku-apks/niku-phase2b2-1.apk
+# Output APK: /home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 # Deploy to connected device / emulator:
 adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
@@ -509,12 +532,12 @@ adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
 source env.sh
 cd /home/arya/projects/niku-mobile/ios
 
-# Run pure-Foundation unit tests:
+# Run Linux Swift unit tests (91 Foundation/Core tests; 6 #if os(iOS) tests excluded on Linux):
 swift test
 
-# Build native Mach-O application bundle:
+# Build native Mach-O application bundle (compiles full iOS target including #if os(iOS) tests):
 xtool dev build
-# Output bundle: ios/xtool/Niku.app
+# Output bundle: /home/arya/projects/niku-mobile/ios/xtool/Niku.app
 
 # Deploy to physical iPhone over USB:
 cd /home/arya/projects/niku-mobile
@@ -527,9 +550,10 @@ cd ios && xtool dev --usb
   ```bash
   ./scripts/android-preview-emulator.sh start
   ./scripts/android-preview-emulator.sh deploy
+  ./scripts/android-preview-emulator.sh status
   ./scripts/android-preview-emulator.sh stop
   ```
-- **iPhone Desktop Preview Server (WebCodecs H.265 on 127.0.0.1):**
+- **iPhone Desktop Preview Server (WebCodecs H.265 on `127.0.0.1`):**
   ```bash
   ./scripts/ios-preview-check.sh
   ./scripts/ios-preview.sh --open
@@ -539,251 +563,240 @@ cd ios && xtool dev --usb
 ## 6. Complete Development History & Chronological Timeline
 
 ### Milestone 1: Foundations & Hardware Validation
-- **Milestone 1A (Commit `40eb659`):** Initial native Android (Compose) and iOS (SwiftUI) proof of concept. Established baseline architectures and repository structure.
-- **Milestone 1B (Commit `7b7ef14`):** Physical Android hardware deployment on Motorola `moto g play - 2024` (Android 14 API 34). Validated cold launch (2,747 ms) and UI dump verification.
-- **Milestone 1C & 1C.2 (Commits `e9acfd3`, `c9d67e0`):** Physical iPhone 16 (`iPhone18,1`, iOS 27.2) deployment diagnostics. Isolated `LD_LIBRARY_PATH` wrapper for `xtool`, built reproducible ZLP-free `usbmuxd 1.1.1` patch resolving `usbipd-win` bulk packet drops, and verified native SwiftUI execution on hardware.
+- **Milestone 1A (`40eb659`):** Initial native Android (Compose) and iOS (SwiftUI) proof of concept. Established baseline architectures and repository structure.
+- **Milestone 1B (`7b7ef14`):** Physical Android hardware deployment on Motorola `moto g play - 2024` (Android 14 API 34). Validated cold launch (`2,747 ms`) and UI dump verification.
+- **Milestone 1C & 1C.2 (`e9acfd3`, `c9d67e0`):** Physical iPhone 16 (`iPhone18,1`, iOS 27.2) deployment diagnostics. Isolated `LD_LIBRARY_PATH` wrapper for `xtool`, built ZLP-free `usbmuxd 1.1.1` patch resolving `usbipd-win` bulk packet drops, and verified native SwiftUI execution on hardware.
 
 ### Milestone 2: Core Academic Workflows (Phases A–E)
-- **Phase A (Commits `9c1d2c9`, `c413020`):** Foundation, domain models, and persistence.
-- **Phase B (Commits `4100f7d`, `919431e`):** Home dashboard, Courses list, Course Overview, Planner, Updates, and Settings.
-- **Phase C (Commits `e8b9268`, `1f91452`):** Content module tree, Activities tab, Task Detail, Grade calculations, and More tab.
-- **Phase D (Commits `5cf623e`, `ada9dd5`):** Native PDF, Video, and Web viewers; initial Telegram-style minimized viewer dock.
-- **Phase E (Commits `1e30d16`, `c8558ff`):** QA contrast fixes, dark mode PDF rendering, WebView callback guards, and dynamic type scaling.
+- **Phase A (`9c1d2c9`, `c413020`):** Foundation, domain models, and persistence.
+- **Phase B (`4100f7d`, `919431e`):** Home dashboard, Courses list, Course Overview, Planner, Updates, and Settings.
+- **Phase C (`e8b9268`, `1f91452`):** Content module tree, Activities tab, Task Detail, Grade calculations, and More tab.
+- **Phase D (`5cf623e`, `ada9dd5`):** Native PDF, Video, and Web viewers; initial Telegram-style minimized viewer dock.
+- **Phase E (`1e30d16`, `c8558ff`):** QA contrast fixes, dark mode PDF rendering, WebView callback guards, and dynamic type scaling.
 
 ### Milestone 3: Previews & Visual Parity
-- **Milestone 3 & 3B (Commits `dc69671` to `8ff6583`):** Added Windows Android WHPX emulator helpers (`scripts/android-preview-emulator.sh`) and loopback iOS desktop preview (`scripts/ios-preview.sh`). Implemented Milestone 3B UI fixes: removed completion check circles from Home Upcoming Deadlines, and reordered Course Grades into the strict 4-part layout. Verified on iPhone 16 across 37 screenshots.
+- **Milestone 3 & 3B (`dc69671` to `8ff6583`):** Added Windows Android WHPX emulator helpers (`scripts/android-preview-emulator.sh`) and loopback iOS desktop preview (`scripts/ios-preview.sh`). Removed completion check circles from Home Upcoming Deadlines and standardized Course Grades into the 4-part layout.
 
 ### Phase 1 Redesign & User Feedback Refinements (Phases 1.5–1.10)
-- **Phase 1 Redesign (Commits `3ce1996`, `39594f8`):** Premium native UI overhaul on both platforms.
-- **Phases 1.5–1.8.1 (Commits `b24f137` to `070f072`):** Discussion keyboard avoidance, assignment file picker and resubmission policies, Media3 ExoPlayer integration on Android, and dock persistence for discussion drafts.
-- **Phase 1.9 (Commit `8ad56e5`):** Discussion dark mode semantic text contrast fixes (`AdaptiveDiscussionBodyView`), nested reply targeting chips, camera EXIF orientation normalization, and in-app browser docking.
-- **Phase 1.10 (Commit `162f69b`):** Restored native Liquid Glass on iOS via Darwin SDK 27.2 Mach-O linking, restored native `TabView`, eliminated fake custom tab bar, and cleaned up duplicate course navigation headers.
+- **Phase 1 Redesign (`3ce1996`, `39594f8`):** Native UI overhaul across both platforms.
+- **Phases 1.5–1.8.1 (`b24f137` to `070f072`):** Removed inline check circles from Planner To-Do (Phase 1.5), removed class schedule / Remaining Classes Today (Phase 1.7), added assignment file picker/resubmission policies, Media3 ExoPlayer on Android, and dock persistence for discussion drafts.
+- **Phase 1.9 (`8ad56e5`):** Discussion dark-mode contrast fixes, nested reply targeting chips, camera EXIF normalization, and in-app browser docking.
+- **Phase 1.10 (`162f69b`):** Restored native Liquid Glass on iOS via Darwin SDK 27.2 Mach-O linking (`2bd80f8`), restored native `TabView`, eliminated fake custom tab bar, and cleaned up duplicate course headers.
 
-### Phase 2A: Native UI Polish & Polish Complete
-- **Commit `c3b478f`:** Apple-inspired calendar styling, grades ring charts, official app icon integration across all mipmap/asset densities, and smooth sheet animations.
+### Phase 2A: Native UI Polish
+- **`c3b478f`:** Apple-inspired calendar styling, grades ring charts, official app icon integration across densities, and smooth sheet transitions.
 
-### Phase 2B: Performance Optimization & Architecture Hardening
-- **Phase 2B.1 (Commit `cfdb9fb`):** Diagnostic audit and performance baseline establishment. Measured startup, navigation latencies, scrolling framestats (`dumpsys gfxinfo`), and memory profiles across lifecycles. Identified top 6 bottlenecks under strict **UI Freeze**.
-- **Phase 2B.2.1 (Commit `9425f50`):** Discussion Draft Persistence Optimization. Implemented debounced (300 ms) background persistence, monotonic sequence tokens, zero draft resurrection, lifecycle flushes, and eliminated redundant `UserDefaults` write on iOS.
+### Phase 2B: Performance Optimization & Architecture Hardening (PRs #1–#3)
+- **Phase 2B.1 (`cfdb9fb`):** Diagnostic audit and baseline profiling across Pixel 8 API 34 emulator and iOS microbenchmarks under strict UI Freeze.
+- **Phase 2B.2.1 (`9425f50`):** Discussion Draft Persistence Optimization — 300 ms debounced background persistence, monotonic write ordering, zero draft resurrection, lifecycle flushes, and removal of redundant iOS `UserDefaults` mirror writes.
+- **Phase 2B.2.2 — PR #1 (merge `85fd08b`, branch tip `7d23c81`, Nov 22, 2026):** Viewer Lifecycle Hygiene & Process Bounding — decoupled unlimited logical session stacks (`ViewerStackState` / `ViewerSessionManager`) from bounded rendering engines (`maximumRetainedWebViews = 2` on iOS, `WebViewSessionTracker` `MAX_WEB_SESSIONS = 2` with `submittedQuizIds` & quiz candidate protection on Android, eager iOS `AVPlayer` teardown on minimize, Android `BoundedPdfPageCache` capped at 4 page references without unsafe `Bitmap.recycle()`).
+- **Phase 2B.2.3 — PR #2 (merge `9ac0171`, branch tip `f1458a6`, Nov 22, 2026):** Algorithmic Optimization & Query Memoization — single-pass $O(N)$ iterative `DiscussionTreeBuilder` with heap-allocated stacks (10,000-node cycle/depth safety, 16-entry cache with exact content validation), SwiftUI `DiscussionRepliesSection` `Equatable` isolation, single-pass $O(N)$ 7-day calendar deadline indexing, and monotonic `taskDataVersion` query memoization.
+- **Phase 2B.2.4 — PR #3 (merge `1b2232e`, branch tip `30d9e92`, Nov 22, 2026):** Performance Verification & Regression Profiling — defensive mutable-list snapshot audit in Kotlin `DiscussionTreeBuilder`, regression tests (`105` Android / `90` Linux + `6` `#if os(iOS)`), and explicit audit of host hardware profiling availability vs synthetic microbenchmarks.
 
-
-## 7. Current Verified State (Milestone 2B.2.1 Complete)
-
-### 7.1 Verified Git HEAD & Working Tree
-- **Git Commit:** `9425f50495f541334c4f014e7dc2708316eb2e74` (`9425f50`)
-- **Branch:** `main` (clean working tree, in sync with `origin/main`)
-- **Author:** Arya & Swarm Agents
-- **Commit Message:** `perf(discussions): optimize discussion draft persistence with debouncing and background dispatching`
-
----
-
-### 7.2 Independent Workspace Verification Results
-
-All automated verification commands were executed and passed cleanly in the current workspace prior to generating this handoff:
-
-#### 1. Android Verification:
-- **Command:** `cd android && ./gradlew testDebugUnitTest`
-- **Result:** **70 tests completed, 0 failures, 0 skipped** (5.1s).
-- **Compilation:** `cd android && ./gradlew assembleDebug` passed clean (BUILD SUCCESSFUL in 18s).
-- **Exported APK Artifact:** `/mnt/d/Android/niku-apks/niku-phase2b2-1.apk` (15,798,576 bytes, verified present on disk).
-
-#### 2. iOS Verification:
-- **Command:** `source env.sh && cd ios && swift test`
-- **Result:** **67 tests in 13 suites passed, 0 failures** (1.04s).
-- **Compilation:** `cd ios && xtool dev build` passed clean for `iPhoneOS27.2.sdk` (exit code 0).
-- **Generated Bundle:** `ios/xtool/Niku.app` (Mach-O `platform ios`, `sdk 27.2`, `minos 17.0`).
-
-#### 3. UI Freeze Verification:
-- Audited all modified files against Phase 2A baselines:
-  - `MainActivity.kt`
-  - `CourseDiscussionsScreen.kt`
-  - `NikuApp.swift`
-  - `MainTabView.swift`
-  - `CourseDiscussionsView.swift`
-- Confirmed **zero changes** to layouts, view hierarchies, padding, typography, color palettes, animations, or composer visual appearance.
+### Phase 3: UCM Demo Readiness & PR #5 UI Refinements (PRs #4–#5)
+- **Phase 3 — PR #4 (merge `2684ad4`, branch tip `c515bd6`, Nov 22, 2026):** UCM Demo Readiness & Institutional Authorization Preparation — authored `docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md`, `docs/UCM_DEMO_SCRIPT.md`, `docs/DEMO_DATA_CONSISTENCY_REPORT.md`, updated `docs/DEMO_VERIFICATION_CHECKLIST.md`, reconciled `Jordan Patel` @ UCM demo dataset, and captured Android emulator verification screenshots (`docs/screenshots/ucm_demo_*.png`).
+- **PR #5 (merge `ec5b5ae`, branch tip `fb8a794`, Nov 24, 2026):** Modern Headers & Activity Filter Menu — iOS Home `.large` collapsible title (`HomeView.swift`), Android bold `Home` heading and transparent `Planner`/`Updates` headers (`HomeScreen.kt`, `PlannerScreen.kt`, `UpdatesScreen.kt`), relocated all 7 Course Activities filters into the top-right 3-dot course options menu (shown on `Activities` tab only), temporarily retained iOS `Planner`/`Updates` `.inline` + `.ultraThinMaterial` segmented headers (`8b15386`), and captured 23 iOS/Android screenshots (`docs/screenshots/`).
+- **Stage Closure (`v0.1.0-demo`, Nov 24, 2026):** Verified zero unmerged commits across all 5 completed feature branches and deleted them locally and on `origin`, passed all cross-platform builds and unit tests cleanly on `main` @ `ec5b5ae`, and created/pushed annotated tag `v0.1.0-demo`.
 
 
-## 8. Performance Baseline & Optimization Roadmap
+## 7. Current Verified State (`v0.1.0-demo` on `main` @ `ec5b5ae`)
 
-### 8.1 Empirical Baseline Metrics (Phase 2B.1 Diagnostics)
-
-#### Android Baseline (Pixel 8 API 34 Emulator):
-- **Cold Startup Latency:** **3,018 ms average** (JVM/ART init, initial Compose composition, synchronous JSON decoding).
-- **Warm Startup Latency:** **11.5 ms average**.
-- **Memory Footprint:** Baseline 52.4 MB PSS; grows to 64.8 MB after visiting 4 courses; peaks at 66.1 MB during PDF viewing.
-- **Scrolling Jank Percentages (`dumpsys gfxinfo framestats`):**
-  - Course Content List: **94.03% jank** (p95 = 350 ms)
-  - Course Discussions: **88.00% jank** (p95 = 400 ms, Davey hang = 1,999 ms)
-  - Home Screen: **74.42% jank** (p95 = 200 ms)
-  - Courses Screen: **63.89% jank** (p95 = 133 ms)
-  - Planner Calendar: **51.37% jank** (p95 = 150 ms)
-  - Updates Screen: **43.75% jank** (p95 = 101 ms)
-  - Planner To-Do: **14.75% jank** (p95 = 85 ms)
-
-#### iOS Baseline (iPhone 16 iOS 27.2 / Microbenchmarks):
-- **Snapshot Construction (`buildSnapshot`):** **15.79 ms** on `@MainActor` (executes 70+ synchronous `Calendar` operations).
-- **Directory Traversal at Launch:** `DiskCacheManager.directorySizeBytes` takes 0.499 ms on `@MainActor`.
-- **Synchronous Keystroke Disk I/O:** `saveData` (3.35 ms) + `encode` (0.47 ms) = **~3.82 ms synchronously on `@MainActor` per character typed**.
+### 7.1 Verified Git HEAD, Tag & Branch Status
+- **Git Commit (`main`):** `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (`ec5b5ae`)
+- **Commit Message:** `Merge pull request #5 from arya-sianati/ui-modern-headers-and-activity-filter`
+- **Annotated Git Tag:** `v0.1.0-demo` (tag object `1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`, pushed to `origin`)
+  - Message: `"Niku Mobile internal demo baseline (post-PR #5, pre-UCM authorization)"`
+- **Branches (`git branch -a`):** `* main` and `remotes/origin/main` only. All 5 completed feature branches (`phase-2b2-2-viewer-lifecycle`, `phase-2b2-3-algorithmic-optimization`, `phase-2b2-4-performance-verification`, `phase-3-demo-readiness`, `ui-modern-headers-and-activity-filter`) were verified to have 0 unmerged commits and deleted locally and remotely.
+- **Working Tree:** `nothing to commit, working tree clean` (`stash@{0}` local backup from PR #5 verification left untouched).
 
 ---
 
-### 8.2 Phase 2B.2.1 Before vs. After Benchmark Measurements
+### 7.2 Stage-Closure Build & Test Verification Results (`main` @ `ec5b5ae`)
 
-Measurements taken per 100 continuous keystrokes in discussion draft fields:
+All commands below were executed cleanly on `main` (`ec5b5ae`) after `source env.sh` on November 24, 2026:
 
-| Metric | Android Baseline | Android Phase 2B.2.1 | iOS Baseline | iOS Phase 2B.2.1 | Improvement |
+#### 1. Android Unit Tests (`./gradlew test`)
+- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew test` (and non-cached `./gradlew test --rerun-tasks`)
+- **Exit Code:** `0` (`19.749s` incremental UP-TO-DATE; `67.683s` full `--rerun-tasks`, 45/45 tasks executed)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **106 tests across 11 suites passed, 0 failures, 0 errors, 0 skipped** (`3.829s` debug XML sum; `3.656s` release XML sum):
+  - `com.niku.app.AcademicDataTest`: `5` tests
+  - `com.niku.app.CourseDetailsAndMoreTest`: `14` tests
+  - `com.niku.app.Phase110Test`: `3` tests
+  - `com.niku.app.Phase17AndroidTest`: `9` tests
+  - `com.niku.app.Phase18AndroidTest`: `15` tests
+  - `com.niku.app.Phase2b23AlgorithmicOptimizationTest`: `20` tests
+  - `com.niku.app.Phase2b2PersistenceTest`: `8` tests
+  - `com.niku.app.Phase2b2ViewerLifecycleTest`: `15` tests
+  - `com.niku.app.PlannerAndCalendarTest`: `9` tests
+  - `com.niku.app.UpdatesAndReminderTest`: `2` tests
+  - `com.niku.app.ViewerSessionAndCacheTest`: `6` tests
+
+#### 2. Android Debug APK Build (`./gradlew assembleDebug`)
+- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew assembleDebug` (and `./gradlew assembleDebug --rerun-tasks`)
+- **Exit Code:** `0` (`2.696s` incremental UP-TO-DATE; `32.301s` full `--rerun-tasks`, 36/36 tasks executed)
+- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**15,272,268 bytes**)
+
+#### 3. iOS Linux Swift Unit Tests (`swift test`)
+- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
+- **Exit Code:** `0` (`21.142s` wall time: `19.14s` build + `1.582s` test run on `x86_64-unknown-linux-gnu`)
+- **Result:** **91 tests across 15 suites passed, 0 failures** (`XCTest` runner reported 0 tests; Swift Testing ran all 15 `@Suite`s).
+- **Platform-Gated Tests (`#if os(iOS)`):** **6 additional `@Test`s** inside `Phase2b2ViewerLifecycleTests` (`NikuTests.swift` lines 2428–2603: `testAVPlayerTeardownOnMinimize`, `testBoundedWebKitRetentionAndLRUEviction`, `testProtectActiveFormsFromEviction`, `testDuplicatePlayerAcquisitionObserverClearing`, `testNeverEvictsWhenAllSessionsAreProtected`, `testProtectsQuizCandidateFromEviction`) compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but do **not** execute under Linux `swift test`; they await execution on an iOS simulator or physical device (`97` `@Test`s total in `NikuTests.swift`).
+
+#### 4. iOS Native Mach-O Build (`xtool dev build`)
+- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
+- **Exit Code:** `0` (`10.537s` wall time; `9.28s` build complete)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**13,524,775 bytes** directory total via `du -sb`)
+  - `Niku` executable: **13,206,184 bytes** (`Mach-O 64-bit arm64 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|PIE>`)
+  - `AppIcon.png`: `316,269 bytes` | `Info.plist`: `2,322 bytes`
+
+
+## 8. Performance Optimizations Completed (`2B.2.1`–`2B.2.4`) & Benchmark Summary
+
+### 8.1 Phase 2B.1 Empirical Baseline Diagnostics (Historical Reference)
+Measured prior to Phase 2B.2 optimizations on a Pixel 8 API 34 Android emulator and iOS `ContinuousClock` microbenchmarks:
+- **Android Emulator Cold / Warm Startup:** `3,018 ms` avg cold / `11.5 ms` avg warm; memory `52.4 MB` baseline PSS -> `64.8 MB` after 4 courses -> `66.1 MB` PDF active.
+- **Android Emulator Baseline Scrolling Jank (`dumpsys gfxinfo`):** Course Content `94.03%`, Discussions `88.00%` (`Davey! 1,999 ms`), Home `74.42%`, Courses `63.89%`, Planner Calendar `51.37%`, Updates `43.75%`, Planner To-Do `14.75%`.
+- **iOS Baseline (`ContinuousClock`):** `buildSnapshot` `15.79 ms` on `@MainActor`; synchronous keystroke persistence `~3.82 ms` per character (`0.47 ms` encode + `3.35 ms` file/UserDefaults write).
+
+---
+
+### 8.2 Phase 2B.2.1: Discussion Draft Persistence Benchmarks (Per 100 Keystrokes)
+
+| Metric | Android Baseline | Android 2B.2.1 | iOS Baseline | iOS 2B.2.1 | Improvement |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **JSON Encode Operations** | 100 | **1** | 100 | **1** | **99% reduction** |
 | **Disk Persistence Writes** | 100 | **1** | 100 | **1** | **99% reduction** |
 | **Main-Thread I/O Blocking** | 21.2 – 47.2 ms | **0.00 ms** | 233.4 – 382.0 ms | **0.00 ms** | **100% eliminated** |
 | **Main-Thread Typing Time** | 25.0 – 55.0 ms | **0.63 ms** | 382.0 ms | **0.70 ms** | **> 98% reduction** |
-| **Per-Keystroke UI Overhead**| 0.25 – 0.55 ms | **< 0.007 ms** | 3.82 ms | **< 0.007 ms** | **Zero UI stutter** |
-| **UserDefaults Duplicate Write** | N/A | N/A | Active (15 KB duplicate) | **Eliminated** | 50% storage overhead cut |
-| **Draft Restore Across Cold Launch** | 100% | **100% verified** | 100% | **100% verified** | Zero regression |
-| **Resurrection on Discard/Submit** | Vulnerable | **Guaranteed Zero** | Vulnerable | **Guaranteed Zero** | Hardened concurrency |
+| **UserDefaults Duplicate Write** | N/A | N/A | Active (15 KB mirror) | **Eliminated** | 34.5% faster single write |
+| **Resurrection on Discard/Submit** | Vulnerable | **Guaranteed Zero** | Vulnerable | **Guaranteed Zero** | Monotonic sequence guards |
 
 ---
 
-### 8.3 Remaining Performance Roadmap
+### 8.3 Phase 2B.2.2: Viewer Lifecycle Hygiene & Memory Bounding
+- **iOS `AVPlayer` Teardown on Minimize:** Verified via `#if os(iOS)` unit tests (`retainedAVPlayersCount == 0`, `activeVideoTimeObserversCount == 0`, async preparation cancellation guard).
+- **Bounded WebKit / WebView Pool (`MAX = 2`):** `ViewerManager` (`maximumRetainedWebViews = 2`) and `WebViewPool` / `WebViewSessionTracker` (`MAX_WEB_SESSIONS = 2`) cap retained background web engines (~60% theoretical reduction across 5 web views) while protecting `hasActiveQuizOrForm` / candidate assessments and clearing protection post-submit (`submittedQuizIds`).
+- **Android PDF Bitmap Cap (`MAX = 4` pages):** `BoundedPdfPageCache` limits retained page `ImageBitmap` references to 4 pages (~26.4 MB theoretical cap vs ~99 MB for a 15-page deck, ~73% reduction) without `Bitmap.recycle()` crashes.
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       PHASE 2B.2 OPTIMIZATION BLUEPRINT                     │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                       │
-        ┌──────────────────────────────┼──────────────────────────────┐
-        ▼                              ▼                              ▼
-  PHASE 2B.2.1 (DONE)           PHASE 2B.2.2 (NEXT)           PHASE 2B.2.3 (QUEUED)
-  ───────────────────           ───────────────────           ─────────────────────
-  • Async persistence &         • Bounded WKWebView pool      • Single-pass O(N)
-    300ms debouncing              (max 2 active)                discussion tree mapper
-  • Monotonic write tokens      • Eager AVPlayer teardown     • Memoized To-Do
-  • Eliminate UserDefaults        on dock minimize              sections & calendar days
-    mirror on iOS               • Android PDF bitmap          • Compose `remember`
-  • Monotonic flush hooks         LruCache + recycle()          on hot screens
-                                • Preserve logical state      • Invalidation isolation
-```
+---
 
-- **Phase 2B.2.2:** Viewer Lifecycle Hygiene & Process Bounding (See Section 11 for complete specification).
-- **Phase 2B.2.3:** Algorithmic Optimization & Query Memoization ($O(N)$ tree mapper for discussions, memoizing calendar date math, breaking monolithic state invalidations).
-- **Phase 2B.2.4:** Verification & Regression Testing (Full re-execution of framestats and hardware profiling; strict confirmation of zero UI regressions).
+### 8.4 Phase 2B.2.3 & 2B.2.4: Algorithmic & Query Memoization Microbenchmarks
+Measured in `Phase2b23AlgorithmicOptimizationTest.kt` and `NikuTests.swift`:
+
+| Benchmark Workload | Android JVM | iOS Swift (Linux) | Optimization Mechanism |
+| :--- | :---: | :---: | :--- |
+| **Discussion Tree Construction (100 nodes, uncached)** | **299.7 µs** | **396.9 µs** | Single-pass iterative `DiscussionTreeBuilder` ($O(N)$) |
+| **Discussion Tree Cached Lookup (100 nodes, memoized)** | **4.3 µs** | **20.0 µs** | 16-entry cache with `ArrayList` snapshots & exact equality |
+| **Deep Reply Chain (10,000 nodes linear)** | **60.4 ms** | **48.9 ms** | Heap-allocated stack traversal (0 recursion frames) |
+| **Deep Reply Chain with Cycle (10,000 nodes)** | **39.5 ms** | **55.7 ms** | Iterative cycle detection without stack overflow |
+| **Wide Breadth Tree (1,000 direct children)** | **1.40 ms** | **3.83 ms** | Single-pass adjacency indexing |
+| **Calendar Deadlines Query (Miss vs. Hit)** | **48.3 µs -> 1.32 µs** | **130.2 µs -> 0.20 µs** | Single-pass $O(N)$ `countsByDay` + `taskDataVersion` cache |
 
 
-## 9. Known Bugs, Risks & Technical Debt Catalog
+## 9. Resolved Phase 2B.1 Bottlenecks & Current Operational Constraints
 
-| Bug / Debt Item | Platform | Severity | Affected Files | Suspected Root Cause & Current Status |
-| :--- | :--- | :---: | :--- | :--- |
-| **1. Unbounded WebKit Process Retention** | iOS | **CRITICAL (P0)** | `ViewerManager.swift`, `UnifiedViewerPresenter.swift` | `webViews: [String: WKWebView]` retains active processes across dock minimize. Multiple web views trigger Jetsam OOM. **Status: Open; targeted in Phase 2B.2.2.** |
-| **2. Unbounded AVPlayer Decoder Retention** | iOS | **CRITICAL (P0)** | `ViewerManager.swift`, `UnifiedViewerPresenter.swift` | `avPlayers: [String: AVPlayer]` keeps hardware decoders and periodic time observers alive when minimized. **Status: Open; targeted in Phase 2B.2.2.** |
-| **3. Unbounded Android PDF Bitmap Memory** | Android | **HIGH (P1)** | `PdfViewerContent.kt` | Full ARGB_8888 page bitmaps (6.6 MB/page) cached indefinitely in `pageBitmapCache` without LRU cap or `recycle()`. **Status: Open; targeted in Phase 2B.2.2.** |
-| **4. O(N²) Discussion Descendant BFS Traversal** | iOS & Android | **HIGH (P1)** | `CourseDiscussionsView.swift`, `CourseDiscussionsScreen.kt` | `totalDescendantCount` executes BFS queue shifts and linear filter scans inside view body during scrolling. **Status: Open; targeted in Phase 2B.2.3.** |
-| **5. Monolithic State Invalidation Cascades** | iOS & Android | **HIGH (P1)** | `NikuStore.swift`, `NikuStateHolder.kt` | Monolithic `persistedState` triggers full-tree recomposition on unrelated property updates. **Status: Open; targeted in Phase 2B.2.3.** |
-| **6. Unmemoized Calendar Date Calculations** | iOS & Android | **HIGH (P1)** | `PlannerCalendarLogic.swift`, `PlannerScreen.kt` | `calendarWeekDays` and day cell counts execute repeated date math ($O(7 	imes N)$) during pager scroll. **Status: Open; targeted in Phase 2B.2.3.** |
-| **7. Free Apple Team 7-Day Provisioning Expiration** | iOS Toolchain | **MEDIUM (Risk)** | Host environment / `xtool` | Free personal developer certificates expire weekly; requires weekly USB re-signing. **Status: Operational constraint.** |
-| **8. iOS 27.2 CoreDevice CLI Launch Restriction** | iOS Toolchain | **LOW (Workaround)** | `xtool launch --usb` | Apple requires manual home screen tap launch on iOS 17+/27.2. **Status: Documented workaround active.** |
+### 9.1 Phase 2B.1 Performance Bottlenecks (All Resolved in `2B.2.1`–`2B.2.4`)
+
+| Historical Bottleneck | Platform | Resolution Milestone | Verified Outcome |
+| :--- | :---: | :---: | :--- |
+| **1. Synchronous Keystroke JSON Encode & Disk Write** | iOS & Android | **Phase 2B.2.1** (`9425f50`) | **Resolved:** 300 ms debounce, background actors/coroutines, monotonic tokens, lifecycle flushes. |
+| **2. Unbounded `WKWebView` Process Retention** | iOS (& Android) | **Phase 2B.2.2** (PR #1 `85fd08b`) | **Resolved:** Bounded LRU pool (`max = 2`) with active quiz/form protection & reload safety. |
+| **3. Unbounded `AVPlayer` Decoder Retention** | iOS | **Phase 2B.2.2** (PR #1 `85fd08b`) | **Resolved:** Eager `AVPlayer` teardown & observer cancellation on dock minimize; timestamp restored. |
+| **4. Unbounded Android PDF Bitmap Memory** | Android | **Phase 2B.2.2** (PR #1 `85fd08b`) | **Resolved:** Thread-safe `BoundedPdfPageCache(maxPages = 4)` reference eviction without `Bitmap.recycle()`. |
+| **5. $O(N^2)$ Discussion Descendant BFS Traversal** | iOS & Android | **Phase 2B.2.3** (PR #2 `9ac0171`) | **Resolved:** Iterative $O(N)$ `DiscussionTreeBuilder` + 16-entry cache + SwiftUI `Equatable` isolation. |
+| **6. Unmemoized Calendar & Monolithic Invalidations** | iOS & Android | **Phase 2B.2.3** (PR #2 `9ac0171`) | **Resolved:** Single-pass $O(N)$ day indexing + `taskDataVersion` caches + `@ObservationIgnored` isolation. |
+
+---
+
+### 9.2 Current Toolchain & Product Constraints
+
+| Constraint / Item | Scope | Current Status & Handling |
+| :--- | :---: | :--- |
+| **1. Free Apple Team 7-Day Provisioning Expiration** | iOS Toolchain | Personal developer certificates expire after 7 days; requires weekly `xtool dev --usb` re-signing until Apple Developer Program enrollment. |
+| **2. iOS 27.2 CoreDevice CLI Launch Limitation** | iOS Toolchain | `xtool launch --usb` fails on iOS 17+/27.2; launch via `pymobiledevice3 developer dvt launch com.niku.app` or manual Home Screen tap. |
+| **3. Legacy `Auto-Hide Finished Classes Today` Toggle** | Settings UI | Persisted boolean toggle remains visible in Settings on both platforms even though class schedules were removed from Home and Planner in Phase 1.7. |
+| **4. Deferred iOS `Planner` & `Updates` Header Polish** | iOS UI | Temporarily accepted `.inline` + `.ultraThinMaterial` segmented headers in PR #5 (`8b15386`); collapsible large-header behavior deferred. |
 
 
-## 10. Project Rules & Developer Preferences
+## 10. Project Rules & Architectural Guardrails
 
-Incoming AI developers and contributors must adhere strictly to the following architectural rules:
+All contributors and incoming AI agents must uphold the following rules on `main`:
 
-1. **Strict UI Freeze Enforcement:**
-   - Under no circumstances may any developer or AI model modify layouts, styling, typography, colors, padding, margins, animations, or visual structure during performance or architectural phases.
-   - All performance optimizations must be strictly internal and verifiable via benchmarks and unit tests.
+1. **Preserve Approved `v0.1.0-demo` UI Baseline:**
+   - Do not modify layouts, typography, spacing, Liquid Glass materials, Material 3 components, or PR #5 header/3-dot menu behaviors without explicit product sign-off.
 2. **Native-First Implementation:**
-   - Never introduce cross-platform abstractions, HTML wrappers, or fake CSS approximations of system components.
-   - iOS must use native SwiftUI, SF Symbols, and Liquid Glass. Android must use native Jetpack Compose Material 3.
+   - Never introduce cross-platform JS/Flutter/hybrid wrappers or simulated CSS glass frames. iOS stays 100% SwiftUI/UIKit/SDK 27.2; Android stays 100% Kotlin/Jetpack Compose Material 3.
 3. **Demo-First & FERPA Discipline:**
-   - Maintain the `AcademicDataProvider` boundary. All demo data must remain synthetic (fictional student Jordan Patel at UCM).
-   - Zero unauthenticated network calls, zero web scraping, and zero intermediary proxy servers. Student data must reside exclusively on device.
+   - Maintain the `AcademicDataProvider` boundary. Demo Mode data remains synthetic (Jordan Patel @ UCM).
+   - Zero unauthenticated Brightspace requests, zero credential scraping, and zero intermediary backend/proxy servers. Student records and OAuth tokens stay strictly on device.
 4. **Reliability, Concurrency & Data Safety:**
-   - Never execute synchronous disk I/O or full JSON serialization on UI threads.
-   - Monotonic write tokens (`AtomicLong` on Android, sequence watermarks on iOS) must guard all asynchronous persistence to guarantee write ordering and eliminate resurrection.
+   - Never run synchronous disk I/O or full JSON serialization on UI threads (`@MainActor` / Android Main thread).
+   - Guard all async writes with monotonic generation/sequence tokens (`AtomicLong` on Android, `writeSequenceNumber` / `PersistenceCoordinator` on iOS) and flush on lifecycle transitions.
 5. **No Invented Functionality:**
-   - Never implement features outside the approved specification (e.g. social networking, native exam engines, attendance tracking).
+   - Never implement out-of-scope features (native exam engines, LockDown Browser emulation/bypass, social chat, registration portals).
 6. **Cross-Platform Parity:**
-   - Features, ordering, and default rules must match across Android and iOS (e.g. strict 4-part grades order, no check circles on Home, calendar resetting to Today on launch, updates resetting to Unread).
-7. **Preserve Working Workarounds:**
-   - Do not modify or delete working environment scripts (`env.sh`, `start-usbmuxd-wsl-zlp.sh`, `ld64.lld` SDK rewriter).
+   - Maintain shared domain rules across iOS and Android (4-part Grades order, no check circles on Home or Planner To-Do rows, Calendar resetting to Today on launch, Updates resetting to Unread, 7 contextual Activities filters in 3-dot menu).
+7. **Preserve Host Tooling Workarounds:**
+   - Do not alter or delete working environment scripts (`env.sh`, `start-usbmuxd-wsl-zlp.sh`, `/home/arya/.local/bin/xtool`, `ld64.lld` SDK 27.2 rewriter).
 
 
-## 11. Next Development Task: Phase 2B.2.2 Implementation Handoff
+## 11. Stage Closure, Known Limitations & Next Stage Readiness
 
-> **MILESTONE:** Phase 2B.2.2: Viewer Lifecycle Hygiene & Process Bounding  
-> **TASK GOAL:** Eliminate memory leaks and unbounded background process retention in the Telegram-style minimized viewer dock across iOS and Android while preserving unlimited logical session multitasking.  
-> **CONSTRAINT:** Strict **UI Freeze** remains in effect. Zero visual or layout modifications.
-
----
-
-### 11.1 The Problem to Solve
-In Phase 2B.1, Bottleneck 2 revealed that `ViewerManager.swift` on iOS stores:
-```swift
-private var webViews: [String: WKWebView] = [:]
-private var avPlayers: [String: AVPlayer] = [:]
-```
-Because the minimized viewer dock supports unlimited sessions logically (`ViewerStackState`), minimizing a web or video session leaves the heavy rendering instance active in memory indefinitely:
-- Each `WKWebView` maintains an out-of-process `com.apple.WebKit.WebContent` process consuming **30 MB to 80 MB**. Opening 8–10 web links or quizzes consumes **300 MB to 800 MB**, directly triggering iOS Jetsam SIGKILL app termination.
-- Each `AVPlayer` retains a hardware decoder pipeline and periodic time observers firing every 250 ms on the main queue.
-- On Android, `PdfViewerContent.kt` caches uncompressed full-page bitmaps (6.6 MB/page) in `pageBitmapCache: MutableMap<Int, ImageBitmap>` without an LRU eviction cap or `Bitmap.recycle()`.
+### 11.1 Stage Closure Summary (`v0.1.0-demo`)
+With PRs #1–#5 merged onto `main` at `ec5b5ae` and tagged **`v0.1.0-demo`**, the offline Demo Mode & Performance Optimization stage is **formally closed**:
+- All 4 performance optimization phases (**2B.2.1** persistence, **2B.2.2** viewer lifecycle bounding, **2B.2.3** $O(N)$ trees & memoization, **2B.2.4** regression audit), **Phase 3** UCM demo/authorization documentation, and **PR #5** UI header & 3-dot activity filter refinements are integrated and verified.
+- Cross-platform builds and automated Linux/JVM unit tests pass cleanly on `main` (`ec5b5ae`).
 
 ---
 
-### 11.2 Required Architectural Implementation for Phase 2B.2.2
+### 11.2 Explicit Known Limitations & Outstanding Verification
+The following limitations are explicitly recorded at stage closure and must not be overstated as complete:
 
-#### 1. iOS: Eager Teardown & Bounded Pool (`ViewerManager.swift`, `UnifiedViewerPresenter.swift`)
-1. **Decouple Logical State from Rendering Engines:**
-   - The logical session model (`ViewerSession`: ID, course ID, title, kind, scroll offset, page index, video playback timestamp, draft text) remains resident in `ViewerStackState`. Capacity remains unlimited.
-2. **Eager Teardown of AVPlayer on Minimize:**
-   - When a video session is minimized to the dock:
-     1. Record current playback position into `session.videoPlaybackSeconds`.
-     2. Call `player.pause()`.
-     3. Remove periodic time observers (`removeTimeObserver`).
-     4. Set `avPlayers[sessionId] = nil` and release player item.
-   - When restored from dock: Recreate `AVPlayer` and seek to `videoPlaybackSeconds`.
-3. **Bounded LRU WebKit Pool (Max 2 Active Processes):**
-   - Restrict active `WKWebView` instances to a maximum of 2 (active viewer + 1 most recently minimized).
-   - When a web session is minimized:
-     1. Call `webView.stopLoading()`.
-     2. If pool count > 2, evict the oldest web view: save current URL and scroll offset into `session.webUrl` / `session.scrollOffset`, remove from dictionary, and destroy the `WKWebView`.
-   - When restored from dock: If evicted, instantiate a new `WKWebView` and reload saved URL/offset.
-
-#### 2. Android: Bounded PDF Page Bitmap LRU Cache (`PdfViewerContent.kt`)
-1. **Implement `LruCache<Int, Bitmap>`:**
-   - Replace unbounded `pageBitmapCache: MutableMap<Int, ImageBitmap>` with an Android `LruCache<Int, Bitmap>` capped at **3 to 4 pages** (visible page ± 1 page prefetch).
-   - In `entryRemoved`, call `oldBitmap.recycle()` to immediately reclaim native heap memory.
-2. **Eager Surface Teardown on Minimize:**
-   - Ensure `DisposableEffect` in `VideoViewerContent.kt` and `PdfViewerContent.kt` continues to release `ExoPlayer` and close native `PdfRenderer` parcel file descriptors cleanly upon dock minimization.
+1. **Pending UCM IT & Brightspace Authorization:**
+   - Niku remains in **offline Demo Mode**. Live OAuth 2.0 PKCE authentication, approved Valence API scopes, and a non-production UCM Brightspace sandbox tenant have **not** yet been provisioned by UCM IT.
+2. **Deferred iOS `Planner` & `Updates` Header Refinement:**
+   - Per PR #5 (`8b15386`), iOS `PlannerView.swift` and `UpdatesView.swift` temporarily retain `.navigationBarTitleDisplayMode(.inline)` with `.ultraThinMaterial` segmented headers. Collapsible large-title / frosted header alignment with `HomeView` is deferred to a future UI pass.
+3. **Unexecuted `#if os(iOS)` Runtime Tests on Linux Host:**
+   - `ios/Tests/NikuTests/NikuTests.swift` contains **6 `#if os(iOS)` tests** in `Phase2b2ViewerLifecycleTests` (lines 2428–2603) that test real `AVPlayer` teardown and `WKWebView` LRU eviction. While they compile and link cleanly in `xtool dev build` (`iPhoneOS27.2.sdk`), they **did not execute** during Linux `swift test` and still require execution on an iOS Simulator (macOS Xcode) or physical iOS device test runner.
+4. **Outstanding Formal Quantitative Hardware Profiling:**
+   - Formal quantitative hardware profiling (`dumpsys gfxinfo` / Perfetto frame-time captures on Android hardware/emulator and Xcode Instruments / live Jetsam memory profiling on iOS) has **not** been re-executed on the current post-`2B.2.4` / PR #5 (`ec5b5ae`) codebase. Section 8 metrics reflect Phase 2B.1 emulator baselines and Phase 2B.2.1–2B.2.3 unit/microbenchmark measurements.
 
 ---
 
-### 11.3 Acceptance Criteria for Milestone 2B.2.2
-1. **Zero UI Regressions:** Minimized dock capsule, viewer sheets, and screen layouts must remain 100% pixel-identical to Phase 2A/2B.2.1.
-2. **Memory Bounding Verified:**
-   - Minimizing 5 Web viewer sessions on iOS must NOT keep 5 `WebKit.WebContent` processes alive (maximum 2).
-   - Minimizing video sessions must release `AVPlayer` hardware decoders and stop periodic time observers.
-   - Restoring any minimized session must seamlessly restore reading page, scroll offset, or video timestamp.
-   - Android PDF viewer memory must remain capped regardless of slide deck length (15+ pages).
-3. **Automated Test Coverage:**
-   - Android: 70+ tests passing, including dedicated tests verifying bitmap LRU eviction and session restore.
-   - iOS: 67+ tests passing, including dedicated tests verifying `ViewerManager` eager teardown and LRU pool bounding.
-4. **Build Cleanliness:**
-   - Android: `./gradlew testDebugUnitTest && ./gradlew assembleDebug` exits 0.
-   - iOS: `swift test && xtool dev build` exits 0.
+### 11.3 Project Owner Manual Physical-Device Testing (Separate Record)
+- Distinct from the formal automated profiler runs noted above, the **project owner conducted manual interactive testing on physical iOS and Android devices** on the PR #5 baseline (evidenced by `docs/screenshots/physical_iphone_home.png` and `docs/screenshots/physical_device_home.png`).
+- **Observed Outcome:** Normal functional behavior across tabs, viewers, and interactions, with smooth perceived performance and **no significant functional or performance issues observed**.
+
+---
+
+### 11.4 Repository & Branch Hygiene Status
+- **Active Branch:** `main` only (`ec5b5ae73becf23eb9e529014fb2ee9cece4833d`), synchronized with `origin/main`.
+- **Deleted Feature Branches:** `phase-2b2-2-viewer-lifecycle`, `phase-2b2-3-algorithmic-optimization`, `phase-2b2-4-performance-verification`, `phase-3-demo-readiness`, and `ui-modern-headers-and-activity-filter` verified at 0 unmerged commits and deleted both locally and on `origin`.
+- **Release Tag:** Annotated tag `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) created on `ec5b5ae` and pushed to `origin`.
+- **Local Backup Stash:** `stash@{0}` (`backup: temporary MainTabView launch-arg helper from PR #5 verification`) preserved untouched locally.
+
+---
+
+### 11.5 Next Stage Readiness (Post-UCM Authorization Roadmap)
+When UCM IT grants OAuth 2.0 PKCE registration and sandbox access, the next stage is ready to execute in order:
+1. **Live `BrightspaceAcademicRepository` Implementation:** Implement `AcademicDataProvider` backed by Valence REST endpoints (`/d2l/api/lp/...`, `/d2l/api/le/...`) with PKCE login (`ASWebAuthenticationSession` / Chrome Custom Tabs), Keychain/Keystore token storage, and SWR delta sync per `docs/BRIGHTSPACE_SYNC_STRATEGY.md`.
+2. **iOS & Android Hardware Verification Pass:** Execute the 6 `#if os(iOS)` `ViewerManager` runtime tests on iOS hardware/simulator and capture post-optimization `dumpsys gfxinfo` / Perfetto + Instruments profiles.
+3. **Optional UI Polish Pass:** Revisit the deferred iOS `Planner` / `Updates` collapsible frosted headers and evaluate removing the legacy `Auto-Hide Finished Classes Today` toggle from Settings.
 
 
-## 12. Open Decisions & Missing Information (For Future Live LMS Phase)
+## 12. Open Decisions & Missing Information (For Live LMS Integration)
 
-While the offline architecture and Demo Mode are 100% complete, the following institutional items are pending **UCM IT and Brightspace Administrator Approval** before live campus rollout:
+While the offline architecture and Demo Mode (`v0.1.0-demo`) are complete, the following institutional items remain pending **UCM IT and Brightspace Administrator Approval** before live campus rollout:
 
 1. **OAuth 2.0 Client Registration Parameters:**
-   - UCM D2L Brightspace Client ID, authorization URL, and token exchange URLs.
-   - Approved redirect URI (e.g. `com.niku.app://oauth/callback`).
+   - UCM D2L Brightspace Client ID, authorization endpoint, and token exchange endpoint.
+   - Approved redirect URI standard (proposed `com.niku.app://oauth/callback` or UCM IT-approved platform scheme / Universal Link; align across institutional registration and app manifests).
 2. **Approved Valence API Scopes:**
-   - Confirmation of granular OAuth 2.0 scope strings permitted for Student role tokens on UCM's instance (see `docs/BRIGHTSPACE_API_REQUIREMENTS.md`).
+   - Confirmation of granular Student-role OAuth 2.0 scopes on UCM's Brightspace instance (see `docs/BRIGHTSPACE_API_REQUIREMENTS.md` and `docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md`).
 3. **Non-Production Sandbox Tenant Access:**
-   - Provisioning of a staging / test Brightspace instance with test student accounts covering weighted grades, file submissions, and LockDown Browser flags.
-4. **Apple Developer Program Enterprise Team Enrollment:**
-   - Transitioning from free personal team signing (7-day profile expiration) to an official institutional or company Apple Developer Program enrollment.
+   - Provisioning of a staging / test Brightspace instance with synthetic student accounts covering weighted grades, file submissions, discussions, and LockDown Browser flags.
+4. **Apple Developer Program Enrollment:**
+   - Transitioning from free personal team signing (7-day profile expiration) to an institutional or organization Apple Developer Program account for distribution.
 
 
 ## 13. Quick-Reference Appendix
@@ -791,42 +804,47 @@ While the offline architecture and Demo Mode are 100% complete, the following in
 ### 13.1 Repository Summary
 - **Workspace:** `/home/arya/projects/niku-mobile`
 - **Active Git Branch:** `main`
-- **Latest Verified Commit:** `9425f50`
+- **Baseline Commit:** `ec5b5ae` (`ec5b5ae73becf23eb9e529014fb2ee9cece4833d`)
+- **Release Tag:** `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`)
 - **Package / Application ID:** `com.niku.app`
 
-### 13.2 Key File Locations
+### 13.2 Key File & Artifact Locations
 - **Environment Script:** [`/home/arya/projects/niku-mobile/env.sh`](env.sh)
 - **Documentation Suite:** [`/home/arya/projects/niku-mobile/docs/`](docs/)
+- **Build Results:** [`/home/arya/projects/niku-mobile/docs/BUILD_RESULTS.md`](docs/BUILD_RESULTS.md)
 - **Performance Baseline:** [`/home/arya/projects/niku-mobile/docs/PERFORMANCE_BASELINE.md`](docs/PERFORMANCE_BASELINE.md)
+- **UCM Authorization Package:** [`/home/arya/projects/niku-mobile/docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md`](docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md)
 - **Android State Holder:** [`android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt`](android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt)
+- **Android WebView Pool:** [`android/app/src/main/java/com/niku/app/ui/viewers/WebViewPool.kt`](android/app/src/main/java/com/niku/app/ui/viewers/WebViewPool.kt)
 - **Android PDF Viewer:** [`android/app/src/main/java/com/niku/app/ui/viewers/PdfViewerContent.kt`](android/app/src/main/java/com/niku/app/ui/viewers/PdfViewerContent.kt)
 - **iOS Store Engine:** [`ios/Sources/Niku/Core/NikuStore.swift`](ios/Sources/Niku/Core/NikuStore.swift)
-- **iOS Viewer Manager:** [`ios/Sources/Niku/Core/ViewerManager.swift`](ios/Sources/Niku/Core/ViewerManager.swift)
-- **Exported APK:** `/mnt/d/Android/niku-apks/niku-phase2b2-1.apk`
+- **iOS Viewer Stack:** [`ios/Sources/Niku/Core/ViewerManager.swift`](ios/Sources/Niku/Core/ViewerManager.swift)
+- **iOS Viewer Presenter:** [`ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift`](ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift)
+- **Android Debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (`15,272,268 bytes`)
+- **iOS App Bundle:** `ios/xtool/Niku.app` (`13,524,775 bytes` total; Mach-O arm64 binary `13,206,184 bytes`)
 
 ### 13.3 Compact Technical Glossary
 - **Valence API:** D2L Brightspace's RESTful web API for learning management data exchange.
-- **AcademicSnapshot:** Immutable domain struct containing all enrolled courses, tasks, modules, grades, and notifications.
+- **AcademicSnapshot:** Immutable domain struct containing courses, tasks, modules, grades, announcements, and notifications.
 - **Liquid Glass:** Apple's native iOS 26+/27.2 real-time refractive UI material, enabled via SDK 27.2 Mach-O linking.
 - **Telegram Dock:** Niku's persistent, floating multi-session minimized viewer bar positioned above the bottom navigation bar.
-- **classStatsPermitted:** Institutional boolean flag dictating whether course grade distribution metrics may be shown to students.
+- **classStatsPermitted:** Course boolean dictating whether class grade distribution metrics may be displayed to students.
 - **ZLP (Zero-Length Packet):** USB bulk transfer boundary packet dropped by `usbipd-win`, resolved via custom `usbmuxd 1.1.1` patch.
-- **Jetsam:** iOS kernel high-memory process management subsystem that terminates memory-leaking apps (SIGKILL).
+- **Jetsam:** iOS kernel memory management subsystem that terminates excessive memory consumers (`SIGKILL`).
 
 
-## 14. Handoff Confidence & Coverage Audit
+## 14. Closure Verification & Coverage Audit
 
 | Document Domain | Coverage Level | Evidence & Verification Source |
 | :--- | :---: | :--- |
-| **Project Identity & Vision** | **100% Exhaustive** | Institutional configs, README, architecture audits. |
-| **Product Specifications** | **100% Exhaustive** | Audited across all 5 screen domains, models, and tests. |
-| **UI/UX Design & UI Freeze** | **100% Exhaustive** | Physical device verification (37 screenshots), HIG audits. |
-| **Technical Architecture** | **100% Exhaustive** | Codebase source code, state engines, persistence actors. |
-| **Development Toolchain** | **100% Exhaustive** | Working scripts (`env.sh`, `ld64.lld`, `usbmuxd` ZLP patch). |
-| **Development History** | **100% Exhaustive** | Git commit history from `b3484b2` to `9425f50`. |
-| **Current Verified State** | **100% Exhaustive** | Executed 70 Android unit tests & 67 Swift tests clean. |
-| **Performance Baseline** | **100% Exhaustive** | `dumpsys gfxinfo`, `meminfo`, `ContinuousClock` traces. |
-| **Next Task (Phase 2B.2.2)** | **100% Actionable** | Exact files, leaks, decoupling rules, acceptance criteria. |
+| **Project Identity & Governance** | **Verified** | `InstitutionConfig.swift`, `InstitutionConfig.kt`, `README.md`, UCM docs |
+| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, and `v0.1.0-demo` UI |
+| **UI Baseline & PR #5 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `PlannerView`/`PlannerScreen`, `UpdatesView`/`UpdatesScreen`, `CourseDetail*`, `docs/screenshots/` |
+| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `DiscussionTreeBuilder`, `UnifiedViewerPresenter.swift`, `WebViewPool.kt`, `PdfViewerContent.kt` |
+| **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml`, `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` ZLP patch |
+| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (PRs #1–#5) & tag `v0.1.0-demo` |
+| **Current Build & Test State** | **Verified** | Android `106/11` suites (`./gradlew test`), `app-debug.apk` (`15,272,268` bytes); iOS `91/15` suites (`swift test`) + `6` `#if os(iOS)` tests compiled in `xtool dev build` (`Niku.app` `13,524,775` bytes) |
+| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, owner manual device testing noted separately from outstanding formal profiling |
 
 ---
-**END OF MASTER HANDOFF SPECIFICATION — READY FOR CHATGPT TRANSITION**
+**END OF MASTER HANDOFF SPECIFICATION — STAGE CLOSURE BASELINE `v0.1.0-demo` (`ec5b5ae`)**

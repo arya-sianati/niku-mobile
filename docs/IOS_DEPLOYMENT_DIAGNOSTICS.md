@@ -1,5 +1,7 @@
 # Niku iOS Deployment Diagnostics (Milestone 1C / 1C.2)
 
+> **Historical Snapshot (Milestone 1C / 1C.2):** This document is preserved as the initial WSL2 `xtool` / `usbmuxd` bring-up diagnostic record. For current iOS build/signing/preview commands see [iOS Setup](IOS_SETUP.md), and for the current **`v0.1.0-demo`** release baseline (`main` @ `ec5b5ae`, **91** Linux Swift tests + **6** `#if os(iOS)` runtime tests, `13,524,775`-byte `Niku.app`, PR #5 refinements, and the separate record of the project owner's manual physical-device testing), see [Build & Verification Results](BUILD_RESULTS.md) and [Niku Master Handoff](../NIKU_MASTER_HANDOFF.md).
+
 This document records the diagnostic findings, root-cause fixes, and completed physical iPhone deployment verification from WSL2 Ubuntu 24.04 using `xtool 1.24.0` and `usbmuxd 1.1.1`.
 
 ## Summary

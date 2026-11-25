@@ -1,8 +1,8 @@
 # Niku — Institutional Authorization & Technical Requirements Package
 ## University of Central Missouri (UCM) IT & Brightspace Administration
 
-**Document Version:** 1.1.0 (Draft Proposal Package for Review)  
-**Status:** Internal Preparation — Pending Formal Institutional Submission  
+**Document Version:** 1.2.0 (Stage Closure Baseline — `v0.1.0-demo`)  
+**Status:** Internal Demo Baseline Complete (`main` @ `ec5b5ae`, `v0.1.0-demo`) — Pending Formal Institutional Submission  
 **Prepared For:** Office of Technology / Academic Technology, University of Central Missouri  
 **Subject:** Proposal for D2L Brightspace Valence API Client Registration & Developer Sandbox Provisioning  
 **Author:** Niku Mobile Engineering Team  
@@ -42,7 +42,7 @@ Modern learning management mobile experiences often rely on generic hybrid web-v
 
 | Functional Module | Native Implementation | Brightspace Integration Scope (Proposed) |
 | :--- | :--- | :--- |
-| **Home (Today View)** | Aggregates today's deadlines, overdue items, remaining class meetings, and course cards. | Consumes student enrollments and upcoming calendar milestones. |
+| **Home (Today View)** | Aggregates today's deadlines, overdue items, completed-today count, and favorited course shortcuts. | Consumes student enrollments and upcoming calendar milestones. |
 | **Courses & Content** | Hierarchical document browser (Modules, Submodules, Topic files) with offline caching. | Reads course table of contents via Valence LE Content APIs. |
 | **Academic Planner** | Split-view To-Do list and horizontal week-strip calendar. Distinguishes LMS submissions from manual completion. | Synchronizes assignment due dates and personal task checkpoints. |
 | **Grades & Feedback** | 4-part vertical gradebook displaying published scores, weights, category breakdowns, and permitted statistics. | Consumes official published grades; respects instructor restriction flags. |
@@ -119,9 +119,8 @@ We propose that UCM Brightspace administrators evaluate the following developer 
 * **Application Type:** Native / Public Client (Mobile)
 * **Grant Types:** `authorization_code` with **PKCE (Proof Key for Code Exchange, RFC 7636)** and `refresh_token`
 * **Proposed Redirect URIs (Subject to Institutional Standard):**
-  * iOS Custom Scheme: `com.niku.app.ios://oauth-callback`
-  * Android Custom Scheme: `com.niku.app.android://oauth-callback`
-  * Universal/App Links (If preferred by UCM): `https://niku.app/auth/callback`
+  * Primary Mobile Custom Scheme: `com.niku.app://oauth/callback` (matching `com.niku.app` bundle/application ID; or platform-specific schemes if preferred by UCM IT)
+  * Universal / App Link (Optional Production Link): `https://niku.ucmo.edu/auth/callback`
 * **Token Lifetime:** D2L default rolling tokens (Access Token: 30 minutes; Refresh Token: 30 days rolling, revocable at any time by UCM administrators).
 
 ---
@@ -138,10 +137,10 @@ Niku requests **strictly read-mostly, student-scoped permissions**. No instructo
 | `content:file:read` | LE Content Files | `GET /d2l/api/le/1.74/{orgUnitId}/content/topics/{id}/file` | Downloads lecture PDFs and study attachments to local disk cache. |
 | `dropbox:assignments:read` | LE Dropbox | `GET /d2l/api/le/1.74/{orgUnitId}/dropbox/folders/` | Reads assignment instructions, due dates, point values, and rubrics. |
 | `dropbox:assignments:submit` | LE Dropbox | `POST /d2l/api/le/1.74/{orgUnitId}/dropbox/folders/{id}/submissions` | Allows student to submit assignment files directly from mobile device. |
-| `grades:grades:read` | LE Grades | `GET /d2l/api/le/1.74/{orgUnitId}/grades/values/myGradeValues/` | Reads student's own earned grades, weights, and feedback. |
+| `grades:gradevalues:read` | LE Grades | `GET /d2l/api/le/1.74/{orgUnitId}/grades/values/myGradeValues/` | Reads student's own earned grades, weights, and feedback (plus `grades:statistics:read` only where `classStatsPermitted` is enabled). |
 | `discussions:forums:read` | LE Forums | `GET /d2l/api/le/1.74/{orgUnitId}/discussions/forums/` | Reads course discussion topics, instructions, and reply threads. |
 | `discussions:posts:create` | LE Posts | `POST /d2l/api/le/1.74/{orgUnitId}/discussions/topics/{id}/posts/` | Allows student to post replies to active course discussion prompts. |
-| `news:announcements:read` | LP News | `GET /d2l/api/lp/1.45/{orgUnitId}/news/` | Populates the Updates feed with course announcements. |
+| `news:news:read` | LE News | `GET /d2l/api/le/1.74/{orgUnitId}/news/` | Populates course announcements and updates feeds (with `feed:notifications:read` / LP `/feed/` subject to UCM verification). |
 
 > [!NOTE]
 > All Valence versions and endpoint paths referenced above reflect official D2L Valence documentation. Actual scope identifiers and API versions are subject to confirmation with UCM's Brightspace deployment version.
@@ -168,10 +167,10 @@ Niku is intentionally designed to protect academic integrity and respect instruc
 
 ### 8.1 Proctored Assessments (Respondus LockDown Browser)
 * **Policy:** Niku **never attempts to bypass, embed, or emulate Respondus LockDown Browser or proctored assessments**.
-* **Enforcement:** If an exam or quiz specifies `requiresLockDownBrowser = true` (e.g., `MATH 3010 Midterm Exam 2 — Eigenvalues`), Niku immediately locks out mobile taking, displays an academic integrity advisory notice, and directs the student to an authorized university testing lab workstation or approved desktop computer.
+* **Enforcement:** If an exam or quiz specifies `requiresLockDownBrowser = true` (e.g., `MATH 3010` Midterm Exam 2), Niku immediately locks out mobile taking, displays an academic integrity advisory notice, and directs the student to an authorized university testing lab workstation or approved desktop computer.
 
 ### 8.2 Interactive Quizzes & Forms
-* **Policy:** Web-based quizzes (`CS 4300 Relational Algebra Quiz 3`) open in an in-app web viewer.
+* **Policy:** Web-based quizzes (e.g., `CS 4300` Quiz 3) launch in an in-app web viewer in Demo Mode (`hasActiveQuizOrForm = true`) and delegate to OS-managed browser sessions (`SFSafariViewController` / Chrome Custom Tabs) for live campus SSO.
 * **Safety Guard:** Active quiz/form sessions are protected against background eviction and accidental closure, prompting for confirmation before discarding unsubmitted answers.
 
 ### 8.3 Instructor-Restricted Grade Statistics

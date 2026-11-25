@@ -35,7 +35,7 @@ Each academic feature is classified into one of five rigorous operational catego
 | **1** | **User Profile** | `GET /d2l/api/lp/{ver}/users/whoami` | `users:userdata:read` | `Official API supported` | Cached profile snapshot; offline initials badge |
 | **2** | **Academic Terms** | `GET /d2l/api/lp/{ver}/orgstructure/{ou}/ancestors` | `enrollment:orgunit:read` | `Official API supported` | Fallback to current calendar date heuristic |
 | **3** | **Course Enrollment** | `GET /d2l/api/lp/{ver}/enrollments/myenrollments/` | `enrollment:orgunit:read` | `Official API supported` | Cached course list; alert on un-enrollment |
-| **4** | **Course Metadata** | `GET /d2l/api/lp/{ver}/courses/{orgUnitId}` | `core:*:*` | `Official API supported` | Retain cached course name, code, department |
+| **4** | **Course Metadata** | `GET /d2l/api/lp/{ver}/courses/{orgUnitId}` | `enrollment:orgunit:read` | `Official API supported` | Retain cached course name, code, department |
 | **5** | **Announcements** | `GET /d2l/api/le/{ver}/{orgUnitId}/news/` | `news:news:read` | `Official API supported` | Cached announcement feed; offline card cache |
 | **6** | **Content & Modules** | `GET /d2l/api/le/{ver}/{orgUnitId}/content/toc` | `content:topics:read` | `Official API supported` | Cached hierarchical TOC; offline downloaded files |
 | **7** | **Completion Tracking**| `GET/PUT .../content/topics/{id}/completions/users/me` | `content:completions:write` | `Official API supported` | Optimistic local checkmark; background sync |
@@ -134,7 +134,7 @@ Each academic feature is classified into one of five rigorous operational catego
 ### Domain 4: Course Metadata & Details
 * **Real Endpoint:** `GET /d2l/api/lp/{version}/courses/{orgUnitId}`
 * **Valence Version:** LP 1.45+
-* **Required OAuth Scope:** `core:*:*` or `enrollment:orgunit:read`
+* **Required OAuth Scope:** `enrollment:orgunit:read` (or instance-specific course-offering read scope)
 * **Student vs. Instructor Permissions:**  
   Returns course name, course code, department, start/end dates, and description.
 * **Guaranteed vs. Optional:** Guaranteed.
@@ -264,7 +264,7 @@ Content-Disposition: form-data; name="file"; filename="Milestone2_Architecture.p
 * **Guaranteed vs. Optional:** Guaranteed.
 * **External SIS Dependency:** None.
 * **Implementation Status:**  
-  Niku renders quiz deadlines, time limits, and attempt limits natively. Taking the quiz delegates to an authenticated system browser (`SFSafariViewController` / Chrome Custom Tabs).
+  Niku renders quiz deadlines, time limits, and attempt limits natively. In offline **Demo Mode**, taking a quiz launches the dockable in-app web viewer (`NativeWebViewer` / `WebViewerContent`) with active-quiz close confirmation (`hasActiveQuizOrForm = true`) plus an external browser option (`CustomTabsIntent` on Android). In proposed **live UCM integration**, taking a quiz delegates to an authenticated system browser (`SFSafariViewController` / Chrome Custom Tabs) to share campus IdP SSO sessions safely.
 * **Live Fallback:** In-app browser launch with session handoff.
 * **Demo Assumptions:** Sample quizzes in CS 4120 and CS 4300 with time limits and attempt counters.
 * **Classification:** `Permission dependent` (Assessment taking is web-only; LockDown Browser quizzes gated).
@@ -319,7 +319,7 @@ Content-Disposition: form-data; name="file"; filename="Milestone2_Architecture.p
 * **Implementation Status:**  
   `classStatsPermitted` boolean flag. In Niku, if `classStatsPermitted == false` (e.g., `MATH 3010`), the Analyze section collapses by default and displays: *"Class statistics are not released by the instructor for this course."*
 * **Live Fallback:** Graceful fallback to individual grade only; never fabricates statistical metrics.
-* **Demo Assumptions:** `classStatsPermitted = false` on `MATH 3010` and `MATH 2410`; `true` on CS courses.
+* **Demo Assumptions:** `classStatsPermitted = false` on `MATH 3010` and `MATH 2410`; `true` on `CS 4120`, `CS 4300`, `ENGL 2100`, and `CS 3500`.
 * **Classification:** `Permission dependent`.
 
 ---
@@ -371,7 +371,7 @@ Content-Disposition: form-data; name="file"; filename="Milestone2_Architecture.p
 * **Implementation Status:**  
   Rendered in Course **More** tab under "Groups". Displays group name, project topic, and member names.
 * **Live Fallback:** Group section omitted if API returns empty list or feature is disabled.
-* **Demo Assumptions:** Demo group `"Mobile Studio Team Gamma"` in `CS 4120`.
+* **Demo Assumptions:** Demo group `"Mobile Pod 4 — Team Niku"` (iOS) / `"Team Niku Mobile (Studio Group B)"` (Android) in `CS 4120`, plus group fixtures in `CS 4300` and `ENGL 2100`.
 * **Classification:** `Official API supported`.
 
 ---
@@ -419,7 +419,7 @@ Content-Disposition: form-data; name="file"; filename="Milestone2_Architecture.p
 * **Implementation Status:**  
   Surveys listed in Course **More** tab. Tapping launches authenticated browser session.
 * **Live Fallback:** Display survey prompt and closing date; web handoff for submission.
-* **Demo Assumptions:** Mid-semester course evaluation survey in `CS 4120`.
+* **Demo Assumptions:** Course feedback and pacing surveys in `CS 4300`, `MATH 3010`, and `ENGL 2100` (`CS 4120` omits Surveys in Demo Mode).
 * **Classification:** `Official API supported`.
 
 ---
@@ -452,7 +452,7 @@ Content-Disposition: form-data; name="file"; filename="Milestone2_Architecture.p
 * **Implementation Status:**  
   Niku identifies valid syllabus file resources and launches them directly in the native continuous PDF/document viewer. Fictional combined "Course Information & Syllabus" cards have been removed.
 * **Live Fallback:** If syllabus file is unavailable, displays course overview metadata and web syllabus link.
-* **Demo Assumptions:** Dedicated PDF syllabus file available in each demo course.
+* **Demo Assumptions:** Dedicated PDF syllabus items available across all 4 active Fall 2026 courses on iOS (`CS 4120`, `CS 4300`, `MATH 3010`, `ENGL 2100`) and for `CS 4120` & `CS 4300` on Android.
 * **Classification:** `Official API supported`.
 
 ---

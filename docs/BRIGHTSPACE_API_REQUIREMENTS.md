@@ -53,7 +53,7 @@ Niku explicitly avoids reimplementing high-risk or proctored assessment workflow
 
 1. **Interactive Quizzes & Exams:**
    * Niku displays quiz deadlines, time limits, attempt limits, and grade outcomes in Planner and Task Detail.
-   * Taking or resuming an interactive quiz delegates to authenticated **Brightspace Web** via the in-app web viewer (`NativeWebViewer` / `WebViewerContent`), protected by an active-session close warning (`hasActiveQuizOrForm = true`) so students do not accidentally dismiss an in-progress attempt.
+   * In offline **Demo Mode**, taking or resuming an interactive quiz uses the dockable in-app web viewer (`NativeWebViewer` / `WebViewerContent`), protected by an active-session close warning (`hasActiveQuizOrForm = true`) plus an external browser launch option (`CustomTabsIntent` on Android). In the proposed **live UCM integration**, authenticated quiz execution delegates to OS-managed browser sessions (`SFSafariViewController` / Chrome Custom Tabs) to preserve campus SSO cookies and hardware MFA (see [BRIGHTSPACE_QUIZ_AUTH_RESEARCH.md](BRIGHTSPACE_QUIZ_AUTH_RESEARCH.md)).
 2. **Respondus LockDown Browser Exams (`requiresLockDownBrowser = true`):**
    * Assessments flagged with LockDown Browser requirements cannot be launched or bypassed inside Niku's mobile viewers.
    * Niku renders deadline/preparation metadata alongside an explicit restriction notice instructing the student to complete the exam in the authorized Respondus LockDown Browser desktop/campus environment.
@@ -76,7 +76,7 @@ Before provisioning a live `BrightspaceDataProvider`, UCM IT and the LMS team sh
 * **Client Type & Flow:** Register Niku as a native/public OAuth 2.0 application using **Authorization Code Flow with PKCE** (no embedded static client secret in mobile binaries).
 * **Identifiers & Redirect URIs:**
   * Confirm UCM's D2L **Client ID**, Brightspace tenant domain, OAuth authorization URL, and token exchange/refresh URLs.
-  * Approve redirect URI(s) matching Niku's package/bundle identifiers (`com.niku.app` in `ios/xtool.yml` and `android/app/build.gradle.kts`, e.g., custom scheme `com.niku.app://oauth/callback` or Universal/App Links).
+  * Approve redirect URI(s) matching Niku's package/bundle identifiers (`com.niku.app` in `ios/xtool.yml` and `android/app/build.gradle.kts`, e.g., custom scheme `com.niku.app://oauth/callback` or Universal/App Links such as `https://niku.ucmo.edu/auth/callback` subject to UCM IT standards).
 * **SSO & Refresh Lifecycle:** Confirm how campus Identity Provider SSO integrates with D2L OAuth 2.0 using OS-native browser sessions (`ASWebAuthenticationSession` on iOS, Chrome Custom Tabs on Android), refresh-token TTL, and forced sign-out/revocation rules.
 
 ### 2. D2L Brightspace / Valence API Scopes & Permissions

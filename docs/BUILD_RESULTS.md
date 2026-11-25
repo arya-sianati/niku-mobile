@@ -4,7 +4,67 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Latest Verification: Milestone 3B (Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`)
+## 1. Current Stage Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
+
+- **Repository & Release Baseline:** `main` @ `ec5b5ae73becf23eb9e529014fb2ee9cece4833d`, tagged **`v0.1.0-demo`** (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`, annotated internal demo baseline; PRs #1–#5 merged, all completed feature branches cleaned up).
+- **Toolchain Baseline:** Gradle `8.9`, Android Gradle Plugin `8.5.2`, Kotlin `2.0.21`, `compileSdk 34`, `minSdk 24`; SwiftPM / `xtool` targeting `iPhoneOS27.2.sdk` (Apple arm64 Mach-O) + Linux `swift test` (`x86_64-unknown-linux-gnu`).
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **Android Unit Tests (UP-TO-DATE)** | `cd android && ./gradlew test` | `0` | `19.749s` | All tasks succeeded (`UP-TO-DATE`) |
+| **Android Unit Tests (Clean Rerun)** | `cd android && ./gradlew test --rerun-tasks` | `0` | `67.683s` (`45/45` tasks executed) | `testDebugUnitTest`: **106 tests / 11 suites passed** (`3.829s`); `testReleaseUnitTest`: **106 tests / 11 suites passed** (`3.656s`); `0` failures/errors/skipped |
+| **Android Debug Build (UP-TO-DATE)** | `cd android && ./gradlew assembleDebug` | `0` | `2.696s` | Clean build |
+| **Android Debug Build (Clean Rerun)** | `cd android && ./gradlew assembleDebug --rerun-tasks` | `0` | `32.301s` (`36/36` tasks executed) | `android/app/build/outputs/apk/debug/app-debug.apk` (**15,272,268 bytes**) |
+| **iOS Linux Swift Tests** | `cd ios && swift test` | `0` | `21.142s` wall (`19.14s` build, `1.582s` run) | **91 tests / 15 suites passed** (`0` failures; XCTest runner `0` tests). Excludes `6` `#if os(iOS)` runtime tests (see below) |
+| **iOS Mach-O App Build** | `cd ios && xtool dev build` | `0` | `10.537s` wall (`9.28s` build) | `ios/xtool/Niku.app` (**13,524,775 bytes** dir total: `Niku` arm64 executable **13,206,184 bytes**, `AppIcon.png` **316,269 bytes**, `Info.plist` **2,322 bytes**) |
+
+### Android Unit Test Suite Breakdown (`106` tests in `11` suites)
+
+Verified in `android/app/build/test-results/testDebugUnitTest/*.xml` (with zero `androidTest` instrumented tests on disk):
+1. `AcademicDataTest` (`5`)
+2. `CourseDetailsAndMoreTest` (`14`)
+3. `Phase110Test` (`3`)
+4. `Phase17AndroidTest` (`9`)
+5. `Phase18AndroidTest` (`15`)
+6. `Phase2b23AlgorithmicOptimizationTest` (`20`)
+7. `Phase2b2PersistenceTest` (`8`)
+8. `Phase2b2ViewerLifecycleTest` (`15`)
+9. `PlannerAndCalendarTest` (`9`)
+10. `UpdatesAndReminderTest` (`2`)
+11. `ViewerSessionAndCacheTest` (`6`)
+
+### iOS Test Coverage Note (`91` Executed on Linux + `6` `#if os(iOS)` Awaiting iOS Runner)
+
+`ios/Tests/NikuTests/NikuTests.swift` contains `97` `@Test` functions across `15` `@Suite` blocks:
+- **Executed & Passed on Linux (`91` / `15` suites):** All cross-platform data, model, persistence (`Phase 2B.2.1`), session-stack (`Phase 2B.2.2`), algorithmic/calendar optimization (`Phase 2B.2.3`), and UCM demo-fixture verification tests run cleanly via `swift test`.
+- **Compiled Only — Unexecuted on Linux (`6` `#if os(iOS)` tests):** `Phase2b2ViewerLifecycleTests` (`NikuTests.swift` L2428–2603) guards `testAVPlayerTeardownOnMinimize`, `testBoundedWebKitRetentionAndLRUEviction`, `testProtectActiveFormsFromEviction`, `testDuplicatePlayerAcquisitionObserverClearing`, `testNeverEvictsWhenAllSessionsAreProtected`, and `testProtectsQuizCandidateFromEviction` behind `#if os(iOS)` because they instantiate `UIKit`/`WebKit`/`AVFoundation`. These compile without errors under `xtool dev build` (`iPhoneOS27.2.sdk`) but do **not** run under Linux `swift test`.
+
+### PR #5 UI Refinements & Visual Screenshot Verification (`docs/screenshots/`)
+
+- **Home:** iOS uses the default `.large` collapsible `"Home"` title; Android adds a bold `"Home"` header inside `LazyColumn`. Both display **3** Today Summary stat cards (`Overdue`, `Due Today`, `Completed Today`), `Demo / Sample Data` indicator, `Upcoming Deadlines` (no check circles), and favorited `Courses` (class schedule / `Remaining Classes Today` removed).
+- **Planner & Updates:** Android uses transparent `Column` headers + bold `headlineMedium`; iOS retains stable `.inline` + `.ultraThinMaterial` segmented headers (`To-Do` / `Calendar`, `All` / `Unread` defaulting to `Unread`) while collapsible/frosted iOS header refinements remain deferred.
+- **Course Detail Activity Filtering:** Inline activity filter bar removed; all **7** filters (`All Activities`, `Incomplete Only`, `Assignments`, `Discussions`, `Quizzes`, `Exams`, `Projects`) live in the top-right 3-dot course options menu (shown only when `Activities` is active).
+- **Captured Artifacts (`34` PNGs in `docs/screenshots/`):**
+  - Android Emulator (`679b742`): `home_top_light.png`, `home_scrolled.png`, `home_scrolled_light.png`, `planner_todo.png`, `planner_todo_light.png`, `planner_calendar.png`, `planner_calendar_light.png`, `updates_all.png`, `updates_all_light.png`, `updates_unread.png`, `updates_unread_light.png`, `course_overview_menu_no_filter.png`, `course_activities_menu_open.png`, `course_activities_menu_open_light.png`, `course_activities_filtered_assignments.png`
+  - iPhone (`8b15386`): `iphone_home_screen.png`, `iphone_planner_calendar_dark.png`, `iphone_planner_calendar_light.png`, `iphone_planner_empty_light.png`, `iphone_planner_todo_dark.png`, `iphone_planner_todo_light.png`, `iphone_updates_all_dark.png`, `iphone_updates_all_light.png`, `iphone_updates_unread_dark.png`, `iphone_updates_unread_light.png`
+  - Physical Launcher Captures (`fb8a794`): `physical_device_home.png`, `physical_iphone_home.png` (plus earlier PR #4 `ucm_demo_*.png` baselines).
+
+### Project Owner Manual Physical-Device Testing
+
+Separate from formal automated benchmarks and profiling runs, the project owner manually installed and exercised the current builds directly on physical iOS and Android devices during stage review, reporting smooth, responsive operation with **no significant functional or performance issues observed**.
+
+### Unexecuted Checks & Outstanding Stage Items
+
+1. **Pending UCM IT Authorization:** Official UCM D2L Brightspace OAuth 2.0 / Valence API credentials and sandbox tenant access remain pending (`Demo Mode` only).
+2. **Deferred iOS Header Refinements:** Collapsible/frosted iOS header redesign for `Planner` and `Updates` is deferred to a follow-up UI pass.
+3. **Apple Platform Unit Test Execution:** Running the **6** `#if os(iOS)` `ViewerManager` runtime tests requires an iOS Simulator or attached iOS XCTest runner.
+4. **Formal Quantitative Hardware Profiling:** Re-capturing `dumpsys gfxinfo` / Perfetto frame metrics on post-2B.2.4 / `ec5b5ae` Android builds and Apple Instruments memory/WebKit/AVPlayer telemetry on physical iOS hardware remains outstanding.
+
+---
+
+## 2. Historical Milestone 3B: Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`
 
 Verified sequentially on `main` (`baced78`, clean working tree) with physical iPhone hardware deployment and desktop preview, Android emulator verification, and approved final UI corrections:
 
@@ -63,7 +123,7 @@ Verified sequentially on `main` (`baced78`, clean working tree) with physical iP
 
 ---
 
-## 2. Historical Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
+## 3. Historical Milestone 3 (Desktop Preview, UI Polish & Parity on `main` @ `3c7b811`)
 
 Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0–P2 polish and cross-platform parity updates:
 
@@ -107,7 +167,7 @@ Verified sequentially on `main` (`3c7b811`, clean working tree) after Phase 5 P0
 
 ---
 
-## 2. Historical Milestone 2: Phases A–E (Post-Fix `main` @ `9b705f5`)
+## 4. Historical Milestone 2: Phases A–E (Post-Fix `main` @ `9b705f5`)
 
 Verified sequentially on `main` (`9b705f5`, clean working tree) after Phase E QA fixes:
 
@@ -145,7 +205,7 @@ Verified sequentially on `main` (`9b705f5`, clean working tree) after Phase E QA
 
 ---
 
-## 3. Historical Baseline: Milestones 1A–1C.2 (Initial PoC & Physical Hardware Tests)
+## 5. Historical Baseline: Milestones 1A–1C.2 (Initial PoC & Physical Hardware Tests)
 
 The records below document the Milestone 1A build proof of concept and the last completed physical handset deployments (Milestones 1B and 1C / 1C.2).
 

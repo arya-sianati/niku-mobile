@@ -1,5 +1,7 @@
 # iOS Native UI Recovery & Android Parity Audit
 
+> **Historical Snapshot (Phase 1.9 / 1.10 Audit — November 17, 2026):** This audit is preserved as a Phase 1.9/1.10 milestone snapshot (`57` Swift tests, earlier `xtool dev run --usb` phrasing, and pre-PR #5 `CourseDetailView` toolbar star/info buttons and inline activity filter pills). It has since been superseded by Phases 2A–3 and PR #5 on `main` @ `ec5b5ae` (`xtool dev --usb`, top-right `ellipsis` course options menu moving all 7 activity filters on the Activities tab, **91** Linux Swift tests + **6** `#if os(iOS)` runtime tests, and manual physical-device testing by the project owner). See [Build & Verification Results](BUILD_RESULTS.md) and [Niku Master Handoff](../NIKU_MASTER_HANDOFF.md) for current `v0.1.0-demo` status.
+
 **Project:** Niku — Native Brightspace Mobile Companion  
 **Workspace:** `/home/arya/projects/niku-mobile`  
 **Date:** November 17, 2026  

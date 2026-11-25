@@ -106,7 +106,7 @@ A foundational security decision is choosing between **System-Managed Browser Vi
 
 ### Architectural Decision
 
-Niku adopts **`SFSafariViewController` (iOS)** and **Chrome Custom Tabs (Android)** for all quiz executions and external LTI integrations. Embedded WebViews are strictly reserved for rendering static HTML course notes and document previews where no student authentication or proctoring context is involved.
+For **proposed live UCM SSO operation**, Niku adopts **`SFSafariViewController` (iOS)** and **Chrome Custom Tabs (Android)** for authenticated quiz executions and external LTI integrations (preserving campus IdP cookies and MFA security). In the current offline **Demo Mode (`v0.1.0-demo`)**, sample quizzes launch in the dockable in-app web viewer (`NativeWebViewer` / `WebViewerContent`) protected by `hasActiveQuizOrForm` close-confirmation guards, alongside an external browser option (`CustomTabsIntent` on Android). Embedded WebViews are otherwise reserved for static HTML course notes and offline document previews.
 
 ---
 
@@ -197,7 +197,7 @@ To transition Niku from Demo Mode (`isDemoMode = true`) to live campus operation
 ```
 Application Name:          Niku Mobile Academic Client
 Application Description:   Student Academic Planner & LMS Client for UCM
-Contact Email:             lms-admin@ucmo.edu / mobile-dev@ucmo.edu
+Contact Email:             [UCM Brightspace Admin Contact Email] / [Project Lead Contact Email]
 Client Type:               Public / Native Client (RFC 7636)
 Supported Grant Types:     Authorization Code Flow with PKCE (S256)
 Client Secret:             NONE (Do not issue static secret for native mobile apps)
@@ -205,24 +205,24 @@ Client Secret:             NONE (Do not issue static secret for native mobile ap
 
 ### Section B: Approved Redirect URIs
 
-The following redirect URIs must be whitelisted for production and testing builds:
+The following proposed redirect URIs are candidates for whitelisting in production and testing builds (subject to UCM IT standards):
 
 | Platform | URI Scheme / Universal Link | Purpose |
 | :--- | :--- | :--- |
-| **iOS / Android Custom Scheme** | `com.niku.app://oauth/callback` | Primary mobile redirect callback |
-| **iOS Universal Link** | `https://niku.ucmo.edu/auth/callback` | Secure production iOS app redirect |
-| **Android App Link** | `https://niku.ucmo.edu/auth/callback` | Secure production Android app redirect |
+| **iOS / Android Custom Scheme** | `com.niku.app://oauth/callback` | Primary mobile redirect callback (or platform-specific scheme) |
+| **iOS Universal Link** | `https://niku.ucmo.edu/auth/callback` | Optional production iOS app redirect |
+| **Android App Link** | `https://niku.ucmo.edu/auth/callback` | Optional production Android app redirect |
 | **Local Test Harness** | `http://127.0.0.1:8080/callback` | Local unit/integration test harness |
 
 ### Section C: Required Granular OAuth 2.0 Scopes
 
-The administrator must authorize the following scope strings for student-role tokens:
+The administrator must authorize least-privilege student-role scope strings matching UCM's Brightspace release:
 
 ```
 # Core User Identity & Organization
 users:userdata:read
 enrollment:orgunit:read
-core:*:*
+# (plus student-scoped course metadata read scope per UCM Brightspace release)
 
 # Content, Modules & Completion
 content:modules:read

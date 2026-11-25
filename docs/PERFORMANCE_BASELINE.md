@@ -1,19 +1,20 @@
-# Niku Mobile Performance Baseline & Bottleneck Analysis (Phase 2B.1)
+# Niku Mobile Performance Baseline, Optimizations & Stage Closure (`v0.1.0-demo`)
 
-**Document Version:** 1.0  
-**Phase:** 2B.1 Performance Baseline & Architecture Audit  
+**Document Version:** 2.0 (Phase 2B.1 Baseline + Phase 2B.2.1–2B.2.4 Completion + `v0.1.0-demo` Closure)  
+**Historical Baseline (Sections 1–7):** Phase 2B.1 Performance Baseline & Architecture Audit  
+**Current Code Baseline (Sections 8–15):** `v0.1.0-demo` (`main` @ `ec5b5ae`, PRs #1–#5 merged)  
 **Target Applications:** Niku Android (`com.niku.app`), Niku iOS (`Niku.app`)  
-**Status:** Baseline Established & Bottlenecks Prioritized  
+**Status:** Phase 2B.2.1–2B.2.4 Optimizations Completed; Internal Demo Closure (`v0.1.0-demo`)  
 
 ---
 
 ## Executive Summary
 
-Phase 2B.1 conducted an exhaustive performance baseline analysis and architectural audit across both Android (Kotlin / Jetpack Compose) and iOS (Swift 6 / SwiftUI) implementations of Niku Mobile. 
+**Sections 1–7** preserve the historical **Phase 2B.1** pre-optimization performance baseline analysis and architectural audit across both Android (Kotlin / Jetpack Compose) and iOS (Swift 6 / SwiftUI) implementations of Niku Mobile. **Sections 8–15** record the completed **Phase 2B.2.1–2B.2.4** optimization implementations (`9425f50`..`30d9e92`) and current **`v0.1.0-demo`** stage closure on `main` (`ec5b5ae`).
 
-While Niku demonstrates rapid warm launch (~11.5 ms on Android) and lightweight base memory consumption (~52.4 MB PSS on Android), the audit identified critical main-thread blocking operations, unbounded background rendering allocations, and high scrolling jank (up to 94% on complex lists). Crucially, the Telegram-style minimized viewer dock was designed with unlimited session capability; however, on iOS, heavy underlying rendering engines (`WKWebView` processes and `AVPlayer` instances) are retained indefinitely rather than decoupling logical session state from rendering surfaces. Furthermore, both platforms currently execute synchronous JSON serialization and disk writes directly on the UI thread—including on every keystroke in discussion draft fields.
+While Niku initially demonstrated rapid warm launch (~11.5 ms on Android) and lightweight base memory consumption (~52.4 MB PSS on Android), the Phase 2B.1 audit identified critical main-thread blocking operations, unbounded background rendering allocations, and high scrolling jank (up to 94% on complex lists) from unbounded `WKWebView`/`AVPlayer`/PDF bitmap retention, quadratic $O(N^2)$ view-body traversals, un-memoized calendar scans, and synchronous per-keystroke disk writes. All six prioritized bottlenecks in Section 9 have since been resolved in **Phases 2B.2.1–2B.2.4**, and **`v0.1.0-demo`** (`ec5b5ae`) is verified by **106** Android unit tests (`11` suites), **91** Linux Swift tests (`15` suites; **6** additional `#if os(iOS)` `ViewerManager` runtime tests compile cleanly under `xtool dev build` and await Apple hardware/simulator execution), and manual physical-device testing by the project owner.
 
-This document establishes the empirical performance baseline, details the root architectural causes, prioritizes the top bottlenecks, and specifies the targeted optimization blueprint for Phase 2B.2 under the strict constraint that the UI remains completely frozen.
+Sections 1–7 establish the empirical pre-optimization baseline and root architectural causes, Section 10 details the Phase 2B.2 optimization plan, Sections 11–14 document the completed Phase 2B.2.1–2B.2.4 milestones, and Section 15 records the final `v0.1.0-demo` closure status and remaining hardware profiling scope.
 
 ---
 
@@ -580,8 +581,8 @@ Milestone 2B.2.1 implemented an asynchronous, debounced persistence architecture
   6. `test6_submitReplyCancelsDebounce_clearsDraftImmediately`: Verified reply submission cancels debounce, removes all keys, and prevents resurrection.
   7. `test7_discardDraftCancelsDebounce_preventsResurrection`: Verified discard cancels debounce and prevents resurrection across cold reload.
   8. `test8_measurePerformanceMetrics`: Measured encode times, payload sizes, and 99% write reduction.
-- **Build & Packaging:** `./gradlew assembleDebug` succeeded. APK exported to:  
-  `/mnt/d/Android/niku-apks/niku-phase2b2-1.apk`
+- **Build & Packaging:** `./gradlew assembleDebug` succeeded. Historical milestone APK exported to:  
+  `/mnt/d/Android/niku-apks/niku-phase2b2-1.apk` (superseded on `main` @ `ec5b5ae` by `android/app/build/outputs/apk/debug/app-debug.apk`, **15,272,268 bytes**)
 
 #### 2. iOS Test Suite
 - **Command:** `source env.sh && cd ios && swift test`
@@ -604,15 +605,14 @@ Milestone 2B.2.1 implemented an asynchronous, debounced persistence architecture
 
 ---
 
-### E. Known Limitations & Next Steps
+### E. Known Limitations & Milestone Progression
 
 1. **Phase 2B.2.2 (Viewer Lifecycle Hygiene & Process Bounding):**
-   - **COMPLETED in Milestone 2B.2.2 (see Section 12).**
+   - **COMPLETED in Milestone 2B.2.2 (see Section 12; PR #1 `85fd08b`).**
 2. **Phase 2B.2.3 (Algorithmic Optimization & Query Memoization):**
-   - Discussion thread reply tree mapping currently executes $O(N^2)$ to $O(N^3)$ operations inside SwiftUI view body evaluations. Phase 2B.2.3 will introduce a single-pass $O(N)$ tree mapper.
-   - Planner calendar week pager and To-Do queries (`calendarWeekDays`, `toDoSections`, `todaySummary`) will be memoized against task snapshot versions.
+   - **COMPLETED in Milestone 2B.2.3 (see Section 13; PR #2 `9ac0171`):** Replaced $O(N^2)$/$O(N^3)$ discussion reply-tree evaluations with iterative stack-based `DiscussionTreeBuilder` ($O(N)$) and memoized Planner calendar week strips and To-Do/Today Summary queries (`calendarWeekDays`, `toDoSections`, `todaySummary`) via versioned snapshot keys.
 3. **Phase 2B.2.4 (Verification & Regression Profiling):**
-   - End-to-end framestats and memory re-measurement.
+   - **COMPLETED in Milestone 2B.2.4 (see Section 14; PR #3 `1b2232e`)**, followed by UCM Demo Readiness (PR #4 `2684ad4`), UI modern headers & 3-dot activity filter refinements (PR #5 `ec5b5ae`), and `v0.1.0-demo` stage closure (Section 15).
 
 ---
 
@@ -703,7 +703,7 @@ Following an independent safety review of commit `ae228ff` and integration revie
      - `rememberUpdatedState` in `WebViewerContent.kt` prevents stale lambda captures across recompositions.
 
 2. **Android `ViewerSessionManager` Eviction Guard:**
-   - Similarly eliminated fallback eviction in `ViewerSessionManager.open()` so that even if `maxSessions` is bounded, active quizzes and unsent discussion drafts are never silently evicted.
+   - Similarly eliminated fallback eviction in `ViewerSessionManager.open()` so that (even when a caller supplies a bounded `maxSessions` cap; default on `main` @ `ec5b5ae` is unlimited logical sessions) active quizzes and unsent discussion drafts are never silently evicted.
 
 3. **iOS `UnifiedViewerPresenter` Hardening:**
    - Extended `enforceWebViewLimit` to check both `!(session.state.hasActiveQuizOrForm)` and `!(session.resource.isQuizOrFormCandidate)`, ensuring quiz candidates are protected from eviction before the first form keystroke.
@@ -748,8 +748,8 @@ Following an independent safety review of commit `ae228ff` and integration revie
   12. `testSessionTracker_staleRecompositionCannotReenableSubmittedQuizProtection`: Verified submitting a quiz clears protection and prevents stale recompositions or callbacks from re-arming it.
   13. `testSessionTracker_reloadSubmittedQuizProtectsNewAttemptAnswers`: Verified reloading a submitted quiz clears the submitted watermark and protects new unsaved answers from eviction.
   14. `testViewerSessionManager_boundedCapacityNeverEvictsProtectedQuiz`: Verified `ViewerSessionManager` never evicts protected quizzes even when capacity is bounded.
-- **Build & Packaging:** `./gradlew assembleDebug` passed cleanly. APK exported to:  
-  `/mnt/d/Android/niku-apks/niku-phase2b2-2.apk`.
+- **Build & Packaging:** `./gradlew assembleDebug` passed cleanly. Historical milestone APK exported to:  
+  `/mnt/d/Android/niku-apks/niku-phase2b2-2.apk` (superseded on `main` @ `ec5b5ae` by `android/app/build/outputs/apk/debug/app-debug.apk`, **15,272,268 bytes**).
 
 #### 2. iOS Test Suite & Execution Accuracy
 - **Command:** `source env.sh && cd ios && swift test`
@@ -778,7 +778,7 @@ Following an independent safety review of commit `ae228ff` and integration revie
 
 ---
 
-## 11. Phase 2B.2.3: Algorithmic Optimization & Query Memoization Implementation & Benchmarks
+## 13. Phase 2B.2.3: Algorithmic Optimization & Query Memoization Implementation & Benchmarks
 
 ### A. Problem Statement & Baseline Bottlenecks Addressed
 Phase 2B.1 diagnostic profiling identified three critical algorithmic inefficiencies in Niku's core navigation and data derivation paths:
@@ -911,7 +911,7 @@ All benchmarks below reflect real measured elapsed wall-clock times executed dir
 
 ---
 
-## 13. Phase 2B.2.4: Performance Verification & Regression Profiling Completion
+## 14. Phase 2B.2.4: Performance Verification & Regression Profiling Completion
 
 **Milestone:** Phase 2B.2.4 Performance Verification & Regression Profiling  
 **Status:** Completed, Verified & Documented  
@@ -985,13 +985,37 @@ A comprehensive functional audit was executed across all core features:
 
 ---
 
-### E. Verification Summary
+### E. Phase 2B.2.4 Verification Summary (PR #3 @ `1b2232e` / `30d9e92`)
 
-- **Android Unit Tests:** **105 passed, 0 failures** (`./gradlew testDebugUnitTest`).
+- **Android Unit Tests (Phase 2B.2.4 snapshot):** **105 passed, 0 failures** (`./gradlew testDebugUnitTest`).
 - **Android APK Build:** `BUILD SUCCESSFUL` (`./gradlew assembleDebug` in 1s).
-- **iOS Unit Tests:** **90 passed in 15 suites, 0 failures** in 1.41s (`swift test`).
+- **iOS Unit Tests (Phase 2B.2.4 snapshot):** **90 passed in 15 suites, 0 failures** in 1.41s (`swift test`).
 - **iOS App Build:** `Build complete! (7.77 secs) Wrote to ios/xtool/Niku.app` (`xtool dev build`).
-- **UI Freeze:** 100% compliant. Zero layout, color, typography, animation, or navigation modifications.
-- **Outstanding Verification:** The 6 platform-specific tests inside `#if os(iOS)` require a physical iOS device or simulator. Device-level `dumpsys gfxinfo` / Perfetto profiling requires a connected Android device.
+- **UI Freeze (Phase 2B.2.1–2B.2.4):** 100% compliant during optimization milestones. Zero layout, color, typography, animation, or navigation modifications prior to Phase 3 demo polish and PR #5 UI refinements.
+- **Outstanding Verification at Phase 2B.2.4:** The 6 platform-specific tests inside `#if os(iOS)` require a physical iOS device or simulator. Device-level `dumpsys gfxinfo` / Perfetto profiling requires a connected Android device.
+
+---
+
+## 15. Stage Closure & Post-PR #5 Verification Status (`v0.1.0-demo` @ `ec5b5ae`)
+
+Following Phase 2B.2.4 (PR #3 `1b2232e`), PR #4 (`2684ad4`) finalized offline UCM Demo Readiness and PR #5 (`ec5b5ae`) added modern Home/Planner/Updates headers and moved all 7 Course Activity filters into the top-right 3-dot course options menu (with annotated release tag **`v0.1.0-demo`** pointing to `ec5b5ae`).
+
+### A. Verified Current Baseline Results (`main` @ `ec5b5ae`)
+
+- **Android Unit Tests:** **106 tests in 11 suites passed** (`0` failures, `0` errors, `0` skipped) via `cd android && ./gradlew test --rerun-tasks` (`67.683s` clean build + test run; `testDebugUnitTest` `3.829s`, `testReleaseUnitTest` `3.656s`).
+- **Android Debug APK:** `cd android && ./gradlew assembleDebug --rerun-tasks` (`32.301s`) -> `android/app/build/outputs/apk/debug/app-debug.apk` (**15,272,268 bytes**).
+- **iOS Linux Swift Tests:** **91 tests in 15 suites passed** (`0` failures; `21.142s` wall, `1.582s` run on `x86_64-unknown-linux-gnu`) via `cd ios && swift test`.
+- **iOS Mach-O App Bundle:** `cd ios && xtool dev build` (`10.537s` wall; `9.28s` build) -> `ios/xtool/Niku.app` (**13,524,775 bytes** directory total; arm64 executable **13,206,184 bytes**).
+
+### B. Project Owner Manual Physical-Device Verification
+
+Separate from automated unit tests and quantitative profiler runs, the project owner manually installed and tested the current builds directly on physical iOS and Android devices during stage acceptance, observing responsive navigation, scrolling, and viewer behavior with **no significant functional or performance issues observed**.
+
+### C. Explicit Outstanding Scope & Closure Limits (`v0.1.0-demo`)
+
+1. **Formal Quantitative Hardware Profiling Outstanding:** Re-running quantitative `dumpsys gfxinfo` / Perfetto frame-timing captures on post-2B.2.4 / `ec5b5ae` Android builds and Apple Instruments memory/WebKit/AVPlayer telemetry on physical iOS hardware remains outstanding; live decoder memory savings in Section 12 remain verified structurally and via unit tests rather than post-PR #5 Instruments traces.
+2. **Unexecuted Apple-Only Runtime Tests (`6` `#if os(iOS)`):** `testAVPlayerTeardownOnMinimize`, `testBoundedWebKitRetentionAndLRUEviction`, `testProtectActiveFormsFromEviction`, `testDuplicatePlayerAcquisitionObserverClearing`, `testNeverEvictsWhenAllSessionsAreProtected`, and `testProtectsQuizCandidateFromEviction` in `Phase2b2ViewerLifecycleTests` compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but do **not** run under Linux `swift test`; they require an iOS Simulator or attached iPhone XCTest runner.
+3. **Deferred UI Refinements:** Collapsible/frosted iOS header refinement on `Planner` and `Updates` (currently `.inline` + `.ultraThinMaterial`) is deferred to a follow-up UI stage.
+4. **Pending UCM IT Authorization:** Official UCM D2L Brightspace OAuth 2.0 / Valence API authorization and sandbox tenant access remain pending; `v0.1.0-demo` operates strictly in offline Demo Mode.
 
 
