@@ -635,7 +635,7 @@ struct UnifiedViewerOverlay: View {
 
     private var floatingTopBar: some View {
         NikuGlassContainer(spacing: 8) {
-            HStack(spacing: effectiveChromeVisible ? 8 : 0) {
+            ZStack {
                 HStack(spacing: effectiveChromeVisible ? 8 : 6) {
                     Image(systemName: session.resource.kind.systemImageName)
                         .font(effectiveChromeVisible ? .subheadline.weight(.semibold) : .caption2.weight(.semibold))
@@ -648,18 +648,19 @@ struct UnifiedViewerOverlay: View {
                 }
                 .padding(.horizontal, effectiveChromeVisible ? 16 : 12)
                 .padding(.vertical, effectiveChromeVisible ? 10 : 6)
-                .frame(maxWidth: effectiveChromeVisible ? .infinity : nil, alignment: .leading)
                 .nikuGlassCapsule(interactive: effectiveChromeVisible)
+                .padding(.horizontal, effectiveChromeVisible ? 58 : 16)
 
                 if effectiveChromeVisible {
-                    HStack(spacing: 8) {
-                        overflowMenuButton
+                    HStack {
                         closeButton
+                        Spacer(minLength: 0)
+                        overflowMenuButton
                     }
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: effectiveChromeVisible ? .leading : .center)
+            .frame(maxWidth: .infinity)
             .animation(.spring(response: 0.3, dampingFraction: 0.86), value: effectiveChromeVisible)
         }
         .padding(.horizontal, 12)
@@ -1183,7 +1184,9 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
         private weak var trackedPresentingView: UIView?
         private var originalPresentingTransform: CGAffineTransform = .identity
         private var originalPresentingCornerRadius: CGFloat = 0
+        private var originalPresentingCornerCurve: CALayerCornerCurve = .circular
         private var originalPresentingClipsToBounds = false
+        private var originalPresentingAlpha: CGFloat = 1.0
         private var hasCapturedPresentingState = false
         private var didApplyManualScale = false
 
@@ -1215,7 +1218,9 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
                 trackedPresentingView = presentingView
                 originalPresentingTransform = presentingView.transform
                 originalPresentingCornerRadius = presentingView.layer.cornerRadius
+                originalPresentingCornerCurve = presentingView.layer.cornerCurve
                 originalPresentingClipsToBounds = presentingView.clipsToBounds
+                originalPresentingAlpha = presentingView.alpha
                 hasCapturedPresentingState = true
             }
 
@@ -1255,13 +1260,29 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
                     guard let self else { return }
                     if context.isCancelled {
                         self.trackedWindow?.backgroundColor = .black
-                        if self.didApplyManualScale {
+                        if self.didApplyManualScale && !UIAccessibility.isReduceMotionEnabled {
                             self.applyManualScale()
                         }
                     } else {
                         self.restoreAll()
                     }
                 })
+
+                coordinator.notifyWhenInteractionChanges { [weak self] context in
+                    guard let self else { return }
+                    if context.isCancelled {
+                        self.trackedWindow?.backgroundColor = .black
+                        if self.didApplyManualScale && !UIAccessibility.isReduceMotionEnabled {
+                            UIView.animate(
+                                withDuration: 0.25,
+                                delay: 0,
+                                options: [.curveEaseOut, .beginFromCurrentState]
+                            ) {
+                                self.applyManualScale()
+                            }
+                        }
+                    }
+                }
             } else {
                 restoreAll()
             }
@@ -1281,9 +1302,11 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
 
         private func applyManualScale() {
             guard let presentingView = trackedPresentingView else { return }
-            presentingView.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
-            presentingView.layer.cornerRadius = 24
+            presentingView.transform = CGAffineTransform(scaleX: 0.93, y: 0.93)
+            presentingView.layer.cornerCurve = .continuous
+            presentingView.layer.cornerRadius = 38
             presentingView.clipsToBounds = true
+            presentingView.alpha = 0.88
         }
 
         private func restorePresentingViewTransformIfApplied() {
@@ -1294,7 +1317,9 @@ private struct ViewerSheetTransitionBridge: UIViewControllerRepresentable {
             }
             presentingView.transform = originalPresentingTransform
             presentingView.layer.cornerRadius = originalPresentingCornerRadius
+            presentingView.layer.cornerCurve = originalPresentingCornerCurve
             presentingView.clipsToBounds = originalPresentingClipsToBounds
+            presentingView.alpha = originalPresentingAlpha
         }
 
         private func restoreAll() {
