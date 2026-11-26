@@ -64,7 +64,7 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
         ) {
             val now = System.currentTimeMillis()
             val timeZone = DateMath.defaultTimeZone()
-            val snapshot = WidgetPrefsStore.readSnapshot(context)
+            val snapshot = WidgetPrefsStore.readOrBootstrapSnapshot(context, now)
             val config = WidgetPrefsStore.readConfig(context, appWidgetId, kind)
             val sizeClass = resolveSizeClass(appWidgetManager, appWidgetId)
 
@@ -75,6 +75,7 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
                 WidgetKind.INDIVIDUAL_COURSE -> buildIndividualCourseViews(context, appWidgetId, snapshot, config, sizeClass, now)
                 WidgetKind.UPDATES -> buildUpdatesViews(context, appWidgetId, snapshot, config, sizeClass, now)
             }
+            views.setOnClickPendingIntent(R.id.widget_config_btn, buildConfigurePendingIntent(context, appWidgetId))
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -102,6 +103,24 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
             return PendingIntent.getActivity(
                 context,
                 requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun buildConfigurePendingIntent(
+            context: Context,
+            appWidgetId: Int
+        ): PendingIntent {
+            val intent = Intent(context, WidgetConfigureActivity::class.java).apply {
+                setPackage(context.packageName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                data = Uri.parse("niku://widget_configure/$appWidgetId")
+            }
+            return PendingIntent.getActivity(
+                context,
+                appWidgetId * 10 + 9,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -304,12 +323,19 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
             val course = state.course
             if (state.emptyState != null || course == null) {
                 val empty = state.emptyState ?: WidgetEmptyState.UNAVAILABLE_SELECTED_COURSE
-                rv.setTextViewText(R.id.widget_header_title, "Course")
+                val configurePending = buildConfigurePendingIntent(context, appWidgetId)
+                rv.setOnClickPendingIntent(R.id.widget_root, configurePending)
+                rv.setOnClickPendingIntent(R.id.widget_header, configurePending)
+                rv.setOnClickPendingIntent(R.id.widget_empty_container, configurePending)
+                rv.setTextViewText(R.id.widget_header_title, "Niku Course")
                 rv.setViewVisibility(R.id.widget_course_grade, View.GONE)
                 rv.setViewVisibility(R.id.widget_list_view, View.GONE)
                 rv.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
                 rv.setTextViewText(R.id.widget_empty_title, empty.title)
-                rv.setTextViewText(R.id.widget_empty_subtitle, empty.subtitle)
+                rv.setTextViewText(
+                    R.id.widget_empty_subtitle,
+                    if (empty == WidgetEmptyState.UNAVAILABLE_SELECTED_COURSE) "Tap to choose a course" else empty.subtitle
+                )
                 return rv
             }
 

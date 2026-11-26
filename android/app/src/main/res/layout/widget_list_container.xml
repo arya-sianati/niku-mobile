@@ -36,6 +36,18 @@
             android:textColor="@color/widget_badge_text"
             android:textSize="11sp"
             android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_config_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Configure widget"
+            android:paddingStart="6dp"
+            android:paddingEnd="2dp"
+            android:paddingVertical="2dp"
+            android:text="⚙"
+            android:textColor="@color/widget_on_surface_muted"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <ListView

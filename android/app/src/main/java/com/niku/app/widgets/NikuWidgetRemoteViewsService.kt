@@ -58,7 +58,7 @@ private class NikuWidgetRemoteViewsFactory(
     override fun onDataSetChanged() {
         val now = System.currentTimeMillis()
         val timeZone = DateMath.defaultTimeZone()
-        val snapshot = WidgetPrefsStore.readSnapshot(context)
+        val snapshot = WidgetPrefsStore.readOrBootstrapSnapshot(context, now)
         val config = WidgetPrefsStore.readConfig(context, appWidgetId, kind)
 
         rows = when (kind) {
