@@ -194,6 +194,29 @@ public struct MainTabView: View {
         .onOpenURL { url in
             handleIncomingDeepLink(url.absoluteString)
         }
+        #if os(iOS)
+        .onAppear {
+            #if canImport(UserNotifications)
+            let adapter = UNUserNotificationCenterAdapter(
+                onOpenDeepLink: { deepLink in
+                    handleIncomingDeepLink(deepLink)
+                },
+                onSnoozeTask: { taskId, minutes in
+                    let result = store.snoozeTaskReminder(taskId: taskId, durationMinutes: minutes, now: Date())
+                    if case .scheduled = result {
+                        store.triggerHaptic(.success)
+                    } else {
+                        store.triggerHaptic(.warning)
+                    }
+                }
+            )
+            store.attachNotificationClient(adapter)
+            #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            store.updateTimeZone(.current)
+        }
+        #endif
         #if canImport(CoreSpotlight) && os(iOS)
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             if let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
@@ -222,6 +245,15 @@ public struct MainTabView: View {
             store.closeSearch()
         }
         switch store.resolveDeepLink(identifierOrURL) {
+        case .tab(let tab):
+            selectedTab = tab
+            switch tab {
+            case .home: homePath = NavigationPath()
+            case .courses: coursesPath = NavigationPath()
+            case .planner: plannerPath = NavigationPath()
+            case .updates: updatesPath = NavigationPath()
+            case .settings: settingsPath = NavigationPath()
+            }
         case .route(let tab, let route):
             selectedTab = tab
             switch tab {
@@ -416,6 +448,8 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 CourseCustomizationView(store: store)
             case .reminderPreview:
                 ReminderPreviewView(store: store)
+            case .notificationsSettings:
+                NotificationsSettingsView(store: store)
             case .settingsDestination(let destination):
                 SearchSettingsDestinationView(store: store, destination: destination)
             }

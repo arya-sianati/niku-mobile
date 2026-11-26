@@ -95,78 +95,33 @@ public struct SettingsView: View {
                 Text("Last selected Planner tab (To-Do or Calendar) persists across app launches.")
             }
 
-            // 6. Notifications & Reminders
+            // 6. Notifications, Reminders & Haptics
             Section {
-                Toggle("Enable Notifications", isOn: Binding(
-                    get: { settings.masterEnabled },
-                    set: { enabled in store.updateNotificationSettings { $0.masterEnabled = enabled } }
-                ))
-
-                Group {
-                    Picker("Updates Scope", selection: Binding(
-                        get: { settings.importanceFilter },
-                        set: { filter in store.updateNotificationSettings { $0.importanceFilter = filter } }
-                    )) {
-                        ForEach(NotificationImportanceFilter.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-
-                    Toggle("Deadline Reminders", isOn: Binding(
-                        get: { settings.deadlineRemindersEnabled },
-                        set: { enabled in store.updateNotificationSettings { $0.deadlineRemindersEnabled = enabled } }
-                    ))
-
-                    DatePicker(
-                        "Preferred Reminder Time",
-                        selection: timeBinding(hour: settings.preferredReminderHour, minute: settings.preferredReminderMinute) { h, m in
-                            store.updateNotificationSettings {
-                                $0.preferredReminderHour = h
-                                $0.preferredReminderMinute = m
-                            }
-                        },
-                        displayedComponents: .hourAndMinute
-                    )
-
-                    Toggle("Quiet Hours", isOn: Binding(
-                        get: { settings.quietHoursEnabled },
-                        set: { enabled in store.updateNotificationSettings { $0.quietHoursEnabled = enabled } }
-                    ))
-
-                    if settings.quietHoursEnabled {
-                        DatePicker(
-                            "Quiet Hours Start",
-                            selection: timeBinding(hour: settings.quietHoursStartHour, minute: settings.quietHoursStartMinute) { h, m in
-                                store.updateNotificationSettings {
-                                    $0.quietHoursStartHour = h
-                                    $0.quietHoursStartMinute = m
-                                }
-                            },
-                            displayedComponents: .hourAndMinute
-                        )
-
-                        DatePicker(
-                            "Quiet Hours End",
-                            selection: timeBinding(hour: settings.quietHoursEndHour, minute: settings.quietHoursEndMinute) { h, m in
-                                store.updateNotificationSettings {
-                                    $0.quietHoursEndHour = h
-                                    $0.quietHoursEndMinute = m
-                                }
-                            },
-                            displayedComponents: .hourAndMinute
-                        )
+                NavigationLink(value: AppRoute.notificationsSettings) {
+                    LabeledContent {
+                        Text(settings.masterEnabled ? "On" : "Off")
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label("Notifications & Reminders", systemImage: "bell.badge")
                     }
                 }
-                .disabled(!settings.masterEnabled)
-                .opacity(settings.masterEnabled ? 1.0 : 0.45)
+
+                Toggle(isOn: Binding(
+                    get: { store.persistedState.hapticsEnabled },
+                    set: { enabled in
+                        store.setHapticsEnabled(enabled)
+                    }
+                )) {
+                    Label("Haptic Feedback", systemImage: "iphone.radiowaves.left.and.right")
+                }
 
                 NavigationLink(value: AppRoute.reminderPreview) {
                     Label("Reminder Scheduler Preview", systemImage: "alarm")
                 }
             } header: {
-                Text("Notifications & Reminders")
+                Text("Notifications & Haptics")
             } footer: {
-                Text("Reminders are never scheduled after a deadline and automatically avoid quiet hours (default 10:00 PM – 7:00 AM). Updates tab always starts on Unread on fresh launch.")
+                Text("Configure morning summary, per-type deadline offsets, quiet hours, Lock Screen privacy, and native haptics.")
             }
 
             // 7. Calendar Settings
@@ -238,22 +193,6 @@ public struct SettingsView: View {
                 cacheClearedFeedback = false
             }
         }
-    }
-
-    private func timeBinding(hour: Int, minute: Int, onUpdate: @escaping (Int, Int) -> Void) -> Binding<Date> {
-        Binding<Date>(
-            get: {
-                var comps = store.calendar.dateComponents([.year, .month, .day], from: store.referenceDate)
-                comps.hour = hour
-                comps.minute = minute
-                return store.calendar.date(from: comps) ?? store.referenceDate
-            },
-            set: { newDate in
-                let newHour = store.calendar.component(.hour, from: newDate)
-                let newMinute = store.calendar.component(.minute, from: newDate)
-                onUpdate(newHour, newMinute)
-            }
-        )
     }
 }
 

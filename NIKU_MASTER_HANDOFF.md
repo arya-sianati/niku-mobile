@@ -2,10 +2,10 @@
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `main` (PR #6 merged at `0a9d18d`, approved code commit `53f3598`)  
-> **Milestone Tags:** `v0.2.1-demo` (current `main` milestone) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
+> **Active Branch:** `feature/v0.2.2-advanced-reminders` (branched from `main` @ `8f28c2f`, `v0.2.1-demo`)  
+> **Milestone Tags:** `v0.2.1-demo` (current `main` milestone @ `8f28c2f`) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 25, 2026  
-> **Status:** **v0.2.1 Universal Search & Spotlight Owner-Approved, Merged & Tagged (`v0.2.1-demo`)** (`v0.2.2` not started; offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
+> **Status:** **v0.2.2 Advanced Reminders & Native Haptics Foundation Implemented on `feature/v0.2.2-advanced-reminders` (Pending Owner UI Review)** (`v0.2.1-demo` merged & owner-approved; offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
 
 ---
 
@@ -120,6 +120,8 @@ To safeguard application reliability, user security, and academic integrity, the
 | **Settings: Customization** | Theme (`System`, `Light`, `Dark`), 8 course accent colors, Favorites, Notification/Reminder Preview, Clear Cache, **Device Search Indexing** toggle (`true` by default). | **Fully Implemented** | Device & Automated | Course color changes propagate instantly. Disabling **Device Search Indexing** purges `CoreSpotlight` / `AppSearch` + dynamic shortcuts; re-enabling rebuilds allowlist. Retains legacy `autoHideFinishedClassesToday` toggle. |
 | **Universal Search (`v0.2.1`)** | Scroll-aligned bar -> header icon on Home & Courses; native full-screen overlay (iOS 26+ Liquid Glass / M3 on Android); 7 keyboard-anchored category chips; offline ranking/typo/NL; PDF full-text search & viewer match highlights; Back restoration. | **Fully Implemented** | Physical iPhone + Visible `Niku_Pixel8_API34` + Automated Suites | Pure-Foundation (`Core/Search/`) & Pure-Kotlin (`search/`) engines across 17 authorized types. Enforces `mustPostFirst`, `classStatsPermitted`, and `requiresLockDownBrowser` exclusions. `PDFKit` (iOS) / `pdfbox-android:2.0.27.0` (Android) page jump + Prev/Next (`1 / N`) + `Clear`. |
 | **Device Search (`v0.2.1`)** | iOS private on-device `CoreSpotlight` (`CSSearchableIndex`); Android `androidx.appsearch` (`LocalStorage` + API 31+ `PlatformStorage`) + `ShortcutManagerCompat` dynamic shortcuts; conservative title allowlist & deep-link validation. | **Implemented (Platform Limits Noted)** | Unit Tests & Build (iOS hardware pending) | Never exposes grades, notes, discussion bodies, PDF excerpts, or LockDown exams to OS search. iOS `CoreSpotlight`/`PDFKit` runtime pending physical iPhone; Android launcher-wide AppSearch surfacing depends on OEM launcher support (shortcuts surface on API 25+). |
+| **Advanced Reminders (`v0.2.2`)** | Morning summary (`8:00 AM`, 14-day iOS horizon / Android rolling daily summary), per-type offsets (`2h`/`24h`/`7d`), optional class reminders (off), `22:00–07:00` quiet hours & DST, `(dueAt, fireAt)` grouping, completion suppression, snooze (`15m`/`30m`/`1h` `< dueAt` + revalidation), Lock Screen privacy (`true`), per-course mute & task overrides, `View activity`/`Snooze`/`Dismiss` actions, synthetic update delivery without historical replay, dedicated Settings subpage. | **Implemented (Pending UI Review)** | Automated Fake-Clock Tests & Native Builds | `ReminderEngine.swift` (`ReconciliationCoordinator` actor+generation serialization & `UNUserNotificationCenter` via `NotificationCenterAdapter.swift`) & `ReminderScheduler.kt` (`AlarmManager`/`NotificationManagerCompat` + `ReminderBroadcastReceiver.kt` delivery-time state validation); 25 iOS / 26 Android deterministic fake-clock tests. |
+| **Native Haptics Foundation (`v0.2.2`)** | Semantic `Selection`, `Light interaction`, `Success`, `Warning`, `Error` events gated by persistent `Haptic Feedback` toggle (`true` default). | **Implemented (Pending UI Review)** | Unit Tests & Native Builds | `HapticManager.swift` (`UIKitHapticDriver` / `NoOpHapticDriver`) & `HapticManager.kt`. Future screen integration candidates (completion toggle, pull-to-refresh, search filter, calendar day, viewer snap) deferred without modifying unrelated screens. |
 | **Telegram Minimized Dock** | Floating capsule above tab bar; **unlimited logical sessions** (`ViewerStackState` / `ViewerSessionManager`) with bounded rendering engines. | **Fully Implemented** | Device & Automated | Max 2 retained WebViews, eager iOS `AVPlayer` teardown, Android 4-page PDF bitmap reference cap. |
 | **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`; blocked pending UCM IT authorization. |
 
@@ -231,7 +233,7 @@ During development, several UI implementations were evaluated and explicitly **r
 
 ```
 /home/arya/projects/niku-mobile/
-├── .git/                                # Git repository (feature/v0.2.1-universal-search; main @ 18da17a; tag: v0.1.0-demo @ ec5b5ae)
+├── .git/                                # Git repository (feature/v0.2.2-advanced-reminders; main @ 8f28c2f v0.2.1-demo; v0.1.0-demo @ ec5b5ae)
 ├── env.sh                               # Unified environment activation script
 ├── README.md                            # Project overview, UI baseline & quickstart
 ├── NIKU_MASTER_HANDOFF.md               # Generated master specification & handoff document
@@ -256,8 +258,12 @@ During development, several UI implementations were evaluated and explicitly **r
 │           │       │   ├── BrightspaceDropboxApi.kt         # Simulated Brightspace submission payload structures
 │           │       │   ├── DemoAcademicRepository.kt        # Synthetic UCM student dataset (4 Fall + 2 Spring)
 │           │       │   ├── PersistenceStore.kt              # SharedPreferences store ("niku_app_state")
-│           │       │   ├── PersistedStateCodec.kt           # JSON codec wrapper for PersistedAppState
-│           │       │   └── ReminderScheduler.kt             # Quiet-hours-aware deadline reminder planner
+│           │       │   ├── PersistedStateCodec.kt           # JSON codec wrapper for PersistedAppState (v0.2.1 migration)
+│           │       │   └── ReminderScheduler.kt             # v0.2.2 pure-Kotlin reminder scheduling, quiet hours, grouping & snooze
+│           │       ├── platform/                            # v0.2.2 Android Notification & Haptic Platform Adapters
+│           │       │   ├── HapticManager.kt                 # Semantic haptics gated by PersistedAppState.hapticsEnabled
+│           │       │   ├── ReminderNotificationManager.kt   # Channels, Lock Screen redaction, actions & AlarmManager scheduling
+│           │       │   └── ReminderBroadcastReceiver.kt     # Alarm delivery, View/Snooze/Dismiss actions & timezone/boot reconcile
 │           │       ├── search/                              # v0.2.1 Universal Search, PDFBox & AppSearch/Shortcuts
 │           │       │   ├── SearchModels.kt                  # SearchCategory (7), SearchEntityKind (17), PdfWordBox, Allowlist
 │           │       │   ├── SearchNormalizer.kt              # NFD diacritic folding & bidirectional course-code tokenization
@@ -282,13 +288,14 @@ During development, several UI implementations were evaluated and explicitly **r
 │           │           ├── components/                      # CommonComponents.kt, ReminderPreviewSheet.kt, SearchUiComponents.kt
 │           │           ├── screens/                         # Home, Courses, SearchScreen, CourseDetail (+5 tabs),
 │           │           │                                    # Announcements, Discussions (iterative DiscussionTreeBuilder),
-│           │           │                                    # Planner, Updates, Settings, TaskDetail
+│           │           │                                    # Planner, Updates, Settings, NotificationsSettingsScreen, TaskDetail
 │           │           └── viewers/                         # ViewerOverlay.kt, PdfViewerContent.kt (match bar + Canvas boxes,
 │           │                                                # BoundedPdfPageCache=4), PdfDemoGenerator.kt, VideoViewerContent.kt,
 │           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
 │           │                                                # DocumentViewerContent.kt
-│           └── test/java/com/niku/app/                      # 121 JUnit tests across 12 test files:
+│           └── test/java/com/niku/app/                      # 147 JUnit tests across 13 test files:
 │               ├── AcademicDataTest.kt (5)
+│               ├── AdvancedRemindersV022Test.kt (26)        # v0.2.2 deterministic fake-clock, delivery validation, migration & haptics tests
 │               ├── CourseDetailsAndMoreTest.kt (14)
 │               ├── Phase110Test.kt (3)
 │               ├── Phase17AndroidTest.kt (9)
@@ -318,6 +325,8 @@ During development, several UI implementations were evaluated and explicitly **r
 │   │   │   ├── PlannerCalendarLogic.swift # Single-pass O(N) week day index & To-Do bucketing
 │   │   │   ├── CourseGradesLogic.swift  # Weighted grade math, 7 CourseActivityFilter cases & stats
 │   │   │   ├── UpdatesReminderLogic.swift # Quiet hours & notification grouping
+│   │   │   ├── ReminderEngine.swift       # v0.2.2 pure-Foundation scheduling, quiet hours, grouping & snooze
+│   │   │   ├── HapticManager.swift        # v0.2.2 semantic haptics (UIKitHapticDriver / Linux NoOpHapticDriver)
 │   │   │   └── Search/                  # v0.2.1 Pure-Foundation Search Engine
 │   │   │       ├── SearchModels.swift   # SearchCategory (7), SearchResult, SearchSessionState
 │   │   │       ├── TextNormalizer.swift # NFD folding & bidirectional course-code tokenization
@@ -328,9 +337,10 @@ During development, several UI implementations were evaluated and explicitly **r
 │   │   │       ├── PdfTextIndex.swift   # Disk-validated PDF text index outside Caches
 │   │   │       ├── SpotlightAllowlist.swift # Conservative Spotlight allowlist & DeepLinkValidator
 │   │   │       └── SearchEngine.swift   # 17-type search, security gates & 0-courses filtering
-│   │   ├── Platform/                    # v0.2.1 iOS Platform Adapters (#if canImport(...) && os(iOS))
+│   │   ├── Platform/                    # v0.2.1/v0.2.2 iOS Platform Adapters (#if canImport(...) && os(iOS))
 │   │   │   ├── PdfTextExtractor.swift   # PDFKit text extraction & encrypted/no-text detection
-│   │   │   └── SpotlightIndexer.swift   # CoreSpotlight (CSSearchableIndex) rebuild & purgeAll
+│   │   │   ├── SpotlightIndexer.swift   # CoreSpotlight (CSSearchableIndex) rebuild & purgeAll
+│   │   │   └── NotificationCenterAdapter.swift # v0.2.2 UNUserNotificationCenter, categories, privacy & delegate
 │   │   └── UI/
 │   │       ├── MainTabView.swift        # Native TabView host, ZStack Search overlay & deep-link handlers
 │   │       ├── NavigationRouter.swift   # Tab routing & navigation state
@@ -349,9 +359,10 @@ During development, several UI implementations were evaluated and explicitly **r
 │   │       ├── PlannerView.swift        # To-Do, -12...12 week strip & 2-section Calendar
 │   │       ├── AgendaSheets.swift       # New personal task & external event sheets
 │   │       ├── UpdatesView.swift        # Grouped notification center
-│   │       ├── SettingsView.swift       # Preferences, course colors, Device Search Indexing & cache clear
+│   │       ├── SettingsView.swift       # Preferences, course colors, Device Search Indexing, Haptic Feedback & cache clear
+│   │       ├── NotificationsSettingsView.swift # v0.2.2 dedicated Notifications & Reminders subpage
 │   │       ├── ReminderPreviewView.swift # Reminder schedule inspection sheet
-│   │       ├── TaskDetailView.swift     # Task details, submission & manual completion
+│   │       ├── TaskDetailView.swift     # Task details, submission, manual completion & Reminder Override/Snooze
 │   │       ├── TaskSubmissionComponents.swift # Attachment preview & submission controls
 │   │       ├── Search/                  # v0.2.1 Search SwiftUI Views
 │   │       │   ├── SearchEntryBar.swift # SearchScrollProbe, SearchEntryBar & CompactSearchToolbarButton
@@ -364,7 +375,8 @@ During development, several UI implementations were evaluated and explicitly **r
 │   │           └── DemoMediaCacheService.swift   # Slide & video disk cache
 │   └── Tests/NikuTests/
 │       ├── NikuTests.swift              # 15 @Suites, 97 @Tests (91 run on Linux; 6 #if os(iOS) runtime tests)
-│       └── UniversalSearchTests.swift   # 1 @Suite, 11 @Tests (v0.2.1 Universal Search & Spotlight)
+│       ├── UniversalSearchTests.swift   # 1 @Suite, 14 @Tests (v0.2.1 Universal Search & Spotlight)
+│       └── AdvancedRemindersTests.swift # 1 @Suite, 25 @Tests (v0.2.2 deterministic fake-clock, serialization & haptics tests)
 ├── docs/                                # 16 technical specifications, audits, demo docs & screenshots/
 │   ├── NIKU_V0.2_MASTER_PRODUCT_SPEC.md # Approved v0.2.1–v0.2.6 product specification & evidence standard
 │   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
@@ -574,7 +586,7 @@ adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
 source env.sh
 cd /home/arya/projects/niku-mobile/ios
 
-# Run Linux Swift unit tests (105 Foundation/Core tests across 16 suites; 6 #if os(iOS) tests excluded on Linux):
+# Run Linux Swift unit tests (130 Foundation/Core tests across 17 suites; 6 #if os(iOS) tests excluded on Linux):
 swift test
 
 # Build native Mach-O application bundle (compiles full iOS target including #if os(iOS) tests):
@@ -646,49 +658,43 @@ cd ios && xtool dev --usb
   - **Search Core & Native UX:** 7 keyboard-anchored category chips (`All`..`More`) above the keyboard (iOS 26+ Liquid Glass capsule with `.regularMaterial` fallback + `ContentUnavailableView`; Android M3 `FilterChip` strip + `surfaceContainerHigh` search bar + `BackHandler`), NFD/course-code normalization, bounded OSA/Damerau-Levenshtein typo tolerance, deterministic local-timezone NL parsing, 6-tier ranking with `-35` discussion penalty under `All`, Recent Searches/Opened (`<=10`) + `Clear History`, and content-first auto-hiding PDF/Document/Web/Video viewers with native Share Sheets (`UIActivityViewController` / Android `Intent.ACTION_SEND`), floating page counters, and Telegram-style minimized bars.
   - **PDF Full-Text Search & Viewer Highlighting:** `PDFKit` (`PdfTextExtractor.swift`) on iOS and `com.tom-roush:pdfbox-android:2.0.27.0` (`PdfBoxTextExtractor.kt` with `CoordinateTextStripper` word-level `PdfWordBox` bounds, `INDEX_SCHEMA_VERSION = 2`) on Android, exact multi-page occurrence parity (`1 / N` Prev/Next bar + `Clear`), and cache invalidation on `Clear Cache` or file eviction.
   - **Privacy & Native Device Search:** Enforces `mustPostFirst`, `classStatsPermitted`, and `requiresLockDownBrowser` exclusions; iOS private `CoreSpotlight` (`CSSearchableIndex`) + deep-link validation; Android `androidx.appsearch:1.1.0-alpha03` (`LocalStorage` + guarded API 31+ `PlatformStorage`) + `ShortcutManagerCompat` dynamic shortcuts + `singleTop`/`onNewIntent` URI validation; `Settings -> Device Search Indexing` toggle (default `true`).
+  - **Stage Closure (`v0.2.1-demo`, Nov 25, 2026):** Owner-approved at `53f3598` on physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator, merged via PR #6 (`0a9d18d`), and tagged `v0.2.1-demo` (`8f28c2f`).
+
+### Phase 5: v0.2.2 — Advanced Reminders & Native Haptics Foundation (`feature/v0.2.2-advanced-reminders`)
+- **v0.2.2 Advanced Reminders & Native Haptics (Nov 25, 2026, `feature/v0.2.2-advanced-reminders`):** Implemented cross-platform local notification scheduling, reconciliation, Settings UI, and semantic haptics per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
+  - **Core Scheduling, Serialization & Reliability (`ReminderEngine.swift` / `ReminderScheduler.kt`):** Morning Academic Summary (default `8:00 AM`, 14-day iOS horizon / Android rolling daily summary, overdue/today/7d, suppressed when 0), per-activity-type offsets (`assignment`/`discussion` `2h`, `quiz` `24h`/`2h`, `exam`/`project` `7d`/`24h`/`2h` + `isImportant`), optional class reminders (off by default, `15m`), `22:00–07:00` quiet hours shifting (`quietStart - 5m`, skipping `<= now` or `>= dueAt`) & DST/timezone safety, simultaneous `(dueAt, fireAt)` grouping, completion suppression (manual vs Brightspace without mutating official status), snooze validation & revalidation (`15m`/`30m`/`1h` strictly `< dueAt`, outside quiet hours, and dropped if completed/muted), Lock Screen privacy redaction (`hideSensitiveLockScreenDetails = true`), 60-request iOS chronological cap, `ReconciliationCoordinator` actor+generation serialization preventing stale async restores, and synthetic update delivery without historical catalog replay.
+  - **Platform Adapters & UI:** `NotificationCenterAdapter.swift` (`UNUserNotificationCenter` categories `VIEW_ACTIVITY`, `SNOOZE_15M`, `SNOOZE_30M`, `SNOOZE_1H`, `DISMISS_REMINDER` + badge sync) on iOS; `ReminderNotificationManager.kt` + `ReminderBroadcastReceiver.kt` (`AlarmManager` + delivery-time state validation + channels + `TIMEZONE_CHANGED`/`BOOT_COMPLETED`/`MY_PACKAGE_REPLACED` reconciliation) on Android; dedicated `NotificationsSettingsView.swift` / `NotificationsSettingsScreen.kt` subpage, `TaskDetail` Reminder Override + Snooze, and backward-compatible v0.2.1 JSON migration.
+  - **Native Haptics Foundation (`HapticManager.swift` / `HapticManager.kt`):** Semantic `Selection`, `Light interaction`, `Success`, `Warning`, and `Error` haptics gated by persistent `Haptic Feedback` toggle (`hapticsEnabled = true` default) in Settings; future screen-level haptic candidates documented without modifying unrelated screens.
 
 
-## 7. Current Verified State (`v0.2.1` on `feature/v0.2.1-universal-search` + `v0.1.0-demo` Baseline)
+## 7. Current Verified State (`v0.2.2` on `feature/v0.2.2-advanced-reminders` + `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 
 ### 7.1 Verified Git Branch, Base & Tag Status
-- **Active Branch (`v0.2.1`):** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`).
-- **Baseline Release (`v0.1.0-demo`):** Annotated Git tag `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (`Merge pull request #5 from arya-sianati/ui-modern-headers-and-activity-filter`) remains intact on `main` (`stash@{0}` local backup also intact).
+- **Active Branch (`v0.2.2`):** `feature/v0.2.2-advanced-reminders` (branched from `main` @ `8f28c2f`, `v0.2.1-demo`; pending owner UI review).
+- **Previous Milestones:** `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
 
 ---
 
-### 7.2 `v0.2.1` Build, Test & Emulator Verification Results (`feature/v0.2.1-universal-search`)
+### 7.2 `v0.2.2` Build & Test Verification Results (`feature/v0.2.2-advanced-reminders`)
 
 All commands below were executed sequentially after the final code edits under `source env.sh`:
 
-#### 1. Android Unit Tests & Debug APK (`./gradlew test --rerun-tasks assembleDebug --rerun-tasks`)
-- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew test --rerun-tasks assembleDebug --rerun-tasks`
-- **Exit Code:** `0` (`BUILD SUCCESSFUL` in `58s`, `65` tasks executed, **0 Kotlin warnings**, `0` errors)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **121 Debug tests + 121 Release tests across 12 suites passed, 0 failures, 0 errors, 0 skipped**:
-  - `com.niku.app.AcademicDataTest`: `5` tests
-  - `com.niku.app.CourseDetailsAndMoreTest`: `14` tests
-  - `com.niku.app.Phase110Test`: `3` tests
-  - `com.niku.app.Phase17AndroidTest`: `9` tests
-  - `com.niku.app.Phase18AndroidTest`: `15` tests
-  - `com.niku.app.Phase2b23AlgorithmicOptimizationTest`: `20` tests
-  - `com.niku.app.Phase2b2PersistenceTest`: `8` tests
-  - `com.niku.app.Phase2b2ViewerLifecycleTest`: `15` tests
-  - `com.niku.app.PlannerAndCalendarTest`: `9` tests
-  - `com.niku.app.UniversalSearchTest`: `15` tests (`v0.2.1` search core, privacy/LockDown exclusions, PDF parity `3 == 3`, deep links, Spotlight/AppSearch allowlist, serialized `DeviceSearchSyncCoordinator` stale removal & opt-out race guard)
-  - `com.niku.app.UpdatesAndReminderTest`: `2` tests
-  - `com.niku.app.ViewerSessionAndCacheTest`: `6` tests
-- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
-- **Live Emulator Verification (`Niku_Pixel8_API34`, API 34):** Verified Light & Dark UI across Home/Courses search entry (top & scrolled), Recent Searches/Opened, `cs4120` ranking, Courses multi-select & `0 courses selected` banner, `eigenvalues` PDF search (`Page 1`, `3 matches`) -> viewer (`1 / 3` parity, tight word-level highlight boxes, Next), Back restoration, and untouched `Updates`/`Planner`.
-
-#### 2. iOS Linux Swift Unit Tests (`swift test`)
+#### 1. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
-- **Exit Code:** `0` (`1.719s` on `x86_64-unknown-linux-gnu`)
-- **Result:** **105 tests across 16 suites passed, 0 failures** (`91` baseline tests across `15` `@Suite`s in `NikuTests.swift` + `14` new `@Test` cases in `UniversalSearchTests.swift`, including serialized `SpotlightSyncCoordinator` opt-out ordering & item-removal tests).
-- **Platform-Gated Tests & Adapters (`#if os(iOS)`):** The **6** `#if os(iOS)` `ViewerManager` lifecycle tests in `NikuTests.swift` and the iOS-only `PDFKit` (`PdfTextExtractor.swift`) and `CoreSpotlight` (`SpotlightIndexer.swift`) adapters compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but remain unexecuted on Linux pending physical iOS hardware or an iOS Simulator.
+- **Exit Code:** `0` (`3.482s`, `x86_64-unknown-linux-gnu`)
+- **Result:** **130 tests across 17 suites passed, 0 failures** (`105` baseline across `16` suites + `25` deterministic fake-clock `v0.2.2` tests in `AdvancedRemindersTests.swift`).
+- **Platform-Gated Tests & Adapters (`#if os(iOS)`):** `NotificationCenterAdapter.swift` (`UNUserNotificationCenter`), `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but remain unexecuted on Linux pending physical iOS hardware or an iOS Simulator.
 
-#### 3. iOS Native Mach-O Build (`xtool dev build`)
+#### 2. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (`1.62s` build complete, `0` errors, `0` warnings)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**15M**).
+- **Exit Code:** `0` (**Build complete! (23.17 secs)**, `0` errors)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**17M** bundle; `Niku` Mach-O binary **16M**).
+
+#### 3. Android Unit Tests & Debug APK (`./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`)
+- **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`
+- **Exit Code:** `0` (`BUILD SUCCESSFUL in 26s`, `0` failures, `0` errors, `0` skipped)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **147 Debug tests + 147 Release tests across 13 suites passed, 0 failures, 0 errors, 0 skipped** (`121` baseline across `12` suites + `26` deterministic fake-clock `v0.2.2` tests in `AdvancedRemindersV022Test.kt`).
+- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
 
 ---
 
@@ -789,9 +795,10 @@ All contributors and incoming AI agents must uphold the following rules on `main
 
 ## 11. Stage Closure, Known Limitations & Next Stage Readiness
 
-### 11.1 Milestone & Baseline Summary (`v0.2.1` on `v0.1.0-demo` Baseline)
+### 11.1 Milestone & Baseline Summary (`v0.2.2` Pending Review on `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 - **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
-- **`v0.2.1-demo` Universal Search & Spotlight (Merged into `main` via PR #6, Approved at `53f3598`):** Adds native cross-platform offline search, PDF full-text extraction/highlighting, content-first viewers (native iOS `.pageSheet` with synchronized black-backdrop scale/corner depth + Liquid Glass; Android Material 3), and privacy-gated serialized device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), passing **121** Android Debug/Release unit tests (`12` suites), **105** Linux Swift tests (`16` suites), both native builds, and **owner manual verification on both physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator**. (`v0.2.2` not started.)
+- **`v0.2.1-demo` Universal Search & Spotlight (Merged into `main` via PR #6, Approved at `53f3598`, Tagged `8f28c2f`):** Native cross-platform offline search, PDF full-text extraction/highlighting, content-first viewers, and privacy-gated device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), owner-verified on physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator.
+- **`v0.2.2` Advanced Reminders & Native Haptics Foundation (`feature/v0.2.2-advanced-reminders`, Pending Owner UI Review):** Local scheduling & reconciliation (`ReminderEngine.swift` / `ReminderScheduler.kt` with `ReconciliationCoordinator` actor+generation serialization, 14-day iOS morning summary horizon / Android rolling daily summary, snooze revalidation, and synthetic update delivery without historical replay), platform notification adapters (`NotificationCenterAdapter.swift` / `ReminderNotificationManager.kt` + `ReminderBroadcastReceiver.kt` delivery-time state validation), `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override + Snooze, and semantic `HapticManager` (`hapticsEnabled = true`), verified with **130** Linux Swift tests (`17` suites), `Niku.app` (**17M**, `23.17s`), **147** Android Debug/Release tests (`13` suites), and `app-debug.apk` (**33M**, `26s`).
 
 ---
 
@@ -808,6 +815,11 @@ The following limitations and deferred technical debt are explicitly recorded (a
    - Per PR #5 (`8b15386`), iOS `PlannerView.swift` and `UpdatesView.swift` temporarily retain `.navigationBarTitleDisplayMode(.inline)` with `.ultraThinMaterial` segmented headers. Collapsible large-title / frosted header alignment with `HomeView` is deferred to a future UI pass.
 5. **Outstanding Formal Quantitative Hardware Profiling:**
    - Formal quantitative hardware profiling (`dumpsys gfxinfo` / Perfetto frame-time captures on Android hardware/emulator and Xcode Instruments / live Jetsam memory profiling on iOS) has **not** been re-executed on the current codebase. Section 8 metrics reflect Phase 2B.1 emulator baselines and Phase 2B.2.1–2B.2.3 unit/microbenchmark measurements.
+6. **Reminder Platform Constraints (`v0.2.2`):**
+   - **No Unsupported Background Execution:** Neither platform runs silent background polling; reminder delivery relies on OS-scheduled local notifications (`UNUserNotificationCenter` / `AlarmManager`) plus foreground/lifecycle reconciliation.
+   - **iOS 60-Request Cap & Bounded Horizon:** `UNUserNotificationCenter` enforces a 64-pending-request OS limit; Niku enforces a 60-request chronological cap and a 14-day bounded Morning Academic Summary horizon.
+   - **Android `AlarmManager` Doze & Reboot Limits:** Alarm delivery is subject to Android Doze/app-standby buckets and OEM battery optimizations; `ReminderBroadcastReceiver` re-reconciles schedules on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, and `TIMEZONE_CHANGED`.
+   - **Unread Badge Platform Support:** iOS updates the app icon badge via `UNUserNotificationCenter.setBadgeCount`; Android app icon badge/dot surfacing depends on OEM launcher support and active notification channels rather than a universal numeric badge API.
 
 ---
 
@@ -850,8 +862,8 @@ While the offline architecture and Demo Mode (`v0.1.0-demo`) are complete, the f
 
 ### 13.1 Repository Summary
 - **Workspace:** `/home/arya/projects/niku-mobile`
-- **Active Git Branch:** `feature/v0.2.1-universal-search` (branched from `main` @ `18da17a`)
-- **Baseline Release Tag:** `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
+- **Active Git Branch:** `feature/v0.2.2-advanced-reminders` (branched from `main` @ `8f28c2f`, `v0.2.1-demo`)
+- **Baseline Release Tags:** `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
 - **Package / Application ID:** `com.niku.app`
 
 ### 13.2 Key File & Artifact Locations
@@ -861,12 +873,12 @@ While the offline architecture and Demo Mode (`v0.1.0-demo`) are complete, the f
 - **Build Results:** [`/home/arya/projects/niku-mobile/docs/BUILD_RESULTS.md`](docs/BUILD_RESULTS.md)
 - **Performance Baseline:** [`/home/arya/projects/niku-mobile/docs/PERFORMANCE_BASELINE.md`](docs/PERFORMANCE_BASELINE.md)
 - **UCM Authorization Package:** [`/home/arya/projects/niku-mobile/docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md`](docs/UCM_INSTITUTIONAL_AUTHORIZATION_PACKAGE.md)
-- **Android State Holder & Search:** [`NikuStateHolder.kt`](android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt), [`NikuSearchEngine.kt`](android/app/src/main/java/com/niku/app/search/NikuSearchEngine.kt), [`NikuAppSearchManager.kt`](android/app/src/main/java/com/niku/app/search/NikuAppSearchManager.kt)
+- **Android State Holder, Search & Reminders:** [`NikuStateHolder.kt`](android/app/src/main/java/com/niku/app/state/NikuStateHolder.kt), [`NikuSearchEngine.kt`](android/app/src/main/java/com/niku/app/search/NikuSearchEngine.kt), [`NikuAppSearchManager.kt`](android/app/src/main/java/com/niku/app/search/NikuAppSearchManager.kt), [`ReminderScheduler.kt`](android/app/src/main/java/com/niku/app/data/ReminderScheduler.kt), [`HapticManager.kt`](android/app/src/main/java/com/niku/app/platform/HapticManager.kt), [`ReminderNotificationManager.kt`](android/app/src/main/java/com/niku/app/platform/ReminderNotificationManager.kt), [`ReminderBroadcastReceiver.kt`](android/app/src/main/java/com/niku/app/platform/ReminderBroadcastReceiver.kt), [`NotificationsSettingsScreen.kt`](android/app/src/main/java/com/niku/app/ui/screens/NotificationsSettingsScreen.kt)
 - **Android WebView Pool & PDF Viewer:** [`WebViewPool.kt`](android/app/src/main/java/com/niku/app/ui/viewers/WebViewPool.kt), [`PdfViewerContent.kt`](android/app/src/main/java/com/niku/app/ui/viewers/PdfViewerContent.kt)
-- **iOS Store & Search Engine:** [`NikuStore.swift`](ios/Sources/Niku/Core/NikuStore.swift), [`SearchEngine.swift`](ios/Sources/Niku/Core/Search/SearchEngine.swift), [`SpotlightIndexer.swift`](ios/Sources/Niku/Platform/SpotlightIndexer.swift)
+- **iOS Store, Search & Reminders:** [`NikuStore.swift`](ios/Sources/Niku/Core/NikuStore.swift), [`SearchEngine.swift`](ios/Sources/Niku/Core/Search/SearchEngine.swift), [`SpotlightIndexer.swift`](ios/Sources/Niku/Platform/SpotlightIndexer.swift), [`ReminderEngine.swift`](ios/Sources/Niku/Core/ReminderEngine.swift), [`HapticManager.swift`](ios/Sources/Niku/Core/HapticManager.swift), [`NotificationCenterAdapter.swift`](ios/Sources/Niku/Platform/NotificationCenterAdapter.swift), [`NotificationsSettingsView.swift`](ios/Sources/Niku/UI/NotificationsSettingsView.swift)
 - **iOS Viewer Stack & Presenter:** [`ViewerManager.swift`](ios/Sources/Niku/Core/ViewerManager.swift), [`UnifiedViewerPresenter.swift`](ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift)
-- **Android Debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (`33M` / `33,672,523` bytes)
-- **iOS App Bundle:** `ios/xtool/Niku.app` (`15M` / `15,695,543` bytes total; Mach-O arm64 binary `15,376,952` bytes)
+- **Android Debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (`33M`)
+- **iOS App Bundle:** `ios/xtool/Niku.app` (`17M` bundle; Mach-O arm64 binary `16M`)
 
 ### 13.3 Compact Technical Glossary
 - **Valence API:** D2L Brightspace's RESTful web API for learning management data exchange.
@@ -883,13 +895,13 @@ While the offline architecture and Demo Mode (`v0.1.0-demo`) are complete, the f
 | Document Domain | Coverage Level | Evidence & Verification Source |
 | :--- | :---: | :--- |
 | **Project Identity & Governance** | **Verified** | `InstitutionConfig.swift`, `InstitutionConfig.kt`, `README.md`, UCM docs |
-| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, and `v0.2.1` Universal Search & Spotlight |
-| **UI Baseline & PR #5 + v0.2.1 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `Planner*`/`Updates*` untouched |
-| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `Core/Search/`, `Platform/`, `com.niku.app.search`, `DiscussionTreeBuilder`, viewers |
+| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, and `v0.2.2` Advanced Reminders & Native Haptics |
+| **UI Baseline & PR #5 + v0.2.1/v0.2.2 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `TaskDetail` |
+| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `NotificationCenterAdapter.swift`, `ReminderNotificationManager.kt` |
 | **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
-| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`) / `18da17a` + `feature/v0.2.1-universal-search` |
-| **Current Build & Test State** | **Verified** | Android `121/12` suites (`./gradlew test`), `app-debug.apk` (`33M`), API 34 Light/Dark emulator; iOS `105/16` suites (`swift test`) + `xtool dev build` (`Niku.app` `15M`) |
-| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS hardware `CoreSpotlight`/`PDFKit` & Android OEM launcher caveats explicitly noted |
+| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), and `feature/v0.2.2-advanced-reminders` |
+| **Current Build & Test State** | **Verified** | iOS `130/17` suites (`swift test`) + `xtool dev build` (`Niku.app` `17M`, `23.17s`); Android `147/13` suites (`testDebugUnitTest` & `testReleaseUnitTest`), `app-debug.apk` (`33M`, `26s`) |
+| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, pending `v0.2.2` owner UI review & `#if os(iOS)` Linux execution caveats explicitly noted |
 
 ---
-**END OF MASTER HANDOFF SPECIFICATION — `v0.2.1` UNIVERSAL SEARCH & SPOTLIGHT (`v0.1.0-demo` BASELINE PRESERVED)**
+**END OF MASTER HANDOFF SPECIFICATION — `v0.2.2` ADVANCED REMINDERS (`v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**

@@ -1,6 +1,6 @@
 # Niku v0.2 — Master Product Specification
 
-**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved at `53f3598`, merged via PR #6 into `main`, and tagged `v0.2.1-demo`. Milestones `v0.2.2`–`v0.2.6` are approved product scope (implementation not started).  
+**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved at `53f3598`, merged via PR #6 into `main`, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) is implemented on `feature/v0.2.2-advanced-reminders`, pending owner UI review. Milestones `v0.2.3`–`v0.2.6` are approved product scope (implementation not started).  
 **Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` merged into `main` from PR #6 (`53f359892da849b9904551381503bac563e5e2f1`).  
 **Repository:** `arya-sianati/niku-mobile`  
 **Target:** Native iOS and Android, UCM-first, offline Demo Mode.  
@@ -69,6 +69,8 @@ Implement one milestone at a time; use parallel platform agents within a milesto
 
 ## 3. v0.2.2 — Advanced Reminders
 
+**Status:** Implemented on `feature/v0.2.2-advanced-reminders`, pending owner UI review.
+
 Extend existing reminder engine/settings; do not rebuild unnecessarily. Local scheduling only in demo; incoming live announcements/grades/deadline changes need future authorized data. No push service or polling Brightspace.
 
 ### Behavior and defaults
@@ -84,6 +86,11 @@ Extend existing reminder engine/settings; do not rebuild unnecessarily. Local sc
 Dedicated native Notifications & Reminders subpage: master toggle; daily summary enable/time; deadline reminder enable; expandable per-type subpages with add/remove/edit offsets and visible summary; grouped reminders toggle; individual activity override entry; academic updates (grades/feedback, announcements, course content, importance); per-course preferences/mute; quiet hours time picker; privacy; OS permission status/link to settings; preserve useful schedule preview. Disabled master disables dependent actions. Preserve existing preferences via migration and avoid overwhelming root Settings. Equivalent functionality iOS and Android, not identical system styles.
 
 Acceptance: fake-clock tests for completion, quiet hours, DST, past deadlines, equal due grouping, duplicates, changes, snooze, muted courses and permissions; real local notifications where possible. Preserve baseline task/planner behavior. No promise of exact delivery under OS restrictions.
+
+### Native Haptics Foundation & Future Candidates
+
+- **Implemented Foundation (`v0.2.2`):** Semantic haptic events (`Selection`, `Light interaction`, `Success`, `Warning`, `Error`) implemented via `HapticManager.swift` (`UIKitHapticDriver` on iOS, `NoOpHapticDriver` on Linux) and `HapticManager.kt` on Android, gated by a persistent **Haptic Feedback** toggle in Settings (`hapticsEnabled`, default `true`).
+- **Future Integration Candidates (deferred without modifying unrelated existing screens in `v0.2.2`):** Task completion toggle feedback, pull-to-refresh threshold feedback, search filter selection, calendar day selection, and viewer gesture snap.
 
 ## 4. v0.2.3 — Home & Lock Screen Widgets
 

@@ -21,6 +21,7 @@ import androidx.lifecycle.viewModelScope
 import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.SharedPreferencesPersistenceStore
 import com.niku.app.model.AppearanceMode
+import com.niku.app.platform.ReminderNotificationManager
 import com.niku.app.search.NikuAppSearchManager
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.NikuApp
@@ -33,7 +34,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class NikuActivityViewModel(application: Application) : AndroidViewModel(application) {
-    val state = NikuStateHolder(
+    val state: NikuStateHolder = NikuStateHolder(
         dataProvider = DemoAcademicRepository(),
         persistenceStore = SharedPreferencesPersistenceStore(application),
         coroutineScope = viewModelScope,
@@ -47,8 +48,33 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
                     enabled = enabled
                 )
             }
+        },
+        onRemindersReconciled = { schedule ->
+            ReminderNotificationManager.syncScheduledAlarms(
+                context = application,
+                schedule = schedule,
+                settings = state.persisted.notificationSettings
+            )
+        },
+        onAcademicUpdatesToDeliver = { deliveries ->
+            deliveries.forEach { delivery ->
+                ReminderNotificationManager.postAcademicUpdate(
+                    context = application,
+                    spec = delivery,
+                    settings = state.persisted.notificationSettings
+                )
+            }
         }
     )
+
+    init {
+        ReminderNotificationManager.ensureChannels(application)
+        ReminderNotificationManager.syncScheduledAlarms(
+            context = application,
+            schedule = state.reconcileReminders(),
+            settings = state.persisted.notificationSettings
+        )
+    }
 
     override fun onCleared() {
         super.onCleared()
@@ -140,6 +166,10 @@ class MainActivity : ComponentActivity() {
             if (!uri.isNullOrBlank()) {
                 viewModel.state.handleExternalSearchUri(uri)
             }
+        }
+        val notifRoute = intent.getStringExtra(ReminderNotificationManager.EXTRA_NOTIFICATION_ROUTE)
+        if (!notifRoute.isNullOrBlank()) {
+            viewModel.state.handleNotificationDeepLinkRoute(notifRoute)
         }
     }
 

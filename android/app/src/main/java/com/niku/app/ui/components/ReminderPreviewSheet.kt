@@ -75,9 +75,12 @@ fun ReminderScheduleSheet(
                     )
                     Text(
                         text = buildString {
-                            append("Preferred: ${DateMath.formatTime(settings.preferredReminderHour, settings.preferredReminderMinute)}")
+                            append("Summary: ${DateMath.formatTime(settings.morningSummaryHour, settings.morningSummaryMinute)}")
                             if (settings.quietHoursEnabled) {
                                 append(" • Quiet: ${DateMath.formatTime(settings.quietHoursStartHour, settings.quietHoursStartMinute)}–${DateMath.formatTime(settings.quietHoursEndHour, settings.quietHoursEndMinute)}")
+                            }
+                            if (settings.hideSensitiveLockScreenDetails) {
+                                append(" • Lock Screen Private")
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -238,6 +241,11 @@ fun DemoReminderPreviewDialog(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+                Text(
+                    text = "Lock Screen preview: ${preview.publicTitle} — ${preview.publicBody}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {

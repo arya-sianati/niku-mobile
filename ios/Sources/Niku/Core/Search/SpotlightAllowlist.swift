@@ -118,6 +118,7 @@ public enum SpotlightAllowlist {
 public enum DeepLinkValidator {
 
     public enum Resolution: Equatable, Sendable {
+        case tab(AppTab)
         case route(tab: AppTab, route: AppRoute)
         case gatedPostFirst(courseId: String, topicId: String)
         case unavailable(title: String, message: String)
@@ -127,6 +128,7 @@ public enum DeepLinkValidator {
     public static func resolve(
         identifierOrURL: String,
         snapshot: AcademicSnapshot,
+        personalTasks: [PersonalTask] = [],
         topicsByCourseId: [String: [DiscussionTopic]],
         hasUserPostedInTopic: (String) -> Bool
     ) -> Resolution {
@@ -144,6 +146,19 @@ public enum DeepLinkValidator {
         }
 
         switch kind {
+        case "planner":
+            return .tab(.planner)
+
+        case "updates":
+            return .tab(.updates)
+
+        case "personal":
+            guard parts.count >= 2,
+                  personalTasks.contains(where: { $0.id == parts[1] }) else {
+                return .unavailable(title: "Activity Unavailable", message: "This activity is no longer available.")
+            }
+            return .route(tab: .planner, route: .taskDetail(taskId: parts[1]))
+
         case "course":
             guard parts.count >= 2, snapshot.courses.contains(where: { $0.id == parts[1] }) else {
                 return .unavailable(title: "Course Unavailable", message: "This course is no longer in your academic catalog.")
@@ -151,20 +166,25 @@ public enum DeepLinkValidator {
             return .route(tab: .courses, route: .course(courseId: parts[1], initialCategory: .overview))
 
         case "activity", "task":
-            guard parts.count >= 2,
-                  let act = snapshot.activities.first(where: { $0.id == parts[1] }) else {
-                return .unavailable(title: "Activity Unavailable", message: "This activity may have been removed or is not available.")
+            guard parts.count >= 2 else {
+                return .unavailable(title: "Activity Unavailable", message: "This activity is no longer available.")
             }
-            if act.type == .discussion {
-                let topics = topicsByCourseId[act.courseId] ?? []
-                if let topic = topics.first(where: { $0.id == act.id || $0.activityId == act.id }) {
-                    if topic.requiresPostFirst && !hasUserPostedInTopic(topic.id) {
-                        return .gatedPostFirst(courseId: act.courseId, topicId: topic.id)
+            if let act = snapshot.activities.first(where: { $0.id == parts[1] }) {
+                if act.type == .discussion {
+                    let topics = topicsByCourseId[act.courseId] ?? []
+                    if let topic = topics.first(where: { $0.id == act.id || $0.activityId == act.id }) {
+                        if topic.requiresPostFirst && !hasUserPostedInTopic(topic.id) {
+                            return .gatedPostFirst(courseId: act.courseId, topicId: topic.id)
+                        }
+                        return .route(tab: .courses, route: .discussionTopic(courseId: act.courseId, topicId: topic.id))
                     }
-                    return .route(tab: .courses, route: .discussionTopic(courseId: act.courseId, topicId: topic.id))
                 }
+                return .route(tab: .planner, route: .taskDetail(taskId: act.id))
             }
-            return .route(tab: .planner, route: .taskDetail(taskId: act.id))
+            if personalTasks.contains(where: { $0.id == parts[1] }) {
+                return .route(tab: .planner, route: .taskDetail(taskId: parts[1]))
+            }
+            return .unavailable(title: "Activity Unavailable", message: "This activity is no longer available.")
 
         case "content":
             let contentId: String?
@@ -215,6 +235,12 @@ public enum DeepLinkValidator {
             let comps = stripped.split(separator: "/").map(String.init)
             guard let head = comps.first else { return nil }
             switch head {
+            case "planner":
+                return "planner:todo"
+            case "updates":
+                return "updates:all"
+            case "personal" where comps.count >= 2:
+                return "personal:\(comps[1])"
             case "course" where comps.count >= 2:
                 return "course:\(comps[1])"
             case "task" where comps.count >= 2:

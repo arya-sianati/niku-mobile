@@ -3,6 +3,7 @@ package com.niku.app.data
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.AppearanceMode
 import com.niku.app.model.BrightspaceSubmissionStatus
+import com.niku.app.model.CourseNotificationPreference
 import com.niku.app.model.DiscussionDraft
 import com.niku.app.model.DiscussionPostReply
 import com.niku.app.model.DiscussionReply
@@ -11,7 +12,9 @@ import com.niku.app.model.NotificationFilterMode
 import com.niku.app.model.NotificationSettings
 import com.niku.app.model.PersistedAppState
 import com.niku.app.model.PlannerSegment
+import com.niku.app.model.SnoozedReminderRecord
 import com.niku.app.model.TaskKind
+import com.niku.app.model.TaskReminderOverride
 import com.niku.app.model.TaskSubmissionRecord
 import com.niku.app.model.TodoGrouping
 import com.niku.app.model.CourseMoreToolKind
@@ -62,7 +65,13 @@ object PersistedStateCodec {
                 "cacheClearedAtMillis" to (state.cacheClearedAtMillis?.let { JsonNumber(it) } ?: JsonNull),
                 "spotlightIndexingEnabled" to JsonBool(state.spotlightIndexingEnabled),
                 "recentSearchQueries" to encodeRecentSearches(state.recentSearchQueries),
-                "recentlyOpenedItems" to encodeRecentlyOpened(state.recentlyOpenedItems)
+                "recentlyOpenedItems" to encodeRecentlyOpened(state.recentlyOpenedItems),
+                "taskReminderOverrides" to encodeTaskReminderOverrides(state.taskReminderOverrides),
+                "courseNotificationPreferences" to encodeCourseNotificationPreferences(state.courseNotificationPreferences),
+                "snoozedReminders" to encodeSnoozedReminders(state.snoozedReminders),
+                "hapticsEnabled" to JsonBool(state.hapticsEnabled),
+                "deliveredUpdateIds" to encodeStringSet(state.deliveredUpdateIds),
+                "deliveredUpdateIdsInitialized" to JsonBool(state.deliveredUpdateIdsInitialized)
             )
         )
         return root.toJsonString()
@@ -73,6 +82,7 @@ object PersistedStateCodec {
         val showCompleted = obj.boolOrNull("showCompletedInPlanner")
             ?: obj.boolOrNull("showCompletedInTodo")
             ?: false
+        val hasDeliveredKey = obj.fields.containsKey("deliveredUpdateIds")
         return PersistedAppState(
             plannerLastSegment = enumOrDefault(obj.stringOrNull("plannerLastSegment"), PlannerSegment.TODO),
             todoGrouping = enumOrDefault(obj.stringOrNull("todoGrouping"), TodoGrouping.DUE_DATE),
@@ -103,7 +113,13 @@ object PersistedStateCodec {
             cacheClearedAtMillis = obj.longOrNull("cacheClearedAtMillis"),
             spotlightIndexingEnabled = obj.boolOrNull("spotlightIndexingEnabled") ?: true,
             recentSearchQueries = decodeRecentSearches(obj.arrayOrNull("recentSearchQueries")),
-            recentlyOpenedItems = decodeRecentlyOpened(obj.arrayOrNull("recentlyOpenedItems"))
+            recentlyOpenedItems = decodeRecentlyOpened(obj.arrayOrNull("recentlyOpenedItems")),
+            taskReminderOverrides = decodeTaskReminderOverrides(obj.objectOrNull("taskReminderOverrides")),
+            courseNotificationPreferences = decodeCourseNotificationPreferences(obj.objectOrNull("courseNotificationPreferences")),
+            snoozedReminders = decodeSnoozedReminders(obj.arrayOrNull("snoozedReminders")),
+            hapticsEnabled = obj.boolOrNull("hapticsEnabled") ?: true,
+            deliveredUpdateIds = decodeStringSet(obj.arrayOrNull("deliveredUpdateIds")),
+            deliveredUpdateIdsInitialized = obj.boolOrNull("deliveredUpdateIdsInitialized") ?: hasDeliveredKey
         )
     }
 
@@ -270,24 +286,168 @@ object PersistedStateCodec {
             "quietHoursStartHour" to JsonNumber(settings.quietHoursStartHour),
             "quietHoursStartMinute" to JsonNumber(settings.quietHoursStartMinute),
             "quietHoursEndHour" to JsonNumber(settings.quietHoursEndHour),
-            "quietHoursEndMinute" to JsonNumber(settings.quietHoursEndMinute)
+            "quietHoursEndMinute" to JsonNumber(settings.quietHoursEndMinute),
+            "morningSummaryEnabled" to JsonBool(settings.morningSummaryEnabled),
+            "morningSummaryHour" to JsonNumber(settings.morningSummaryHour),
+            "morningSummaryMinute" to JsonNumber(settings.morningSummaryMinute),
+            "typeOffsetsMinutes" to encodeTypeOffsets(settings.typeOffsetsMinutes),
+            "groupSimultaneousReminders" to JsonBool(settings.groupSimultaneousReminders),
+            "classRemindersEnabled" to JsonBool(settings.classRemindersEnabled),
+            "classReminderOffsetMinutes" to JsonNumber(settings.classReminderOffsetMinutes),
+            "updatesGradesEnabled" to JsonBool(settings.updatesGradesEnabled),
+            "updatesAnnouncementsEnabled" to JsonBool(settings.updatesAnnouncementsEnabled),
+            "updatesContentEnabled" to JsonBool(settings.updatesContentEnabled),
+            "hideSensitiveLockScreenDetails" to JsonBool(settings.hideSensitiveLockScreenDetails)
         )
     )
 
     private fun decodeNotificationSettings(obj: JsonObject?): NotificationSettings {
         if (obj == null) return NotificationSettings()
+        val prefHour = (obj.intOrNull("preferredReminderHour") ?: 8).coerceIn(0, 23)
+        val prefMinute = (obj.intOrNull("preferredReminderMinute") ?: 0).coerceIn(0, 59)
         return NotificationSettings(
             enabled = obj.boolOrNull("enabled") ?: true,
             filterMode = enumOrDefault(obj.stringOrNull("filterMode"), NotificationFilterMode.ALL),
             deadlineRemindersEnabled = obj.boolOrNull("deadlineRemindersEnabled") ?: true,
-            preferredReminderHour = (obj.intOrNull("preferredReminderHour") ?: 8).coerceIn(0, 23),
-            preferredReminderMinute = (obj.intOrNull("preferredReminderMinute") ?: 0).coerceIn(0, 59),
+            preferredReminderHour = prefHour,
+            preferredReminderMinute = prefMinute,
             quietHoursEnabled = obj.boolOrNull("quietHoursEnabled") ?: true,
             quietHoursStartHour = (obj.intOrNull("quietHoursStartHour") ?: 22).coerceIn(0, 23),
             quietHoursStartMinute = (obj.intOrNull("quietHoursStartMinute") ?: 0).coerceIn(0, 59),
             quietHoursEndHour = (obj.intOrNull("quietHoursEndHour") ?: 7).coerceIn(0, 23),
-            quietHoursEndMinute = (obj.intOrNull("quietHoursEndMinute") ?: 0).coerceIn(0, 59)
+            quietHoursEndMinute = (obj.intOrNull("quietHoursEndMinute") ?: 0).coerceIn(0, 59),
+            morningSummaryEnabled = obj.boolOrNull("morningSummaryEnabled") ?: true,
+            morningSummaryHour = (obj.intOrNull("morningSummaryHour") ?: prefHour).coerceIn(0, 23),
+            morningSummaryMinute = (obj.intOrNull("morningSummaryMinute") ?: prefMinute).coerceIn(0, 59),
+            typeOffsetsMinutes = decodeTypeOffsets(obj.objectOrNull("typeOffsetsMinutes")),
+            groupSimultaneousReminders = obj.boolOrNull("groupSimultaneousReminders") ?: true,
+            classRemindersEnabled = obj.boolOrNull("classRemindersEnabled") ?: false,
+            classReminderOffsetMinutes = (obj.intOrNull("classReminderOffsetMinutes") ?: 15).coerceIn(1, 240),
+            updatesGradesEnabled = obj.boolOrNull("updatesGradesEnabled") ?: true,
+            updatesAnnouncementsEnabled = obj.boolOrNull("updatesAnnouncementsEnabled") ?: true,
+            updatesContentEnabled = obj.boolOrNull("updatesContentEnabled") ?: true,
+            hideSensitiveLockScreenDetails = obj.boolOrNull("hideSensitiveLockScreenDetails") ?: true
         )
+    }
+
+    private fun encodeTypeOffsets(map: Map<TaskKind, List<Int>>): JsonObject {
+        val fields = linkedMapOf<String, com.niku.app.util.JsonValue>()
+        for ((kind, offsets) in map) {
+            fields[kind.name] = JsonArray(offsets.map { JsonNumber(it) })
+        }
+        return JsonObject(fields)
+    }
+
+    private fun decodeTypeOffsets(obj: JsonObject?): Map<TaskKind, List<Int>> {
+        val defaults = NotificationSettings.defaultTypeOffsetsMinutes()
+        if (obj == null) return defaults
+        val result = defaults.toMutableMap()
+        for ((key, value) in obj.fields) {
+            val kind = TaskKind.entries.firstOrNull { it.name == key } ?: continue
+            val arr = value as? JsonArray ?: continue
+            val offsets = arr.items.mapNotNull { (it as? JsonNumber)?.value?.toInt() }
+                .filter { it > 0 }
+                .distinct()
+                .sortedDescending()
+            result[kind] = offsets
+        }
+        return result
+    }
+
+    private fun encodeTaskReminderOverrides(map: Map<String, TaskReminderOverride>): JsonObject {
+        val fields = linkedMapOf<String, com.niku.app.util.JsonValue>()
+        for ((taskId, override) in map) {
+            fields[taskId] = JsonObject(
+                linkedMapOf(
+                    "isMuted" to JsonBool(override.isMuted),
+                    "customOffsetsMinutes" to (override.customOffsetsMinutes?.let { list ->
+                        JsonArray(list.map { JsonNumber(it) })
+                    } ?: JsonNull),
+                    "exactReminderAtMillis" to (override.exactReminderAtMillis?.let { JsonNumber(it) } ?: JsonNull)
+                )
+            )
+        }
+        return JsonObject(fields)
+    }
+
+    private fun decodeTaskReminderOverrides(obj: JsonObject?): Map<String, TaskReminderOverride> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((taskId, value) in obj.fields) {
+                val item = value as? JsonObject ?: continue
+                val offsets = item.arrayOrNull("customOffsetsMinutes")?.items
+                    ?.mapNotNull { (it as? JsonNumber)?.value?.toInt() }
+                    ?.filter { it > 0 }
+                    ?.distinct()
+                    ?.sortedDescending()
+                put(
+                    taskId,
+                    TaskReminderOverride(
+                        isMuted = item.boolOrNull("isMuted") ?: false,
+                        customOffsetsMinutes = offsets,
+                        exactReminderAtMillis = item.longOrNull("exactReminderAtMillis")
+                    )
+                )
+            }
+        }
+    }
+
+    private fun encodeCourseNotificationPreferences(map: Map<String, CourseNotificationPreference>): JsonObject {
+        val fields = linkedMapOf<String, com.niku.app.util.JsonValue>()
+        for ((courseId, pref) in map) {
+            fields[courseId] = JsonObject(
+                linkedMapOf(
+                    "isMuted" to JsonBool(pref.isMuted),
+                    "updatesEnabled" to JsonBool(pref.updatesEnabled),
+                    "deadlinesEnabled" to JsonBool(pref.deadlinesEnabled)
+                )
+            )
+        }
+        return JsonObject(fields)
+    }
+
+    private fun decodeCourseNotificationPreferences(obj: JsonObject?): Map<String, CourseNotificationPreference> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((courseId, value) in obj.fields) {
+                val item = value as? JsonObject ?: continue
+                put(
+                    courseId,
+                    CourseNotificationPreference(
+                        isMuted = item.boolOrNull("isMuted") ?: false,
+                        updatesEnabled = item.boolOrNull("updatesEnabled") ?: true,
+                        deadlinesEnabled = item.boolOrNull("deadlinesEnabled") ?: true
+                    )
+                )
+            }
+        }
+    }
+
+    private fun encodeSnoozedReminders(list: List<SnoozedReminderRecord>): JsonArray {
+        return JsonArray(
+            list.map { rec ->
+                JsonObject(
+                    linkedMapOf(
+                        "id" to JsonString(rec.id),
+                        "taskId" to JsonString(rec.taskId),
+                        "fireAtMillis" to JsonNumber(rec.fireAtMillis),
+                        "dueAtMillis" to JsonNumber(rec.dueAtMillis)
+                    )
+                )
+            }
+        )
+    }
+
+    private fun decodeSnoozedReminders(arr: JsonArray?): List<SnoozedReminderRecord> {
+        if (arr == null) return emptyList()
+        return arr.items.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            val id = obj.stringOrNull("id") ?: return@mapNotNull null
+            val taskId = obj.stringOrNull("taskId") ?: return@mapNotNull null
+            val fireAt = obj.longOrNull("fireAtMillis") ?: return@mapNotNull null
+            val dueAt = obj.longOrNull("dueAtMillis") ?: return@mapNotNull null
+            SnoozedReminderRecord(id = id, taskId = taskId, fireAtMillis = fireAt, dueAtMillis = dueAt)
+        }
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {

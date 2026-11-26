@@ -57,6 +57,10 @@ public struct TaskDetailView: View {
     // Assessment / Quiz State
     @State private var showingLockDownGuardAlert = false
 
+    // v0.2.2 Reminder Override State
+    @State private var showingReminderOverrideSheet = false
+    @State private var snoozeFeedbackMessage: String? = nil
+
     private enum FocusField: Hashable {
         case draft
         case comments
@@ -92,6 +96,7 @@ public struct TaskDetailView: View {
             if let task {
                 headerSection(task: task, activity: activity)
                 plannerChecklistSection(task: task)
+                taskReminderSection(task: task)
 
                 if let activity {
                     brightspaceStatusSection(activity: activity, course: course)
@@ -172,6 +177,11 @@ public struct TaskDetailView: View {
                 }
             }
         }
+        .sheet(isPresented: $showingReminderOverrideSheet) {
+            if let task = store.plannerTaskItem(id: taskId) {
+                TaskReminderOverrideSheet(store: store, task: task)
+            }
+        }
         .sheet(item: $previewSubmissionFile) { file in
             #if os(iOS)
             SubmissionFilePreviewSheet(file: file)
@@ -223,7 +233,9 @@ public struct TaskDetailView: View {
             Task {
                 for item in newItems {
                     if let data = try? await item.loadTransferable(type: Data.self) {
-                        let name = "Photo_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).jpg"
+                        let timestamp = Int(Date().timeIntervalSince1970)
+                        let suffix = String(UUID().uuidString.prefix(4))
+                        let name = "Photo_\(timestamp)_\(suffix).jpg"
                         let file = SelectedSubmissionFile(
                             name: name,
                             sizeInBytes: Int64(data.count),
@@ -901,6 +913,77 @@ public struct TaskDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func taskReminderSection(task: PlannerTaskItem) -> some View {
+        let override = store.taskReminderOverride(for: task.id)
+        let summaryText: String = {
+            if override.isMuted {
+                return "Muted for this activity"
+            }
+            if let exact = override.exactReminderAt {
+                return "Exact: \(NikuDateFormatter.shortDateTime(exact))"
+            }
+            if let custom = override.customOffsetsMinutes {
+                return custom.isEmpty
+                    ? "No reminders"
+                    : "Custom: \(custom.map { ReminderEngine.formatOffsetLabel($0) }.joined(separator: ", "))"
+            }
+            let defaults = store.persistedState.notificationSettings.offsets(for: task.type)
+            return defaults.isEmpty
+                ? "Default: None"
+                : "Default: \(defaults.map { ReminderEngine.formatOffsetLabel($0) }.joined(separator: ", "))"
+        }()
+
+        Section("Reminders") {
+            Button {
+                store.triggerHaptic(.lightInteraction)
+                showingReminderOverrideSheet = true
+            } label: {
+                HStack {
+                    Label("Reminder Override", systemImage: override.isMuted ? "bell.slash" : "bell.badge")
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text(summaryText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            if !task.isCompletedForPlanner && task.dueDate > store.referenceDate && !override.isMuted {
+                HStack(spacing: 8) {
+                    Text("Snooze")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    ForEach([15, 30, 60], id: \.self) { mins in
+                        Button(ReminderEngine.formatOffsetLabel(mins)) {
+                            let result = store.snoozeTaskReminder(taskId: task.id, durationMinutes: mins)
+                            switch result {
+                            case .scheduled(let record):
+                                snoozeFeedbackMessage = "Snoozed until \(NikuDateFormatter.timeOnly(record.fireAt))."
+                                store.triggerHaptic(.success)
+                            case .rejected(let reason):
+                                snoozeFeedbackMessage = reason
+                                store.triggerHaptic(.warning)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            if let snoozeFeedbackMessage {
+                Text(snoozeFeedbackMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func attachmentIcon(for kind: ContentItemKind) -> String {
         switch kind {
         case .pdf: return "doc.richtext"
@@ -967,6 +1050,122 @@ private struct EditPersonalTaskSheet: View {
                     Button("Done") { focusedField = false }
                 }
                 #endif
+            }
+        }
+    }
+}
+
+private struct TaskReminderOverrideSheet: View {
+    let store: NikuStore
+    let task: PlannerTaskItem
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isMuted: Bool
+    @State private var useExactTime: Bool
+    @State private var exactDate: Date
+    @State private var customOffsets: [Int]
+
+    private static let presetMinutes = [15, 30, 60, 120, 360, 1440, 2880, 10080]
+
+    init(store: NikuStore, task: PlannerTaskItem) {
+        self.store = store
+        self.task = task
+        let current = store.taskReminderOverride(for: task.id)
+        _isMuted = State(initialValue: current.isMuted)
+        _useExactTime = State(initialValue: current.exactReminderAt != nil)
+        _exactDate = State(initialValue: current.exactReminderAt ?? task.dueDate.addingTimeInterval(-3600))
+        _customOffsets = State(initialValue: current.customOffsetsMinutes ?? store.persistedState.notificationSettings.offsets(for: task.type))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Mute Reminders for This Activity", isOn: $isMuted)
+                        .onChange(of: isMuted) { _, _ in
+                            store.triggerHaptic(.selection)
+                        }
+                }
+
+                if !isMuted {
+                    Section {
+                        Picker("Schedule Mode", selection: $useExactTime) {
+                            Text("Lead-Time Offsets").tag(false)
+                            Text("Exact Time").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: useExactTime) { _, _ in
+                            store.triggerHaptic(.selection)
+                        }
+                    }
+
+                    if useExactTime {
+                        Section("Exact Reminder Time") {
+                            DatePicker("Remind At", selection: $exactDate, in: store.referenceDate...task.dueDate)
+                        }
+                    } else {
+                        Section("Custom Lead-Time Offsets") {
+                            ForEach(Self.presetMinutes, id: \.self) { mins in
+                                let selected = customOffsets.contains(mins)
+                                Button {
+                                    if selected {
+                                        customOffsets.removeAll { $0 == mins }
+                                    } else {
+                                        customOffsets.append(mins)
+                                        customOffsets = Array(Set(customOffsets)).sorted(by: >)
+                                    }
+                                    store.triggerHaptic(.selection)
+                                } label: {
+                                    HStack {
+                                        Text("\(ReminderEngine.formatOffsetLabel(mins)) before due")
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .foregroundStyle(CourseColorToken.cobalt.textColor)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Section {
+                        Button("Reset to Activity Type Default", role: .destructive) {
+                            store.clearTaskReminderOverride(taskId: task.id)
+                            store.triggerHaptic(.selection)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Reminder Override")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        store.updateTaskReminderOverride(taskId: task.id) { override in
+                            override.isMuted = isMuted
+                            if isMuted {
+                                override.customOffsetsMinutes = nil
+                                override.exactReminderAt = nil
+                            } else if useExactTime {
+                                override.exactReminderAt = exactDate
+                                override.customOffsetsMinutes = nil
+                            } else {
+                                override.exactReminderAt = nil
+                                override.customOffsetsMinutes = Array(Set(customOffsets)).sorted(by: >)
+                            }
+                        }
+                        store.triggerHaptic(.success)
+                        dismiss()
+                    }
+                }
             }
         }
     }

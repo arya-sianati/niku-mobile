@@ -353,6 +353,10 @@ public enum NikuDateFormatter {
         date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 
+    public static func timeOnly(_ date: Date) -> String {
+        date.formatted(.dateTime.hour().minute())
+    }
+
     public static func timeRange(start: Date, end: Date) -> String {
         let startText = start.formatted(.dateTime.hour().minute())
         let endText = end.formatted(.dateTime.hour().minute())

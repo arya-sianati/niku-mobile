@@ -76,5 +76,6 @@ public enum AppRoute: Hashable, Sendable {
     case contentPreview(courseId: String, contentId: String)
     case courseCustomization
     case reminderPreview
+    case notificationsSettings
     case settingsDestination(SettingsDestination)
 }

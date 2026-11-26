@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.niku.app.data.AcademicDataProvider
 import com.niku.app.data.AcademicSnapshot
+import com.niku.app.data.AcademicUpdateDeliverySpec
 import com.niku.app.data.BrightspaceDropboxService
 import com.niku.app.data.DemoBrightspaceDropboxService
 import com.niku.app.data.DropboxSubmissionRequest
@@ -13,8 +14,11 @@ import com.niku.app.data.DropboxSubmissionResponse
 import com.niku.app.data.LocalReminderPreview
 import com.niku.app.data.PersistedStateCodec
 import com.niku.app.data.PersistenceStore
+import com.niku.app.data.ReconciledReminderSchedule
 import com.niku.app.data.ReminderPlanResult
 import com.niku.app.data.ReminderScheduler
+import com.niku.app.data.ScheduledNotificationSpec
+import com.niku.app.data.SnoozeEvaluation
 import com.niku.app.model.AcademicNotification
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.Announcement
@@ -27,6 +31,7 @@ import com.niku.app.model.CourseColorToken
 import com.niku.app.model.CourseModule
 import com.niku.app.model.CourseMoreToolKind
 import com.niku.app.model.CourseMoreToolsBundle
+import com.niku.app.model.CourseNotificationPreference
 import com.niku.app.model.DeepLinkTarget
 import com.niku.app.model.DiscussionDraft
 import com.niku.app.model.DiscussionPostReply
@@ -49,6 +54,7 @@ import com.niku.app.model.SelectedSubmissionFile
 import com.niku.app.model.SubmissionType
 import com.niku.app.model.TaskAttachment
 import com.niku.app.model.TaskKind
+import com.niku.app.model.TaskReminderOverride
 import com.niku.app.model.TaskSubmissionRecord
 import com.niku.app.model.Term
 import com.niku.app.model.TodoGrouping
@@ -191,12 +197,16 @@ class NikuStateHolder(
     private val dataProvider: AcademicDataProvider,
     private val persistenceStore: PersistenceStore,
     private val clock: Clock = SystemClock,
-    val timeZone: TimeZone = DateMath.defaultTimeZone(),
+    timeZone: TimeZone = DateMath.defaultTimeZone(),
     val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     onViewerSessionRemoved: (String) -> Unit = {},
     pdfIndexStorageFile: File? = null,
-    private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null
+    private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null,
+    private val onRemindersReconciled: ((ReconciledReminderSchedule) -> Unit)? = null,
+    private val onAcademicUpdatesToDeliver: ((List<AcademicUpdateDeliverySpec>) -> Unit)? = null
 ) {
+    var timeZone: TimeZone = timeZone
+        private set
     // --- Discussion Draft Debounced Persistence & Ordered Writing ---
     private var draftDebounceJob: Job? = null
     private val writeGeneration = AtomicLong(0L)
@@ -323,6 +333,20 @@ class NikuStateHolder(
                 replyTargetAuthor = draft.replyTargetAuthor
             )
             viewerManager.registerDiscussionDraft(item)
+        }
+        // Cleanly migrate historical update catalog without replaying notifications
+        if (!persisted.deliveredUpdateIdsInitialized) {
+            persisted = persisted.copy(
+                deliveredUpdateIds = persisted.deliveredUpdateIds + snapshot.notifications.map { it.id },
+                deliveredUpdateIdsInitialized = true
+            )
+        }
+        // Revalidate any persisted snoozes on launch
+        if (persisted.snoozedReminders.isNotEmpty()) {
+            val pruned = pruneSnoozesForState(snapshot, persisted)
+            if (pruned != persisted.snoozedReminders) {
+                persisted = persisted.copy(snoozedReminders = pruned)
+            }
         }
     }
 
@@ -2144,9 +2168,13 @@ class NikuStateHolder(
 
     private fun visibleBaseNotifications(): List<AcademicNotification> {
         val settings = persisted.notificationSettings
+        val prefs = persisted.courseNotificationPreferences
         return snapshot.notifications
             .filter { notif ->
-                settings.filterMode == NotificationFilterMode.ALL || notif.isImportant
+                val matchesImportance = settings.filterMode == NotificationFilterMode.ALL || notif.isImportant
+                val coursePref = prefs[notif.courseId]
+                val courseAllowed = coursePref == null || (!coursePref.isMuted && coursePref.updatesEnabled)
+                matchesImportance && courseAllowed
             }
             .sortedByDescending { it.createdAtMillis }
     }
@@ -2198,6 +2226,117 @@ class NikuStateHolder(
         updatePersisted { copy(notificationSettings = transform(notificationSettings)) }
     }
 
+    fun setHapticsEnabled(enabled: Boolean) {
+        updatePersisted { copy(hapticsEnabled = enabled) }
+    }
+
+    fun setTaskReminderOverride(taskId: String, override: TaskReminderOverride?) {
+        updatePersisted {
+            val next = taskReminderOverrides.toMutableMap()
+            if (override == null || (!override.isMuted && override.customOffsetsMinutes == null && override.exactReminderAtMillis == null)) {
+                next.remove(taskId)
+            } else {
+                next[taskId] = override
+            }
+            copy(taskReminderOverrides = next)
+        }
+    }
+
+    fun setCourseNotificationPreference(courseId: String, pref: CourseNotificationPreference?) {
+        updatePersisted {
+            val next = courseNotificationPreferences.toMutableMap()
+            if (pref == null || (!pref.isMuted && pref.updatesEnabled && pref.deadlinesEnabled)) {
+                next.remove(courseId)
+            } else {
+                next[courseId] = pref
+            }
+            copy(courseNotificationPreferences = next)
+        }
+    }
+
+    fun snoozeReminder(taskId: String, snoozeMinutes: Int): SnoozeEvaluation {
+        val task = taskById(taskId)
+            ?: return SnoozeEvaluation.Rejected("This activity is no longer available.")
+        val evaluation = ReminderScheduler.evaluateSnooze(
+            task = task,
+            snoozeMinutes = snoozeMinutes,
+            nowMillis = nowMillis(),
+            settings = persisted.notificationSettings,
+            isTaskCompleted = isTaskFinishedInPlanner(task),
+            timeZone = timeZone
+        )
+        if (evaluation is SnoozeEvaluation.Valid) {
+            updatePersisted {
+                val filtered = snoozedReminders.filterNot { it.taskId == taskId }
+                copy(snoozedReminders = filtered + evaluation.record)
+            }
+        }
+        return evaluation
+    }
+
+    fun updateTimeZone(newTimeZone: TimeZone) {
+        timeZone = newTimeZone
+        pruneInvalidSnoozesIfNeeded()
+        onRemindersReconciled?.invoke(reconcileReminders())
+    }
+
+    fun simulateIncomingAcademicUpdate(notification: AcademicNotification) {
+        val nextNotifications = listOf(notification) + snapshot.notifications.filterNot { it.id == notification.id }
+        updateSnapshot(snapshot.copy(notifications = nextNotifications))
+    }
+
+    fun reconcileReminders(): ReconciledReminderSchedule {
+        return ReminderScheduler.reconcileSchedule(
+            tasks = allTasks(),
+            settings = persisted.notificationSettings,
+            nowMillis = nowMillis(),
+            isTaskCompleted = ::isTaskFinishedInPlanner,
+            taskOverrides = persisted.taskReminderOverrides,
+            coursePreferences = persisted.courseNotificationPreferences,
+            snoozedReminders = persisted.snoozedReminders,
+            classSessions = snapshot.classSessions,
+            timeZone = timeZone
+        )
+    }
+
+    fun handleNotificationDeepLinkRoute(route: String) {
+        when {
+            route.startsWith("task:") -> {
+                val taskId = route.removePrefix("task:")
+                val task = taskById(taskId)
+                if (task != null) {
+                    openTaskDetail(task.id)
+                } else {
+                    activeTaskId = null
+                    selectedCourseId = null
+                    selectedTab = AppTab.PLANNER
+                    statusBannerMessage = "This activity is no longer available."
+                }
+            }
+            route == "planner:todo" -> {
+                activeTaskId = null
+                selectedCourseId = null
+                selectedTab = AppTab.PLANNER
+            }
+            route.startsWith("course:") -> {
+                val courseId = route.removePrefix("course:")
+                if (courseById(courseId) != null) {
+                    openCourse(courseId, CourseSection.OVERVIEW)
+                } else {
+                    activeTaskId = null
+                    selectedCourseId = null
+                    selectedTab = AppTab.HOME
+                    statusBannerMessage = "This course is no longer available."
+                }
+            }
+            else -> {
+                activeTaskId = null
+                selectedCourseId = null
+                selectedTab = AppTab.HOME
+            }
+        }
+    }
+
     fun scheduledReminders(): List<ReminderPlanResult> {
         return ReminderScheduler.planAllReminders(
             tasks = allTasks(),
@@ -2208,7 +2347,26 @@ class NikuStateHolder(
         )
     }
 
+    fun scheduledNotificationSpecs(): List<ScheduledNotificationSpec> {
+        return reconcileReminders().specs
+    }
+
     fun triggerDemoReminderPreview(taskId: String? = null): LocalReminderPreview? {
+        val specs = scheduledNotificationSpecs()
+        val targetSpec = if (taskId != null) {
+            specs.firstOrNull { taskId in it.taskIds }
+        } else {
+            specs.firstOrNull()
+        }
+        if (targetSpec != null) {
+            val preview = ReminderScheduler.buildPreview(
+                spec = targetSpec,
+                hideSensitiveLockScreenDetails = persisted.notificationSettings.hideSensitiveLockScreenDetails,
+                timeZone = timeZone
+            )
+            activeReminderPreview = preview
+            return preview
+        }
         val plans = scheduledReminders()
         val scheduled = plans.filterIsInstance<ReminderPlanResult.Scheduled>()
         val target = if (taskId != null) {
@@ -2782,12 +2940,67 @@ class NikuStateHolder(
         return null
     }
 
+    private fun pruneSnoozesForState(
+        targetSnapshot: AcademicSnapshot,
+        targetPersisted: PersistedAppState
+    ): List<com.niku.app.model.SnoozedReminderRecord> {
+        if (targetPersisted.snoozedReminders.isEmpty()) return emptyList()
+        val allTasks = targetSnapshot.tasks + targetPersisted.personalTasks
+        return ReminderScheduler.pruneInvalidSnoozes(
+            snoozedReminders = targetPersisted.snoozedReminders,
+            tasks = allTasks,
+            settings = targetPersisted.notificationSettings,
+            nowMillis = nowMillis(),
+            isTaskCompleted = { task ->
+                task.id in targetPersisted.manualCompletedTaskIds ||
+                    (targetPersisted.taskSubmissions[task.id]?.status ?: task.brightspaceStatus).isSubmittedOrGraded
+            },
+            taskOverrides = targetPersisted.taskReminderOverrides,
+            coursePreferences = targetPersisted.courseNotificationPreferences,
+            timeZone = timeZone
+        )
+    }
+
+    private fun pruneInvalidSnoozesIfNeeded() {
+        if (persisted.snoozedReminders.isEmpty()) return
+        val pruned = pruneSnoozesForState(snapshot, persisted)
+        if (pruned != persisted.snoozedReminders) {
+            updatePersisted { copy(snoozedReminders = pruned) }
+        }
+    }
+
     fun updateSnapshot(nextSnapshot: AcademicSnapshot) {
         snapshot = nextSnapshot
         invalidateTaskDataCaches()
         spotlightSyncVersion++
         recomputeSearchIfActive()
+        pruneInvalidSnoozesIfNeeded()
+
+        val updatePlan = ReminderScheduler.evaluateNewAcademicUpdates(
+            notifications = nextSnapshot.notifications,
+            deliveredUpdateIds = persisted.deliveredUpdateIds,
+            deliveredUpdateIdsInitialized = persisted.deliveredUpdateIdsInitialized,
+            settings = persisted.notificationSettings,
+            coursePreferences = persisted.courseNotificationPreferences,
+            nowMillis = nowMillis(),
+            timeZone = timeZone
+        )
+        if (updatePlan.deliveredUpdateIds != persisted.deliveredUpdateIds ||
+            updatePlan.initialized != persisted.deliveredUpdateIdsInitialized
+        ) {
+            updatePersisted {
+                copy(
+                    deliveredUpdateIds = updatePlan.deliveredUpdateIds,
+                    deliveredUpdateIdsInitialized = updatePlan.initialized
+                )
+            }
+        }
+        if (updatePlan.deliveries.isNotEmpty()) {
+            onAcademicUpdatesToDeliver?.invoke(updatePlan.deliveries)
+        }
+
         onSpotlightSyncRequested?.invoke(nextSnapshot, persisted.spotlightIndexingEnabled)
+        onRemindersReconciled?.invoke(reconcileReminders())
     }
 
     fun refreshSnapshotFromProvider() {
@@ -2800,7 +3013,13 @@ class NikuStateHolder(
         synchronized(persistenceLock) {
             draftDebounceJob?.cancel()
             draftDebounceJob = null
-            val next = persisted.transform()
+            val rawNext = persisted.transform()
+            val prunedSnoozes = pruneSnoozesForState(snapshot, rawNext)
+            val next = if (prunedSnoozes != rawNext.snoozedReminders) {
+                rawNext.copy(snoozedReminders = prunedSnoozes)
+            } else {
+                rawNext
+            }
             persisted = next
             invalidateTaskDataCaches()
             spotlightSyncVersion++
@@ -2815,5 +3034,6 @@ class NikuStateHolder(
         }
         recomputeSearchIfActive()
         onSpotlightSyncRequested?.invoke(currentSnapshot, nextEnabled)
+        onRemindersReconciled?.invoke(reconcileReminders())
     }
 }

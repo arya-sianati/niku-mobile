@@ -73,6 +73,8 @@ import com.niku.app.model.AppearanceMode
 import com.niku.app.model.CourseColorToken
 import com.niku.app.model.NotificationFilterMode
 import com.niku.app.model.TodoGrouping
+import com.niku.app.platform.NikuHapticEvent
+import com.niku.app.platform.rememberNikuHaptics
 import com.niku.app.search.SearchSettingsDestination
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.components.DemoBadgeChip
@@ -105,8 +107,10 @@ fun SettingsScreen(
 
     var showCourseEditor by remember { mutableStateOf(false) }
     var showReminderSheet by remember { mutableStateOf(false) }
+    var showNotificationsSubpage by remember { mutableStateOf(false) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var activeTimePicker by remember { mutableStateOf<ActiveTimePickerTarget?>(null) }
+    val haptics = rememberNikuHaptics(state.persisted.hapticsEnabled)
     var diskCacheBytes by remember {
         mutableLongStateOf(NikuCacheManager.computeLocalCacheBytes(context))
     }
@@ -345,96 +349,28 @@ fun SettingsScreen(
                     subtitle = "Master switch for all academic notifications",
                     checked = notifSettings.enabled,
                     onCheckedChange = { enabled ->
+                        haptics(NikuHapticEvent.LIGHT_INTERACTION)
                         state.updateNotificationSettings { it.copy(enabled = enabled) }
                     }
                 )
                 SettingsDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (notifSettings.enabled) 1f else 0.45f)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Updates Priority",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        NotificationFilterMode.entries.forEachIndexed { index, mode ->
-                            SegmentedButton(
-                                selected = notifSettings.filterMode == mode,
-                                enabled = notifSettings.enabled,
-                                onClick = {
-                                    state.updateNotificationSettings { it.copy(filterMode = mode) }
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = NotificationFilterMode.entries.size
-                                )
-                            ) {
-                                Text(
-                                    text = mode.label,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                SettingsActionRow(
+                    title = "Notification Preferences",
+                    subtitle = "Summary, offsets, quiet hours, updates & privacy",
+                    onClick = { showNotificationsSubpage = true }
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Haptic Feedback",
+                    subtitle = "Tactile confirmation on key actions",
+                    checked = state.persisted.hapticsEnabled,
+                    onCheckedChange = { enabled ->
+                        state.setHapticsEnabled(enabled)
+                        if (enabled) {
+                            haptics(NikuHapticEvent.SUCCESS)
                         }
                     }
-                }
-                SettingsDivider()
-                SettingsSwitchRow(
-                    title = "Deadline Reminders",
-                    subtitle = "Never scheduled after a task's deadline",
-                    checked = notifSettings.deadlineRemindersEnabled,
-                    enabled = notifSettings.enabled,
-                    onCheckedChange = { enabled ->
-                        state.updateNotificationSettings { it.copy(deadlineRemindersEnabled = enabled) }
-                    }
                 )
-                SettingsDivider()
-                SettingsActionRow(
-                    title = "Preferred Reminder Time",
-                    subtitle = DateMath.formatTime(
-                        notifSettings.preferredReminderHour,
-                        notifSettings.preferredReminderMinute
-                    ),
-                    enabled = notifSettings.enabled,
-                    onClick = { activeTimePicker = ActiveTimePickerTarget.PREFERRED_REMINDER }
-                )
-                SettingsDivider()
-                SettingsSwitchRow(
-                    title = "Quiet Hours",
-                    subtitle = "Avoid delivering reminders during overnight hours",
-                    checked = notifSettings.quietHoursEnabled,
-                    enabled = notifSettings.enabled,
-                    onCheckedChange = { enabled ->
-                        state.updateNotificationSettings { it.copy(quietHoursEnabled = enabled) }
-                    }
-                )
-                if (notifSettings.quietHoursEnabled) {
-                    SettingsDivider()
-                    SettingsActionRow(
-                        title = "Quiet Hours Start",
-                        subtitle = DateMath.formatTime(
-                            notifSettings.quietHoursStartHour,
-                            notifSettings.quietHoursStartMinute
-                        ),
-                        enabled = notifSettings.enabled,
-                        onClick = { activeTimePicker = ActiveTimePickerTarget.QUIET_START }
-                    )
-                    SettingsDivider()
-                    SettingsActionRow(
-                        title = "Quiet Hours End",
-                        subtitle = DateMath.formatTime(
-                            notifSettings.quietHoursEndHour,
-                            notifSettings.quietHoursEndMinute
-                        ),
-                        enabled = notifSettings.enabled,
-                        onClick = { activeTimePicker = ActiveTimePickerTarget.QUIET_END }
-                    )
-                }
                 SettingsDivider()
                 SettingsActionRow(
                     title = "Preview Reminder Schedule",
@@ -551,6 +487,17 @@ fun SettingsScreen(
         ReminderScheduleSheet(
             state = state,
             onDismiss = { showReminderSheet = false }
+        )
+    }
+
+    if (showNotificationsSubpage) {
+        NotificationsSettingsDialog(
+            state = state,
+            onOpenSchedulePreview = {
+                showNotificationsSubpage = false
+                showReminderSheet = true
+            },
+            onDismiss = { showNotificationsSubpage = false }
         )
     }
 

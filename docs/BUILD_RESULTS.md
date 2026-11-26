@@ -4,7 +4,36 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Milestone (`v0.2.1-demo` — Universal Search & Spotlight on `main`)
+## 1. Current Milestone (`v0.2.2` — Advanced Reminders on `feature/v0.2.2-advanced-reminders`, Pending Owner UI Review)
+
+- **Branch & Base:** `feature/v0.2.2-advanced-reminders` branched from `main` @ `8f28c2f` (`v0.2.1-demo`). Implementation complete across iOS and Android; **pending owner UI review** on physical device / emulator.
+- **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21`, and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; local scheduling (`UNUserNotificationCenter` on iOS; `AlarmManager` / `NotificationManagerCompat` + `BroadcastReceiver` on Android) and semantic native haptics (`HapticManager`) only.
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `3.482s` (`x86_64-unknown-linux-gnu`, `0` failures) | **130 tests in 17 suites passed** (`105` baseline + `25` deterministic fake-clock `v0.2.2` cases in `AdvancedRemindersTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (23.17 secs)** (`0` errors) | `ios/xtool/Niku.app` (**17M** bundle; `Niku` Mach-O binary **16M**) |
+| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 26s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **147 tests in 13 suites passed**; `testReleaseUnitTest`: **147 tests in 13 suites passed**<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+
+### Cross-Platform Test Suite Highlights & Reliability Corrections (`v0.2.2`)
+
+- **iOS (`AdvancedRemindersTests.swift`, `25` `@Test` cases):** Deterministic fake-clock coverage for Morning Academic Summary (default `8:00 AM`, 14-day bounded horizon skipping empty days and prioritizing deadlines over class reminders, 0-item suppression), per-activity-type offsets (`assignment`/`discussion` `2h`, `quiz` `24h`/`2h`, `exam`/`project` `7d`/`24h`/`2h` + `isImportant`), optional class reminders (off by default, `15m`), quiet hours (`22:00–07:00`, shift earlier to `quietStart - 5m`, skip `<= now` or `>= dueAt`), simultaneous deadline grouping (`dueAt` + `fireAt`), snooze validation & revalidation (`15m`/`30m`/`1h` strictly `< dueAt`, outside quiet hours, and dropped if completed/muted), completion suppression (manual vs Brightspace), Lock Screen redaction (`hideSensitiveLockScreenDetails = true`), 60-request chronological cap, `ReconciliationCoordinator` actor + `latestGeneration`/`cancelGeneration` serialization (preempting stale async restores; Test 22 synchronized via `coordinator.currentGeneration`), synthetic new academic update delivery without historical catalog replay + badge sync, v0.2.1 JSON migration, and `HapticService` gating (`hapticsEnabled = true`).
+- **Android (`AdvancedRemindersV022Test.kt`, `26` tests):** Deterministic fake-clock coverage across `ReminderScheduler.kt`, `PersistedStateCodec.kt` (`niku_persisted_state_v1` v0.2.1 migration), `NikuStateHolder.kt` reconciliation, `ReminderBroadcastReceiver.kt` delivery-time state validation (re-checking persisted state, completion, course mute, quiet hours, and `dueAt` before posting), rolling daily summary rescheduling, snooze revalidation, synthetic update delivery without historical replay, `HapticManager.kt` (`hapticsEnabled`), quiet hours/DST, grouping, per-course mute, per-task override, and Lock Screen redaction.
+
+### Honest Platform Capabilities, Limitations & Unexecuted Checks (`v0.2.2`)
+
+1. **Owner UI & Device Runtime Review Pending:** Automated tests and native builds pass on both platforms; interactive UI review of `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override, OS notification actions (`View activity`, `Snooze 15m/30m/1h`, `Dismiss`), and physical-device haptics remains pending owner review.
+2. **No Unsupported Background Execution:** Neither platform runs silent background polling; reminder delivery relies on OS-scheduled local notifications (`UNUserNotificationCenter` / `AlarmManager`) plus foreground/lifecycle reconciliation.
+3. **iOS 60-Request Cap & Bounded Horizon:** `UNUserNotificationCenter` enforces a 64-pending-request OS limit; Niku enforces a 60-request chronological cap and a 14-day bounded Morning Academic Summary horizon.
+4. **Android `AlarmManager` Doze & Reboot Limits:** Alarm delivery is subject to Android Doze/app-standby buckets and OEM battery optimizations; `ReminderBroadcastReceiver` re-reconciles schedules on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, and `TIMEZONE_CHANGED`.
+5. **Unread Badge Platform Support:** iOS updates the app icon badge via `UNUserNotificationCenter.setBadgeCount`; Android app icon badge/dot surfacing depends on OEM launcher support and active notification channels rather than a universal numeric badge API.
+6. **Linux `#if os(iOS)` Platform Guards:** `NotificationCenterAdapter.swift` (`UNUserNotificationCenter`), `UIKitHapticDriver`, and the `6` `#if os(iOS)` `ViewerManager` lifecycle tests compile under `xtool dev build` (`iPhoneOS27.2.sdk`) but do not execute on Linux.
+
+---
+
+## 2. Previous Milestone (`v0.2.1-demo` — Universal Search & Spotlight on `main`)
 
 - **Branch, Merge & Tag:** PR #6 (approved code commit `53f359892da849b9904551381503bac563e5e2f1`) merged into `main` and tagged `v0.2.1-demo` (preserves `v0.1.0-demo` annotated tag `1cb22b7` on `ec5b5ae` intact; `feature/v0.2.1-universal-search` deleted cleanly; `v0.2.2` not started).
 - **Owner Manual Verification:** The project owner verified and approved both native applications on **physical iPhone** (`arya’s iPhone`, iOS `27.2.1`, installed at `53f3598` via `xtool dev --usb`) and **`Niku_Pixel8_API34` Android emulator** (`45765f1`, zero subsequent Android code changes in `53f3598`), confirming scroll-aligned search bar transitions, keyboard-anchored 7-category search, 1-row PDF search, synchronized iOS `.pageSheet` presentation with black backdrop & interactive swipe-down cancellation, and clean Android Material 3 viewer overflow.
@@ -54,7 +83,7 @@ Verified live on `Niku_Pixel8_API34` (API 34) after the final APK rebuild (`33M`
 
 ---
 
-## 2. Release Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
+## 3. Release Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
 
 - **Repository & Release Baseline:** `main` @ `ec5b5ae73becf23eb9e529014fb2ee9cece4833d`, tagged **`v0.1.0-demo`** (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`, annotated internal demo baseline; PRs #1–#5 merged, all completed feature branches cleaned up).
 - **Toolchain Baseline:** Gradle `8.9`, Android Gradle Plugin `8.5.2`, Kotlin `2.0.21`, `compileSdk 34`, `minSdk 24`; SwiftPM / `xtool` targeting `iPhoneOS27.2.sdk` (Apple arm64 Mach-O) + Linux `swift test` (`x86_64-unknown-linux-gnu`).
@@ -114,7 +143,7 @@ Separate from formal automated benchmarks and profiling runs, the project owner 
 
 ---
 
-## 3. Historical Milestone 3B: Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`
+## 4. Historical Milestone 3B: Live iPhone 27.2 Preview, Device Deployment, Android Verification & Final UI Fixes on `main` @ `baced78`
 
 Verified sequentially on `main` (`baced78`, clean working tree) with physical iPhone hardware deployment and desktop preview, Android emulator verification, and approved final UI corrections:
 
