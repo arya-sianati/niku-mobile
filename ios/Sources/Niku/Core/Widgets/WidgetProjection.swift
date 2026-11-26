@@ -264,16 +264,30 @@ public enum WidgetProjection {
         let summary: WidgetDailySummary
         let scopedCode: String?
 
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = context.timeZone
+        let currentDayKey = WidgetSnapshotBuilder.dayKey(for: context.now, calendar: calendar)
+
         if let courseId = options.courseId {
             scopedCode = snapshot.courses.first(where: { $0.id == courseId })?.code
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = context.timeZone
             let startOfToday = calendar.startOfDay(for: context.now)
             let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
             let endOfWeekWindow = calendar.date(byAdding: .day, value: 8, to: startOfToday) ?? startOfToday.addingTimeInterval(8 * 86_400)
             let scopedItems = snapshot.upcomingDeadlines.filter { $0.courseId == courseId }
             summary = WidgetSnapshotBuilder.computeDailySummary(
                 items: scopedItems,
+                referenceDate: context.now,
+                startOfToday: startOfToday,
+                startOfTomorrow: startOfTomorrow,
+                endOfWeekWindow: endOfWeekWindow
+            )
+        } else if currentDayKey != snapshot.dayKey {
+            scopedCode = nil
+            let startOfToday = calendar.startOfDay(for: context.now)
+            let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
+            let endOfWeekWindow = calendar.date(byAdding: .day, value: 8, to: startOfToday) ?? startOfToday.addingTimeInterval(8 * 86_400)
+            summary = WidgetSnapshotBuilder.computeDailySummary(
+                items: snapshot.upcomingDeadlines,
                 referenceDate: context.now,
                 startOfToday: startOfToday,
                 startOfTomorrow: startOfTomorrow,

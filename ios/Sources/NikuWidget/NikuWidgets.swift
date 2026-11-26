@@ -28,15 +28,18 @@ private func isLockScreenFamily(_ family: WidgetFamily) -> Bool {
     }
 }
 
-private func buildTimeline<Intent: WidgetConfigurationIntent>(
+private func buildTimeline(
     options: WidgetConfigurationOptions
 ) -> Timeline<NikuWidgetEntry> {
     let now = Date()
     let snapshot = WidgetSnapshotStore().loadSnapshot()
-    let entry = NikuWidgetEntry(date: now, snapshot: snapshot, options: options)
     let boundaries = WidgetTimelineSchedule.boundaryDates(for: snapshot, now: now, calendar: .current)
+    let entryDates = [now] + boundaries
+    let entries = entryDates.map { date in
+        NikuWidgetEntry(date: date, snapshot: snapshot, options: options)
+    }
     let nextRefresh = boundaries.first ?? now.addingTimeInterval(3600)
-    return Timeline(entries: [entry], policy: .after(nextRefresh))
+    return Timeline(entries: entries, policy: .after(nextRefresh))
 }
 
 private extension CourseColorToken {
@@ -332,17 +335,24 @@ public struct NextDeadlineWidgetView: View {
             default:
                 if let item = state.item {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
+                        HStack(spacing: 6) {
                             Text(item.courseCode)
                                 .font(.caption2.bold())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background((item.courseColorToken ?? .cobalt).widgetColor.opacity(0.18), in: Capsule())
-                            Spacer()
+                            Spacer(minLength: 4)
                             if state.exactSameDueCount > 0 {
                                 Text("+\(state.exactSameDueCount) more")
                                     .font(.caption2.bold())
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.secondary.opacity(0.12), in: Capsule())
                             }
                         }
                         Text(item.title)

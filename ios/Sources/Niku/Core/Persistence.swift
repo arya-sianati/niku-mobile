@@ -374,6 +374,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var personalTasks: [PersonalTask]
     /// Kept strictly distinct from Brightspace submission state.
     public var manualCompletionItemIds: Set<String>
+    /// Local completion timestamps for manually completed items (nil for legacy pre-v0.2.3 completions).
+    public var manualCompletedAt: [String: Date]
     public var completedContentIds: Set<String>
     public var hasSeededInitialContent: Bool
     public var completedChecklistItemIds: Set<String>
@@ -410,6 +412,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         coursePreferences: [String: CoursePreference] = [:],
         personalTasks: [PersonalTask] = [],
         manualCompletionItemIds: Set<String> = [],
+        manualCompletedAt: [String: Date] = [:],
         completedContentIds: Set<String> = [],
         hasSeededInitialContent: Bool = false,
         completedChecklistItemIds: Set<String> = [],
@@ -445,6 +448,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.coursePreferences = coursePreferences
         self.personalTasks = personalTasks
         self.manualCompletionItemIds = manualCompletionItemIds
+        self.manualCompletedAt = manualCompletedAt
         self.completedContentIds = completedContentIds
         self.hasSeededInitialContent = hasSeededInitialContent
         self.completedChecklistItemIds = completedChecklistItemIds
@@ -483,6 +487,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         coursePreferences = try container.decodeIfPresent([String: CoursePreference].self, forKey: .coursePreferences) ?? [:]
         personalTasks = try container.decodeIfPresent([PersonalTask].self, forKey: .personalTasks) ?? []
         manualCompletionItemIds = try container.decodeIfPresent(Set<String>.self, forKey: .manualCompletionItemIds) ?? []
+        manualCompletedAt = try container.decodeIfPresent([String: Date].self, forKey: .manualCompletedAt) ?? [:]
         completedContentIds = try container.decodeIfPresent(Set<String>.self, forKey: .completedContentIds) ?? []
         hasSeededInitialContent = try container.decodeIfPresent(Bool.self, forKey: .hasSeededInitialContent) ?? false
         completedChecklistItemIds = try container.decodeIfPresent(Set<String>.self, forKey: .completedChecklistItemIds) ?? []

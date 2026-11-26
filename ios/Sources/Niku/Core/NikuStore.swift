@@ -15,6 +15,7 @@ public final class NikuStore {
     private var debouncedDraftTask: Task<Void, Never>? = nil
     #if canImport(UIKit)
     private var backgroundObserver: (any NSObjectProtocol)? = nil
+    private var significantTimeChangeObserver: (any NSObjectProtocol)? = nil
     #endif
 
     /// In-session only: persists across tabs during a session, RESETS to Today on fresh launch.
@@ -243,6 +244,15 @@ public final class NikuStore {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.flushPendingDrafts()
+            }
+        }
+        self.significantTimeChangeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.significantTimeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleSignificantTimeChange()
             }
         }
         #endif
@@ -600,7 +610,13 @@ public final class NikuStore {
             }
         }
         for task in all {
-            if task.isCompletedForPlanner && calendar.isDate(task.dueDate, inSameDayAs: referenceDate) {
+            guard task.isCompletedForPlanner else { continue }
+            let manualDate = task.isManuallyCompleted ? persistedState.manualCompletedAt[task.id] : nil
+            let submittedDate = task.brightspaceStatus.submittedAt
+            let completedTodayMatch = [manualDate, submittedDate].compactMap { $0 }.contains {
+                calendar.isDate($0, inSameDayAs: referenceDate)
+            }
+            if completedTodayMatch {
                 completedToday += 1
             }
         }
@@ -978,6 +994,7 @@ public final class NikuStore {
         // Phase 1.10: Auto-mark discussion task as finished in local planner when student participates
         if let matchingTask = matchingDiscussionTask(forTopicId: resolvedTopicId) {
             persistedState.manualCompletionItemIds.insert(matchingTask.id)
+            persistedState.manualCompletedAt[matchingTask.id] = referenceDate
         }
 
         persist()
@@ -1704,6 +1721,7 @@ public final class NikuStore {
     public func deletePersonalTask(id: String) {
         persistedState.personalTasks.removeAll { $0.id == id }
         persistedState.manualCompletionItemIds.remove(id)
+        persistedState.manualCompletedAt.removeValue(forKey: id)
         persist()
     }
 
@@ -1711,8 +1729,10 @@ public final class NikuStore {
     public func toggleManualCompletion(itemId: String) {
         if persistedState.manualCompletionItemIds.contains(itemId) {
             persistedState.manualCompletionItemIds.remove(itemId)
+            persistedState.manualCompletedAt.removeValue(forKey: itemId)
         } else {
             persistedState.manualCompletionItemIds.insert(itemId)
+            persistedState.manualCompletedAt[itemId] = referenceDate
         }
         persist()
     }
@@ -1802,7 +1822,7 @@ public final class NikuStore {
             activityId: taskId,
             submittedText: submissionText,
             attachmentLabel: fileSummary.isEmpty ? nil : fileSummary,
-            submittedAt: result.submittedAt
+            submittedAt: referenceDate
         )
         persistedState.taskDrafts.removeValue(forKey: taskId)
         clearPendingFiles(for: taskId)
@@ -2045,6 +2065,15 @@ public final class NikuStore {
         calendar.timeZone = timeZone
         invalidateTaskDataCaches()
         reconcileReminders()
+        syncWidgetSnapshot()
+    }
+
+    public func handleSignificantTimeChange(now: Date = Date(), newTimeZone: TimeZone = .current) {
+        referenceDate = now
+        calendar.timeZone = newTimeZone
+        calendarSelectedDate = clampedCalendarDate(calendar.startOfDay(for: now), inWeekOffset: 0)
+        invalidateTaskDataCaches()
+        reconcileReminders(now: now)
         syncWidgetSnapshot()
     }
 

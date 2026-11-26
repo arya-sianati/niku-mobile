@@ -85,7 +85,11 @@ object WidgetViewStateProjector {
                 val d = DateMath.dayKeyFor(it.dueAtMillis, timeZone)
                 d > today && d <= weekEnd
             }
-            val ct = scoped.count { it.isCompleted && DateMath.dayKeyFor(it.dueAtMillis, timeZone) == today }
+            val ct = scoped.count {
+                it.isCompleted &&
+                    it.completedAtMillis != null &&
+                    DateMath.dayKeyFor(it.completedAtMillis, timeZone) == today
+            }
             listOf(od, dt, dw, ct)
         }
 

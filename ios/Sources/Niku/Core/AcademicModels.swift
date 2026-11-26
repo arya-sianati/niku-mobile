@@ -369,6 +369,15 @@ public enum BrightspaceSubmissionStatus: Codable, Equatable, Hashable, Sendable 
         }
     }
 
+    public var submittedAt: Date? {
+        switch self {
+        case .notSubmitted:
+            return nil
+        case .submitted(let submittedAt, _), .graded(let submittedAt, _, _, _):
+            return submittedAt
+        }
+    }
+
     public var statusLabel: String {
         switch self {
         case .notSubmitted:

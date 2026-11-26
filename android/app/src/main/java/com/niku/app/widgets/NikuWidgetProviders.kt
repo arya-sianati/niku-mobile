@@ -3,9 +3,11 @@ package com.niku.app.widgets
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -19,6 +21,10 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
         for (appWidgetId in appWidgetIds) {
             updateSingleWidget(context, appWidgetManager, appWidgetId, kind)
         }
+        WidgetSyncCoordinator.scheduleBoundaryRefresh(
+            context = context,
+            snapshot = WidgetPrefsStore.readSnapshot(context)
+        )
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -73,12 +79,22 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
+        fun templatePendingIntentFlags(sdkInt: Int = Build.VERSION.SDK_INT): Int {
+            val mutabilityFlag = if (sdkInt >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            return PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag
+        }
+
+        fun formatExactSameDueLabel(exactSameDueCount: Int): String? {
+            return if (exactSameDueCount > 0) "+$exactSameDueCount more" else null
+        }
+
         private fun buildLaunchPendingIntent(
             context: Context,
             requestCode: Int,
             routeUri: String
         ): PendingIntent {
             val intent = Intent(context, MainActivity::class.java).apply {
+                setPackage(context.packageName)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_WIDGET_ROUTE, routeUri)
                 data = Uri.parse(routeUri)
@@ -93,13 +109,14 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
 
         private fun buildTemplatePendingIntent(context: Context, requestCode: Int): PendingIntent {
             val intent = Intent(context, MainActivity::class.java).apply {
+                setPackage(context.packageName)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             return PendingIntent.getActivity(
                 context,
                 requestCode,
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                templatePendingIntentFlags()
             )
         }
 
@@ -204,12 +221,10 @@ abstract class BaseNikuWidgetProvider(private val kind: WidgetKind) : AppWidgetP
             rv.setTextViewText(R.id.widget_deadline_course, deadline.courseCode)
             rv.setTextViewText(R.id.widget_deadline_title, deadline.title)
             rv.setTextViewText(R.id.widget_deadline_due, state.formattedDueLabel ?: "")
-            if (state.exactSameDueCount > 0 && sizeClass != WidgetSizeClass.SMALL) {
+            val moreLabel = formatExactSameDueLabel(state.exactSameDueCount)
+            if (moreLabel != null) {
                 rv.setViewVisibility(R.id.widget_deadline_more, View.VISIBLE)
-                rv.setTextViewText(R.id.widget_deadline_more, "+${state.exactSameDueCount} more")
-            } else if (state.exactSameDueCount > 0) {
-                rv.setViewVisibility(R.id.widget_deadline_more, View.VISIBLE)
-                rv.setTextViewText(R.id.widget_deadline_more, "+${state.exactSameDueCount}")
+                rv.setTextViewText(R.id.widget_deadline_more, moreLabel)
             } else {
                 rv.setViewVisibility(R.id.widget_deadline_more, View.GONE)
             }
@@ -387,3 +402,25 @@ class NextDeadlineWidgetProvider : BaseNikuWidgetProvider(WidgetKind.NEXT_DEADLI
 class UpcomingDeadlinesWidgetProvider : BaseNikuWidgetProvider(WidgetKind.UPCOMING_DEADLINES)
 class IndividualCourseWidgetProvider : BaseNikuWidgetProvider(WidgetKind.INDIVIDUAL_COURSE)
 class UpdatesWidgetProvider : BaseNikuWidgetProvider(WidgetKind.UPDATES)
+
+class NikuWidgetRefreshReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (!isHandledAction(action)) return
+        WidgetSyncCoordinator.rebuildFromPersistedAndRefresh(context.applicationContext)
+    }
+
+    companion object {
+        val HANDLED_ACTIONS: Set<String> = setOf(
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            WidgetSyncCoordinator.ACTION_BOUNDARY_REFRESH
+        )
+
+        fun isHandledAction(action: String?): Boolean = action != null && action in HANDLED_ACTIONS
+    }
+}

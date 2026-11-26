@@ -3,6 +3,7 @@ package com.niku.app.widgets
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -23,6 +24,15 @@ class NikuWidgetRemoteViewsService : RemoteViewsService() {
     companion object {
         const val EXTRA_WIDGET_KIND = "com.niku.app.widgets.EXTRA_WIDGET_KIND"
         const val EXTRA_FILL_IN_URI = "com.niku.app.widgets.EXTRA_FILL_IN_URI"
+
+        fun buildRowFillInIntent(deepLinkUri: String): Intent {
+            return Intent().apply {
+                data = Uri.parse(deepLinkUri)
+                putExtras(Bundle().apply {
+                    putString(EXTRA_FILL_IN_URI, deepLinkUri)
+                })
+            }
+        }
     }
 }
 
@@ -110,11 +120,7 @@ private class NikuWidgetRemoteViewsFactory(
         rv.setViewVisibility(R.id.widget_row_trailing, if (row.trailing.isBlank()) View.GONE else View.VISIBLE)
         rv.setViewVisibility(R.id.widget_row_dot, if (row.isUnreadOrUrgent) View.VISIBLE else View.GONE)
 
-        val fillInIntent = Intent().apply {
-            putExtras(Bundle().apply {
-                putString(NikuWidgetRemoteViewsService.EXTRA_FILL_IN_URI, row.deepLinkUri)
-            })
-        }
+        val fillInIntent = NikuWidgetRemoteViewsService.buildRowFillInIntent(row.deepLinkUri)
         rv.setOnClickFillInIntent(R.id.widget_row_root, fillInIntent)
         return rv
     }

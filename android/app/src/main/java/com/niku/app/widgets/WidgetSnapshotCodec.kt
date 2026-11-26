@@ -128,7 +128,8 @@ object WidgetSnapshotCodec {
             "dueAtMillis" to JsonNumber(item.dueAtMillis),
             "isCompleted" to JsonBool(item.isCompleted),
             "isImportant" to JsonBool(item.isImportant),
-            "isPersonal" to JsonBool(item.isPersonal)
+            "isPersonal" to JsonBool(item.isPersonal),
+            "completedAtMillis" to (item.completedAtMillis?.let { JsonNumber(it) } ?: JsonNull)
         )
     )
 
@@ -150,7 +151,8 @@ object WidgetSnapshotCodec {
             dueAtMillis = dueAtMillis,
             isCompleted = obj.boolOrNull("isCompleted") ?: false,
             isImportant = obj.boolOrNull("isImportant") ?: false,
-            isPersonal = obj.boolOrNull("isPersonal") ?: false
+            isPersonal = obj.boolOrNull("isPersonal") ?: false,
+            completedAtMillis = obj.longOrNull("completedAtMillis")
         )
     }
 

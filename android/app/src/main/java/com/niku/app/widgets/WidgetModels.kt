@@ -56,7 +56,8 @@ data class WidgetDeadlineItem(
     val dueAtMillis: Long,
     val isCompleted: Boolean,
     val isImportant: Boolean,
-    val isPersonal: Boolean
+    val isPersonal: Boolean,
+    val completedAtMillis: Long? = null
 ) {
     val deepLinkUri: String
         get() = if (isPersonal) "niku://personal/$id" else "niku://task/$id"

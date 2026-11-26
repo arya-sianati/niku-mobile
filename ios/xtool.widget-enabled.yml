@@ -1,0 +1,19 @@
+# Separate widget-enabled xtool configuration for future authorized paid-team signing.
+# Keep ios/xtool.yml as the free-provisioning main-app config (product: Niku)
+# so com.niku.app remains deployable without a paid Apple Developer Program membership.
+#
+# Reference: https://xtool.sh/documentation/xtool/appex/
+# Usage (when signing with a paid team that supports App Groups & WidgetKit extensions):
+#   1. Ensure ios/Entitlements/Niku.entitlements and ios/Entitlements/NikuWidget.entitlements
+#      match your team's App Group (group.com.niku.app).
+#   2. Temporarily copy or symlink this file to ios/xtool.yml (or pass via CI) and run `xtool dev build`.
+version: 1
+bundleID: com.niku.app
+product: Niku
+infoPath: Info.plist
+iconPath: Assets/AppIcon.png
+entitlementsPath: Entitlements/Niku.entitlements
+extensions:
+  - product: NikuWidget
+    infoPath: NikuWidget-Info.plist
+    entitlementsPath: Entitlements/NikuWidget.entitlements

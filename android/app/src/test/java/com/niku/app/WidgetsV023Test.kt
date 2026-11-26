@@ -1,7 +1,12 @@
 package com.niku.app
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import com.niku.app.data.AcademicSnapshot
 import com.niku.app.data.DemoAcademicRepository
+import com.niku.app.data.InMemoryPersistenceStore
+import com.niku.app.data.PersistedStateCodec
 import com.niku.app.model.AcademicNotification
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.BrightspaceSubmissionStatus
@@ -15,8 +20,13 @@ import com.niku.app.model.PersistedAppState
 import com.niku.app.model.TaskKind
 import com.niku.app.model.TaskSubmissionRecord
 import com.niku.app.model.Term
+import com.niku.app.state.NikuStateHolder
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
+import com.niku.app.util.FixedClock
+import com.niku.app.widgets.BaseNikuWidgetProvider
+import com.niku.app.widgets.NikuWidgetRefreshReceiver
+import com.niku.app.widgets.NikuWidgetRemoteViewsService
 import com.niku.app.widgets.WidgetConfig
 import com.niku.app.widgets.WidgetDeepLinkRouter
 import com.niku.app.widgets.WidgetDeepLinkTarget
@@ -28,6 +38,7 @@ import com.niku.app.widgets.WidgetRouteValidationResult
 import com.niku.app.widgets.WidgetSnapshot
 import com.niku.app.widgets.WidgetSnapshotBuilder
 import com.niku.app.widgets.WidgetSnapshotCodec
+import com.niku.app.widgets.WidgetSyncCoordinator
 import com.niku.app.widgets.WidgetViewStateProjector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -524,5 +535,205 @@ class WidgetsV023Test {
             utc
         )
         assertEquals("Nov 28, 11:59 PM", later)
+    }
+
+    @Test
+    fun completedToday_countsOnlyCurrentDayTimestamps_andIgnoresLegacyOrYesterday() {
+        val yesterday = baseNow - 24L * 3_600_000L
+        val tManualToday = makeTask("t-mt", "c1", "Manual Today", baseNow + 3_600_000L)
+        val tManualYesterday = makeTask("t-my", "c1", "Manual Yesterday Due Today", baseNow + 3_600_000L)
+        val tManualLegacy = makeTask("t-ml", "c1", "Legacy Manual Due Today", baseNow + 3_600_000L)
+        val tSubmittedToday = makeTask(
+            "t-st",
+            "c1",
+            "Submitted Today",
+            baseNow + 7_200_000L,
+            status = BrightspaceSubmissionStatus.SUBMITTED,
+            submittedAtMillis = baseNow - 1_800_000L
+        )
+        val tSubmittedYesterday = makeTask(
+            "t-sy",
+            "c1",
+            "Submitted Yesterday",
+            baseNow + 7_200_000L,
+            status = BrightspaceSubmissionStatus.SUBMITTED,
+            submittedAtMillis = yesterday
+        )
+        val tSubmittedMissingTs = makeTask(
+            "t-sn",
+            "c1",
+            "Submitted Missing Timestamp",
+            baseNow + 7_200_000L,
+            status = BrightspaceSubmissionStatus.GRADED,
+            submittedAtMillis = null
+        )
+
+        val persisted = PersistedAppState(
+            manualCompletedTaskIds = setOf("t-mt", "t-my", "t-ml"),
+            manualCompletedAtMs = mapOf(
+                "t-mt" to baseNow - 60_000L,
+                "t-my" to yesterday
+                // t-ml intentionally omitted (legacy completion without timestamp)
+            )
+        )
+
+        val ws = WidgetSnapshotBuilder.build(
+            snapshot = baseSnapshot(
+                tasks = listOf(
+                    tManualToday,
+                    tManualYesterday,
+                    tManualLegacy,
+                    tSubmittedToday,
+                    tSubmittedYesterday,
+                    tSubmittedMissingTs
+                )
+            ),
+            persisted = persisted,
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+
+        assertEquals(2, ws.dailySummary.completedTodayCount)
+
+        val courseScoped = WidgetViewStateProjector.projectDailySummary(
+            snapshot = ws,
+            config = WidgetConfig(1, WidgetKind.DAILY_SUMMARY, courseId = "c1"),
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+        assertEquals(2, courseScoped.completedTodayCount)
+    }
+
+    @Test
+    fun persistedStateCodec_roundTripsManualCompletedAtMs_andDecodesLegacyWithoutField() {
+        val state = PersistedAppState(
+            manualCompletedTaskIds = setOf("t1", "t2"),
+            manualCompletedAtMs = mapOf("t1" to 1_700_000_000_000L)
+        )
+        val encoded = PersistedStateCodec.encode(state)
+        val decoded = PersistedStateCodec.decode(encoded)
+        assertEquals(mapOf("t1" to 1_700_000_000_000L), decoded.manualCompletedAtMs)
+
+        val legacyJson = """{"manualCompletedTaskIds":["t1"]}"""
+        val legacyDecoded = PersistedStateCodec.decode(legacyJson)
+        assertEquals(setOf("t1"), legacyDecoded.manualCompletedTaskIds)
+        assertTrue(legacyDecoded.manualCompletedAtMs.isEmpty())
+    }
+
+    @Test
+    fun stateHolder_completionAndTodaySummary_trackTimestampsAndTriggerWidgetSync() {
+        val clock = FixedClock(baseNow)
+        val tToday = makeTask("t1", "c1", "Due Today", baseNow + 3_600_000L)
+        val tTomorrow = makeTask("t2", "c1", "Due Tomorrow", baseNow + 24L * 3_600_000L)
+        val repo = object : com.niku.app.data.AcademicDataProvider {
+            override fun loadSnapshot(nowMillis: Long): AcademicSnapshot =
+                baseSnapshot(tasks = listOf(tToday, tTomorrow))
+        }
+        var syncCount = 0
+        val holder = NikuStateHolder(
+            dataProvider = repo,
+            persistenceStore = InMemoryPersistenceStore(),
+            clock = clock,
+            timeZone = utc,
+            onWidgetSyncRequested = { _, _, _, _ -> syncCount++ }
+        )
+
+        holder.toggleManualTaskCompletion("t1")
+        assertEquals(baseNow, holder.persisted.manualCompletedAtMs["t1"])
+        assertEquals(1, holder.todaySummary().completedTodayCount)
+        assertEquals(1, syncCount)
+
+        // Advance to next day: t1 completed yesterday should no longer count as completed today
+        clock.setNowMillis(baseNow + 24L * 3_600_000L)
+        assertEquals(0, holder.todaySummary().completedTodayCount)
+
+        // Complete t2 on the new day
+        holder.setManualTaskCompletion("t2", true)
+        assertEquals(1, holder.todaySummary().completedTodayCount)
+        assertEquals(2, syncCount)
+
+        // Unmark t2 removes timestamp
+        holder.toggleManualTaskCompletion("t2")
+        assertNull(holder.persisted.manualCompletedAtMs["t2"])
+        assertEquals(0, holder.todaySummary().completedTodayCount)
+        assertEquals(3, syncCount)
+
+        // New academic data / update triggers widget sync
+        val beforeUpdateSync = syncCount
+        val newNotif = makeNotification("n-new", "c1", "CS 4120", "New Grade", "95%")
+        holder.updateSnapshot(baseSnapshot(tasks = listOf(tToday, tTomorrow), notifications = listOf(newNotif)))
+        assertTrue(syncCount > beforeUpdateSync)
+    }
+
+    @Test
+    fun nextDeadline_moreBadgeLabel_formatsConsistentlyForSmallAndMedium() {
+        assertNull(BaseNikuWidgetProvider.formatExactSameDueLabel(0))
+        assertEquals("+1 more", BaseNikuWidgetProvider.formatExactSameDueLabel(1))
+        assertEquals("+3 more", BaseNikuWidgetProvider.formatExactSameDueLabel(3))
+    }
+
+    @Test
+    fun pendingIntentTemplateFlags_isMutableOnApi31Plus_andUpdateCurrentBefore() {
+        val api31Flags = BaseNikuWidgetProvider.templatePendingIntentFlags(Build.VERSION_CODES.S)
+        assertTrue((api31Flags and PendingIntent.FLAG_MUTABLE) != 0)
+        assertTrue((api31Flags and PendingIntent.FLAG_UPDATE_CURRENT) != 0)
+        assertEquals(0, api31Flags and PendingIntent.FLAG_IMMUTABLE)
+
+        val api30Flags = BaseNikuWidgetProvider.templatePendingIntentFlags(Build.VERSION_CODES.R)
+        assertEquals(0, api30Flags and PendingIntent.FLAG_MUTABLE)
+        assertTrue((api30Flags and PendingIntent.FLAG_UPDATE_CURRENT) != 0)
+        assertEquals("com.niku.app.widgets.EXTRA_FILL_IN_URI", NikuWidgetRemoteViewsService.EXTRA_FILL_IN_URI)
+    }
+
+    @Test
+    fun widgetRefresh_boundaryAlarmAndReceiverActions_coverMidnightDeadlineAndSystemEvents() {
+        val nextMidnight = DateMath.startOfDayMillis(DateMath.addDays(baseDay, 1, utc), utc)
+
+        // Case 1: No deadline -> next midnight
+        val noDeadlineWs = WidgetSnapshotBuilder.build(
+            snapshot = baseSnapshot(tasks = emptyList()),
+            persisted = PersistedAppState(),
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+        assertEquals(
+            nextMidnight,
+            WidgetSyncCoordinator.computeNextBoundaryRefreshAtMillis(noDeadlineWs, baseNow, utc)
+        )
+
+        // Case 2: Deadline in 3 hours (before midnight) -> deadline dueAtMillis
+        val dueIn3h = baseNow + 3L * 3_600_000L
+        val soonWs = WidgetSnapshotBuilder.build(
+            snapshot = baseSnapshot(tasks = listOf(makeTask("t-soon", "c1", "Soon", dueIn3h))),
+            persisted = PersistedAppState(),
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+        assertEquals(
+            dueIn3h,
+            WidgetSyncCoordinator.computeNextBoundaryRefreshAtMillis(soonWs, baseNow, utc)
+        )
+
+        // Case 3: Deadline in 28 hours -> dueAt - 24h (in 4 hours, before midnight)
+        val dueIn28h = baseNow + 28L * 3_600_000L
+        val urgentThreshold = dueIn28h - 24L * 3_600_000L
+        val laterWs = WidgetSnapshotBuilder.build(
+            snapshot = baseSnapshot(tasks = listOf(makeTask("t-later", "c1", "Later", dueIn28h))),
+            persisted = PersistedAppState(),
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+        assertEquals(
+            urgentThreshold,
+            WidgetSyncCoordinator.computeNextBoundaryRefreshAtMillis(laterWs, baseNow, utc)
+        )
+
+        assertTrue(NikuWidgetRefreshReceiver.isHandledAction(Intent.ACTION_TIMEZONE_CHANGED))
+        assertTrue(NikuWidgetRefreshReceiver.isHandledAction(Intent.ACTION_TIME_CHANGED))
+        assertTrue(NikuWidgetRefreshReceiver.isHandledAction(Intent.ACTION_DATE_CHANGED))
+        assertTrue(NikuWidgetRefreshReceiver.isHandledAction(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(NikuWidgetRefreshReceiver.isHandledAction(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertTrue(NikuWidgetRefreshReceiver.isHandledAction(WidgetSyncCoordinator.ACTION_BOUNDARY_REFRESH))
+        assertFalse(NikuWidgetRefreshReceiver.isHandledAction("com.example.UNRELATED"))
     }
 }

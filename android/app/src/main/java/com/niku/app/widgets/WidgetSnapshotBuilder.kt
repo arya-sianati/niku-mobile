@@ -8,9 +8,63 @@ import com.niku.app.model.CourseColorToken
 import com.niku.app.model.DeepLinkTarget
 import com.niku.app.model.PersistedAppState
 import com.niku.app.util.DateMath
+import com.niku.app.util.DayKey
 import java.util.TimeZone
 
 object WidgetSnapshotBuilder {
+
+    /**
+     * Returns the completion timestamp (in epoch millis) for [task] if and only if
+     * an explicit timestamp is recorded; never invents a historical completion date.
+     */
+    fun completedAtMillis(task: AcademicTask, persisted: PersistedAppState): Long? {
+        val manualAt = if (persisted.manualCompletedTaskIds.contains(task.id)) {
+            persisted.manualCompletedAtMs[task.id]
+        } else {
+            null
+        }
+        val effectiveStatus = persisted.taskSubmissions[task.id]?.status ?: task.brightspaceStatus
+        val submittedAt = if (effectiveStatus.isSubmittedOrGraded) {
+            task.submittedAtMillis
+                ?: persisted.taskSubmissions[task.id]
+                    ?.takeIf { it.status.isSubmittedOrGraded && it.updatedAtMillis > 0L }
+                    ?.updatedAtMillis
+        } else {
+            null
+        }
+        return when {
+            manualAt != null && submittedAt != null -> maxOf(manualAt, submittedAt)
+            else -> manualAt ?: submittedAt
+        }
+    }
+
+    /**
+     * Returns true iff [task] has a recorded completion or submission timestamp on [dayKey]
+     * in [timeZone]. Legacy completions without a timestamp return false.
+     */
+    fun wasCompletedOnDay(
+        task: AcademicTask,
+        persisted: PersistedAppState,
+        dayKey: DayKey,
+        timeZone: TimeZone
+    ): Boolean {
+        val manualAt = if (persisted.manualCompletedTaskIds.contains(task.id)) {
+            persisted.manualCompletedAtMs[task.id]
+        } else {
+            null
+        }
+        val effectiveStatus = persisted.taskSubmissions[task.id]?.status ?: task.brightspaceStatus
+        val submittedAt = if (effectiveStatus.isSubmittedOrGraded) {
+            task.submittedAtMillis
+                ?: persisted.taskSubmissions[task.id]
+                    ?.takeIf { it.status.isSubmittedOrGraded && it.updatedAtMillis > 0L }
+                    ?.updatedAtMillis
+        } else {
+            null
+        }
+        return (manualAt != null && DateMath.dayKeyFor(manualAt, timeZone) == dayKey) ||
+            (submittedAt != null && DateMath.dayKeyFor(submittedAt, timeZone) == dayKey)
+    }
 
     fun build(
         snapshot: AcademicSnapshot,
@@ -53,9 +107,7 @@ object WidgetSnapshotBuilder {
                     dueThisWeekCount++
                 }
             } else {
-                val submittedToday = task.submittedAtMillis != null &&
-                    DateMath.dayKeyFor(task.submittedAtMillis, timeZone) == today
-                if (submittedToday || persisted.manualCompletedTaskIds.contains(task.id) || dueDay == today) {
+                if (wasCompletedOnDay(task, persisted, today, timeZone)) {
                     completedTodayCount++
                 }
             }
@@ -71,7 +123,8 @@ object WidgetSnapshotBuilder {
                     dueAtMillis = task.dueAtMillis,
                     isCompleted = completed,
                     isImportant = task.kind == com.niku.app.model.TaskKind.EXAM || task.kind == com.niku.app.model.TaskKind.PROJECT,
-                    isPersonal = task.isPersonal
+                    isPersonal = task.isPersonal,
+                    completedAtMillis = if (completed) completedAtMillis(task, persisted) else null
                 )
             }
         }

@@ -1319,10 +1319,21 @@ class NikuStateHolder(
     }
 
     fun toggleManualTaskCompletion(taskId: String) {
-        val updated = persisted.manualCompletedTaskIds.toMutableSet().apply {
-            if (!add(taskId)) remove(taskId)
+        val now = nowMillis()
+        val updated = persisted.manualCompletedTaskIds.toMutableSet()
+        val updatedAt = persisted.manualCompletedAtMs.toMutableMap()
+        if (updated.add(taskId)) {
+            updatedAt[taskId] = now
+        } else {
+            updated.remove(taskId)
+            updatedAt.remove(taskId)
         }
-        updatePersisted { copy(manualCompletedTaskIds = updated) }
+        updatePersisted {
+            copy(
+                manualCompletedTaskIds = updated,
+                manualCompletedAtMs = updatedAt
+            )
+        }
     }
 
     fun saveTaskDraft(taskId: String, draftText: String, attachmentName: String? = null) {
@@ -1565,10 +1576,22 @@ class NikuStateHolder(
     }
 
     fun setManualTaskCompletion(taskId: String, completed: Boolean) {
-        val updated = persisted.manualCompletedTaskIds.toMutableSet().apply {
-            if (completed) add(taskId) else remove(taskId)
+        val now = nowMillis()
+        val updated = persisted.manualCompletedTaskIds.toMutableSet()
+        val updatedAt = persisted.manualCompletedAtMs.toMutableMap()
+        if (completed) {
+            updated.add(taskId)
+            updatedAt[taskId] = now
+        } else {
+            updated.remove(taskId)
+            updatedAt.remove(taskId)
         }
-        updatePersisted { copy(manualCompletedTaskIds = updated) }
+        updatePersisted {
+            copy(
+                manualCompletedTaskIds = updated,
+                manualCompletedAtMs = updatedAt
+            )
+        }
     }
 
     fun matchingDiscussionTask(topicId: String): AcademicTask? {
@@ -1742,7 +1765,8 @@ class NikuStateHolder(
         updatePersisted {
             copy(
                 personalTasks = personalTasks.filterNot { it.id == taskId },
-                manualCompletedTaskIds = manualCompletedTaskIds - taskId
+                manualCompletedTaskIds = manualCompletedTaskIds - taskId,
+                manualCompletedAtMs = manualCompletedAtMs - taskId
             )
         }
         if (activeTaskId == taskId) {
@@ -1882,10 +1906,7 @@ class NikuStateHolder(
                     overdue++
                 }
             } else {
-                if ((task.submittedAtMillis != null && DateMath.dayKeyFor(task.submittedAtMillis, timeZone) == today) ||
-                    persisted.manualCompletedTaskIds.contains(task.id) ||
-                    DateMath.dayKeyFor(task.dueAtMillis, timeZone) == today
-                ) {
+                if (com.niku.app.widgets.WidgetSnapshotBuilder.wasCompletedOnDay(task, persisted, today, timeZone)) {
                     finishedToday++
                 }
             }

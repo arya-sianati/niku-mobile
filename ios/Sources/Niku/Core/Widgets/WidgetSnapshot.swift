@@ -30,6 +30,7 @@ public struct WidgetDeadlineItem: Codable, Equatable, Identifiable, Sendable {
     public let type: ActivityType
     public let dueAt: Date
     public let isCompleted: Bool
+    public let completedAt: Date?
     public let isImportant: Bool
     public let deepLink: String
 
@@ -44,6 +45,7 @@ public struct WidgetDeadlineItem: Codable, Equatable, Identifiable, Sendable {
         type: ActivityType,
         dueAt: Date,
         isCompleted: Bool,
+        completedAt: Date? = nil,
         isImportant: Bool,
         deepLink: String
     ) {
@@ -57,6 +59,7 @@ public struct WidgetDeadlineItem: Codable, Equatable, Identifiable, Sendable {
         self.type = type
         self.dueAt = dueAt
         self.isCompleted = isCompleted
+        self.completedAt = completedAt
         self.isImportant = isImportant
         self.deepLink = deepLink
     }
@@ -304,6 +307,10 @@ public enum WidgetSnapshotBuilder {
                     colorToken = task.courseColor
                 }
                 let deepLink = task.isPersonal ? "niku://personal/\(task.id)" : "niku://task/\(task.id)"
+                let completedAt = effectiveCompletedAt(
+                    for: task,
+                    manualCompletedAt: persistedState.manualCompletedAt
+                )
                 return WidgetDeadlineItem(
                     id: task.id,
                     isPersonal: task.isPersonal,
@@ -315,6 +322,7 @@ public enum WidgetSnapshotBuilder {
                     type: task.type,
                     dueAt: task.dueDate,
                     isCompleted: task.isCompletedForPlanner,
+                    completedAt: completedAt,
                     isImportant: task.type == .exam || task.type == .project,
                     deepLink: deepLink
                 )
@@ -428,7 +436,8 @@ public enum WidgetSnapshotBuilder {
 
         for item in items {
             if item.isCompleted {
-                if item.dueAt >= startOfToday && item.dueAt < startOfTomorrow {
+                if let completedAt = item.completedAt,
+                   completedAt >= startOfToday && completedAt < startOfTomorrow {
                     completedToday += 1
                 }
                 continue
@@ -448,6 +457,24 @@ public enum WidgetSnapshotBuilder {
             dueThisWeekCount: dueThisWeek,
             completedTodayCount: completedToday
         )
+    }
+
+    private static func effectiveCompletedAt(
+        for task: PlannerTaskItem,
+        manualCompletedAt: [String: Date]
+    ) -> Date? {
+        let manualDate = task.isManuallyCompleted ? manualCompletedAt[task.id] : nil
+        let submittedDate = task.brightspaceStatus.submittedAt
+        switch (manualDate, submittedDate) {
+        case (let m?, let s?):
+            return max(m, s)
+        case (let m?, nil):
+            return m
+        case (nil, let s?):
+            return s
+        case (nil, nil):
+            return nil
+        }
     }
 
     public static func selectNextDeadline(

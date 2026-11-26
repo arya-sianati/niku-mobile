@@ -99,6 +99,8 @@ data class PersistedAppState(
     val personalTasks: List<AcademicTask> = emptyList(),
     /** Kept strictly distinct from Brightspace submission status. */
     val manualCompletedTaskIds: Set<String> = emptySet(),
+    /** Epoch millis when a task was manually marked complete; null for legacy entries. */
+    val manualCompletedAtMs: Map<String, Long> = emptyMap(),
     val completedContentItemIds: Set<String> = emptySet(),
     val completedChecklistItemIds: Set<String> = emptySet(),
     val submittedSurveyResponses: Map<String, String> = emptyMap(),
