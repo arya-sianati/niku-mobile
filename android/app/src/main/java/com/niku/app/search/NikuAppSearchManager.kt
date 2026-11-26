@@ -234,14 +234,20 @@ object NikuAppSearchManager {
             withContext(Dispatchers.IO + NonCancellable) {
                 val maxAllowed = ShortcutManagerCompat.getMaxShortcutCountPerActivity(appContext)
                     .coerceIn(1, 5)
-                // Prioritize courses and primary discussion topics / key syllabus items for launcher shortcuts
+                // Reserve slots for the 4 static quick actions (Search, Planner, Updates, New Task)
+                // in res/xml/shortcuts.xml so launcher menus do not drop static system shortcuts.
+                val dynamicBudget = (maxAllowed - 4).coerceAtLeast(0)
+                if (dynamicBudget == 0) {
+                    ShortcutManagerCompat.removeAllDynamicShortcuts(appContext)
+                    return@withContext
+                }
                 val prioritized = records
                     .filter {
                         it.entityKind == SearchEntityKind.COURSE ||
                             it.entityKind == SearchEntityKind.PDF_DOCUMENT ||
                             it.entityKind == SearchEntityKind.ACTIVITY
                     }
-                    .take(maxAllowed)
+                    .take(dynamicBudget)
 
                 if (prioritized.isEmpty()) {
                     ShortcutManagerCompat.removeAllDynamicShortcuts(appContext)

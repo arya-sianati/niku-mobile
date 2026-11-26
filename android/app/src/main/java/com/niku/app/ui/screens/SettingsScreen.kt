@@ -436,6 +436,13 @@ fun SettingsScreen(
                     onCheckedChange = { state.setSpotlightIndexingEnabled(it) }
                 )
                 SettingsDivider()
+                SettingsSwitchRow(
+                    title = "System Shortcuts",
+                    subtitle = "Allow Niku app icon shortcuts, deep links, and Assistant actions (OS launcher/Assistant settings are managed by Android)",
+                    checked = state.persisted.systemShortcutsEnabled,
+                    onCheckedChange = { state.setSystemShortcutsEnabled(it) }
+                )
+                SettingsDivider()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

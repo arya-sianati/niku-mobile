@@ -39,6 +39,14 @@ public final class NikuStore {
     @ObservationIgnored
     private var hasSeededDemoPdfsThisLaunch: Bool = false
 
+    /// v0.2.4 Siri & System Shortcuts engine + sheet/launch coordination state.
+    public let systemActionEngine = SystemActionEngine()
+    public var pendingNewPersonalTaskSheet: Bool = false
+    public var pendingSystemShortcutURL: String? = nil
+    public var hasActiveLockDownOrQuiz: Bool = false
+    @ObservationIgnored
+    public var onSyncSystemShortcuts: ((Bool) -> Void)? = nil
+
     /// Stale-while-revalidate freshness window (default: 90 seconds, configurable 60-120s).
     public var freshnessWindow: TimeInterval = 90
     public private(set) var lastSyncTimestamp: Date? = Date()
@@ -2307,6 +2315,108 @@ public final class NikuStore {
                 self?.hasUserPosted(inTopic: topicId) ?? false
             }
         )
+    }
+
+    // MARK: - v0.2.4 Siri & System Shortcuts
+
+    public func setSystemShortcutsEnabled(_ enabled: Bool) {
+        persistedState.systemShortcutsEnabled = enabled
+        persist()
+        onSyncSystemShortcuts?(enabled)
+    }
+
+    public func systemActionContext(isDeviceLocked: Bool = false) -> SystemActionContext {
+        SystemActionContext(
+            referenceDate: referenceDate,
+            calendar: calendar,
+            isDeviceLocked: isDeviceLocked,
+            hideSensitiveLockScreenDetails: persistedState.notificationSettings.hideSensitiveLockScreenDetails,
+            systemShortcutsEnabled: persistedState.systemShortcutsEnabled,
+            hasActiveLockDownOrQuiz: hasActiveLockDownOrQuiz
+        )
+    }
+
+    public func queryDueToday(isDeviceLocked: Bool = false) -> SystemAcademicQueryResult {
+        systemActionEngine.queryDueToday(
+            plannerTasks: allPlannerTasks(includeArchivedTerms: false),
+            context: systemActionContext(isDeviceLocked: isDeviceLocked)
+        )
+    }
+
+    public func queryDueTomorrow(isDeviceLocked: Bool = false) -> SystemAcademicQueryResult {
+        systemActionEngine.queryDueTomorrow(
+            plannerTasks: allPlannerTasks(includeArchivedTerms: false),
+            context: systemActionContext(isDeviceLocked: isDeviceLocked)
+        )
+    }
+
+    public func queryNextDeadline(isDeviceLocked: Bool = false) -> SystemAcademicQueryResult {
+        systemActionEngine.queryNextDeadline(
+            plannerTasks: allPlannerTasks(includeArchivedTerms: false),
+            context: systemActionContext(isDeviceLocked: isDeviceLocked)
+        )
+    }
+
+    public func queryOverdueAssignments(isDeviceLocked: Bool = false) -> SystemAcademicQueryResult {
+        systemActionEngine.queryOverdueAssignments(
+            plannerTasks: allPlannerTasks(includeArchivedTerms: false),
+            context: systemActionContext(isDeviceLocked: isDeviceLocked)
+        )
+    }
+
+    public func queryUnreadUpdatesCount(isDeviceLocked: Bool = false) -> SystemAcademicQueryResult {
+        systemActionEngine.queryUnreadUpdatesCount(
+            unreadCount: unreadNotificationsCount,
+            context: systemActionContext(isDeviceLocked: isDeviceLocked)
+        )
+    }
+
+    public func resolveCourseForShortcut(_ query: String) -> SystemCourseResolution {
+        systemActionEngine.resolveCourse(
+            query: query,
+            courses: currentTermCourses.isEmpty ? snapshot.courses : currentTermCourses,
+            context: systemActionContext()
+        )
+    }
+
+    public func prepareSearchFromShortcut(query: String?) -> SystemSearchActionResult {
+        systemActionEngine.prepareSearch(query: query, context: systemActionContext())
+    }
+
+    public func preparePersonalTaskFromShortcut(
+        title: String,
+        description: String? = nil,
+        dueDate: Date? = nil
+    ) -> SystemPersonalTaskPreparation {
+        systemActionEngine.preparePersonalTask(
+            title: title,
+            description: description,
+            dueDate: dueDate,
+            context: systemActionContext()
+        )
+    }
+
+    public func commitPersonalTaskFromShortcut(
+        request: PendingPersonalTaskRequest,
+        confirmed: Bool
+    ) -> SystemPersonalTaskCommitResult {
+        systemActionEngine.commitPersonalTask(
+            request: request,
+            confirmed: confirmed,
+            context: systemActionContext()
+        ) { title, description, dueDate in
+            addPersonalTask(title: title, description: description, dueDate: dueDate)
+        }
+    }
+
+    public func resolveSystemShortcutDeepLink(_ urlString: String) -> DeepLinkValidator.Resolution {
+        guard persistedState.systemShortcutsEnabled else {
+            return .unavailable(title: "Shortcuts Disabled", message: SystemActionEngine.disabledMessage)
+        }
+        guard !hasActiveLockDownOrQuiz else {
+            return .unavailable(title: "Assessment Active", message: SystemActionEngine.lockDownBlockedMessage)
+        }
+        return resolveDeepLink(urlString)
     }
 
     // MARK: - Private Helpers

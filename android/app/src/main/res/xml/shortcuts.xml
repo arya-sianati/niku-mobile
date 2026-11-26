@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="niku_quick_search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity"
+            android:data="niku://search" />
+        <capability-binding android:key="actions.intent.GET_THING">
+            <parameter-binding
+                android:key="thing.name"
+                android:value="search" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="niku_quick_planner"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_planner_short"
+        android:shortcutLongLabel="@string/shortcut_planner_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity"
+            android:data="niku://planner" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding
+                android:key="feature"
+                android:value="Planner" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="niku_quick_updates"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_updates_short"
+        android:shortcutLongLabel="@string/shortcut_updates_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity"
+            android:data="niku://updates" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding
+                android:key="feature"
+                android:value="Updates" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="niku_quick_new_task"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_task_short"
+        android:shortcutLongLabel="@string/shortcut_new_task_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity"
+            android:data="niku://new-task" />
+        <capability-binding android:key="actions.intent.CREATE_THING">
+            <parameter-binding
+                android:key="thing.name"
+                android:value="task" />
+        </capability-binding>
+    </shortcut>
+
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity">
+            <parameter
+                android:name="feature"
+                android:key="feature" />
+        </intent>
+    </capability>
+
+    <capability android:name="actions.intent.CREATE_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity"
+            android:data="niku://new-task">
+            <parameter
+                android:name="thing.name"
+                android:key="thing_name" />
+        </intent>
+    </capability>
+
+    <capability android:name="actions.intent.GET_THING">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.niku.app"
+            android:targetClass="com.niku.app.MainActivity">
+            <parameter
+                android:name="thing.name"
+                android:key="q" />
+        </intent>
+    </capability>
+</shortcuts>

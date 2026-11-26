@@ -3,6 +3,9 @@ import SwiftUI
 
 @main
 struct NikuApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(NikuAppDelegate.self) private var appDelegate
+    #endif
     @State private var store = NikuStore()
     @Environment(\.scenePhase) private var scenePhase
 

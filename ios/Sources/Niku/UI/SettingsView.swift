@@ -174,6 +174,18 @@ public struct SettingsView: View {
                 Text("When enabled, non-sensitive course, activity, content, discussion topic, and tool titles appear in iOS Spotlight. Turning off immediately removes indexed items.")
             }
 
+            // 9b. Siri & System Shortcuts
+            Section {
+                Toggle("Siri & System Shortcuts", isOn: Binding(
+                    get: { store.persistedState.systemShortcutsEnabled },
+                    set: { store.setSystemShortcutsEnabled($0) }
+                ))
+            } header: {
+                Text("Siri & System Shortcuts")
+            } footer: {
+                Text("Niku-controlled: turning this off disables all Niku shortcut handlers, quick actions, and system deep links. OS-managed controls for Siri suggestions and Control Center remain in iOS Settings.")
+            }
+
             // 10. About Niku (UCM only)
             Section("About Niku") {
                 LabeledContent("Application", value: "Niku Academic Life Manager")

@@ -78,6 +78,49 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.niku.app.shortcut.search</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Search Niku</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Find courses, tasks, or notes</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>magnifyingglass</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.niku.app.shortcut.planner</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Planner</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>View upcoming deadlines</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.niku.app.shortcut.updates</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Updates</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Check academic updates</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>bell</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.niku.app.shortcut.new-task</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New Task</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Add a personal task</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>plus.circle</string>
+		</dict>
+	</array>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>

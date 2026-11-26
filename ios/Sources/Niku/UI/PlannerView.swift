@@ -158,6 +158,18 @@ public struct PlannerView: View {
         .sheet(isPresented: $showingNewPersonalTaskSheet) {
             NewPersonalTaskSheet(store: store)
         }
+        .onAppear {
+            if store.pendingNewPersonalTaskSheet {
+                store.pendingNewPersonalTaskSheet = false
+                showingNewPersonalTaskSheet = true
+            }
+        }
+        .onChange(of: store.pendingNewPersonalTaskSheet) { _, isPending in
+            if isPending {
+                store.pendingNewPersonalTaskSheet = false
+                showingNewPersonalTaskSheet = true
+            }
+        }
         .sheet(item: $selectedEventItem) { eventItem in
             ExternalEventDetailSheet(item: eventItem)
         }

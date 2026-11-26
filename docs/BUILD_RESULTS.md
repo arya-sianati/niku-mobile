@@ -4,7 +4,28 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Milestone (`v0.2.3` — Home & Lock Screen Widgets on `feature/v0.2.3-widgets`, Pending Owner Review)
+## 1. Current Milestone (`v0.2.4` — Siri & System Shortcuts on `feature/v0.2.4-system-shortcuts`, Pending Owner Review)
+
+- **Branch & Base:** `feature/v0.2.4-system-shortcuts` branched from `main` (`v0.2.3-demo`). Implementation complete across iOS and Android; **pending owner review**.
+- **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; deterministic `SystemActionEngine`, `niku://` deep-link routing, static/dynamic quick actions, `AppIntent`s / Control Center widgets (`#if canImport(...)`), Android `res/xml/shortcuts.xml` + `<capability>` BII bindings, lock-screen privacy redaction, and `systemShortcutsEnabled` persistence migration only.
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `x86_64-unknown-linux-gnu` (`0` failures) | **163 tests in 19 suites passed** (`148` baseline + `15` deterministic `v0.2.4` cases in `SystemShortcutsTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (1.88s)** (`0` errors) | `ios/xtool/Niku.app` (`AppIcon.png`, `Info.plist`, `Niku`; no `Metadata.appintents`, expected on `xtool 1.24.0` without Xcode) |
+| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 27s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **183 tests passed, 0 failures, 0 errors, 0 skipped**; `testReleaseUnitTest`: **183 tests passed, 0 failures, 0 errors, 0 skipped** (`168` baseline + `15` `SystemShortcutsV024Test` cases)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` |
+
+### Platform Capabilities & Toolchain Notes (`v0.2.4`)
+
+1. **iOS Quick Actions vs AppIntents / Control Center:** `UIApplicationShortcutItem` quick actions (`Search`, `Planner`, `Updates`, `New Task`) work independently under free provisioning (`23M99R2PN2`). `Platform/NikuAppIntents.swift` and `Sources/NikuWidget/NikuControlWidgets.swift` compile cleanly (`#if canImport(AppIntents)` / `#if canImport(WidgetKit)`), while Siri/Shortcuts `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning.
+2. **Android Static Shortcuts & App Actions BIIs:** `res/xml/shortcuts.xml` (4 static App Icon Quick Actions) + `<capability>` BII bindings (`actions.intent.OPEN_APP_FEATURE`, `CREATE_THING`, `GET_THING`) compile cleanly under `compileSdk 34`, while live Google Assistant BII routing requires Play Console App Actions verification.
+3. **Owner UI & Device Runtime Review Pending:** Automated tests and native builds pass on both platforms; interactive device runtime testing remains pending owner review.
+
+---
+
+## 2. Previous Milestone (`v0.2.3-demo` — Home & Lock Screen Widgets on `main`, PR #8)
 
 - **Branch & Base:** `feature/v0.2.3-widgets` branched from `main` @ `166a604` (`v0.2.2-demo`). Implementation complete across iOS and Android; **pending owner review**.
 - **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; read-only widget snapshots (`WidgetSnapshot` `version = 1`), native configuration, privacy redaction, and `niku://` deep-link routing only.

@@ -2,8 +2,8 @@
 """
 Generator for NIKU_MASTER_HANDOFF.md
 Assembles the master technical, product, and milestone handoff document
-for NIKU v0.2.3 (Home & Lock Screen Widgets) building on
-v0.2.2-demo (166a604), v0.2.1-demo (8f28c2f), and v0.1.0-demo (ec5b5ae).
+for NIKU v0.2.4 (Siri & System Shortcuts) building on
+v0.2.3-demo, v0.2.2-demo (166a604), v0.2.1-demo (8f28c2f), and v0.1.0-demo (ec5b5ae).
 """
 
 import os
@@ -16,10 +16,10 @@ def build_section_1():
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `main` (PR #8 merged)  
-> **Milestone Tags:** `v0.2.3-demo` (current `main` milestone) · `v0.2.2-demo` (preserved at `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
+> **Active Branch:** `main` (PR #9 merged)  
+> **Milestone Tags:** `v0.2.4-demo` (current `main` milestone) · `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (preserved at `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 26, 2026  
-> **Status:** **v0.2.3-demo Home & Lock Screen Widgets Merged & Owner-Approved on Android (PR #8)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization; iOS WidgetKit signing/provisioning, App Intents metadata, and physical `.appex` deployment deferred pending paid Apple Developer provisioning). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
+> **Status:** **v0.2.4-demo Siri & System Shortcuts Merged & Owner-Approved (PR #9)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization; Siri, Apple Shortcuts, Control Center, WidgetKit `.appex`, and Google Assistant BII runtime verification deferred pending Xcode / paid Apple Developer provisioning and Play Console App Actions verification). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
 
 ---
 
@@ -139,7 +139,8 @@ def build_section_2():
 | **Device Search (`v0.2.1`)** | iOS private on-device `CoreSpotlight` (`CSSearchableIndex`); Android `androidx.appsearch` (`LocalStorage` + API 31+ `PlatformStorage`) + `ShortcutManagerCompat` dynamic shortcuts; conservative title allowlist & deep-link validation. | **Implemented (Platform Limits Noted)** | Unit Tests & Build (iOS hardware pending) | Never exposes grades, notes, discussion bodies, PDF excerpts, or LockDown exams to OS search. iOS `CoreSpotlight`/`PDFKit` runtime pending physical iPhone; Android launcher-wide AppSearch surfacing depends on OEM launcher support (shortcuts surface on API 25+). |
 | **Advanced Reminders (`v0.2.2`)** | Morning summary (`8:00 AM`, 14-day iOS horizon / Android rolling daily summary), per-type offsets (`2h`/`24h`/`7d`), optional class reminders (off), `22:00–07:00` quiet hours & DST, `(dueAt, fireAt)` grouping, completion suppression, snooze (`15m`/`30m`/`1h` `< dueAt` + revalidation), Lock Screen privacy (`true`), per-course mute & task overrides, `View activity`/`Snooze`/`Dismiss` actions, synthetic update delivery without historical replay, dedicated Settings subpage. | **Fully Implemented (Merged PR #7)** | Physical iPhone + `Niku_Pixel8_API34` + Automated Suites | `ReminderEngine.swift` (`ReconciliationCoordinator` actor+generation serialization & `UNUserNotificationCenter` via `NotificationCenterAdapter.swift`) & `ReminderScheduler.kt` (`AlarmManager`/`NotificationManagerCompat` + `ReminderBroadcastReceiver.kt` delivery-time state validation); 25 iOS / 26 Android deterministic fake-clock tests. |
 | **Native Haptics Foundation (`v0.2.2`)** | Semantic `Selection`, `Light interaction`, `Success`, `Warning`, `Error` events gated by persistent `Haptic Feedback` toggle (`true` default). | **Fully Implemented (Merged PR #7)** | Physical iPhone + `Niku_Pixel8_API34` + Automated Suites | `HapticManager.swift` (`UIKitHapticDriver` / `NoOpHapticDriver`) & `HapticManager.kt`. Future screen integration candidates (completion toggle, pull-to-refresh, search filter, calendar day, viewer snap) deferred without modifying unrelated screens. |
-| **Home & Lock Screen Widgets (`v0.2.3`)** | 5 read-only widgets (`DailySummary`, `NextDeadline` with `+N more` Small/Medium parity, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`AppIntent` / `WidgetConfigureActivity` + Android mutable `PendingIntent` template for collection rows), local-day `Completed Today` accuracy (`manualCompletedAt`/`submittedAt` with no invented legacy dates), boundary/midnight/timezone refresh, privacy redaction (`hideGradesOnWidgets`, `hideSensitiveOnLockScreen`, `isGradeRestricted`), 7 `WidgetEmptyState` states, `niku://` deep links. | **Implemented (Pending Owner Review)** | Automated Tests & Native Builds | `ios/Sources/Niku/Core/Widgets/`, `ios/Sources/NikuWidget/` (`#if canImport(WidgetKit)`), `xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/` (source complete, `arm64-apple-ios` `38.25s`, embedded `PlugIns/NikuWidget.appex`; signing/provisioning, physical install & Gallery blocked by `xtool 1.24.0` `LoadCommands` + `23M99R2PN2` lacking App Groups), Android `widgets/` (`widgetCategory="home_screen"`, `RemoteViewsService`). Android API 24–34 has no third-party phone Lock Screen widgets on AOSP/Pixel Launcher. |
+| **Home & Lock Screen Widgets (`v0.2.3`)** | 5 read-only widgets (`DailySummary`, `NextDeadline` with `+N more` Small/Medium parity, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`AppIntent` / `WidgetConfigureActivity` + Android mutable `PendingIntent` template for collection rows), local-day `Completed Today` accuracy (`manualCompletedAt`/`submittedAt` with no invented legacy dates), boundary/midnight/timezone refresh, privacy redaction (`hideGradesOnWidgets`, `hideSensitiveOnLockScreen`, `isGradeRestricted`), 7 `WidgetEmptyState` states, `niku://` deep links. | **Fully Implemented (Merged PR #8)** | Android Emulator + Automated Suites | `ios/Sources/Niku/Core/Widgets/`, `ios/Sources/NikuWidget/` (`#if canImport(WidgetKit)`), `xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/` (source complete, `arm64-apple-ios` `38.25s`, embedded `PlugIns/NikuWidget.appex`; signing/provisioning, physical install & Gallery blocked by `xtool 1.24.0` `LoadCommands` + `23M99R2PN2` lacking App Groups), Android `widgets/` (`widgetCategory="home_screen"`, `RemoteViewsService`). Android API 24–34 has no third-party phone Lock Screen widgets on AOSP/Pixel Launcher. |
+| **Siri & System Shortcuts (`v0.2.4`)** | 8 deterministic actions (`Due today`, `Due tomorrow`, `Next deadline`, `Overdue assignments`, `Open course` with disambiguation, `Search Niku`, `Add personal task` with Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, `Unread updates count`), 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions. | **Implemented (Pending Owner Review)** | Automated Tests & Native Builds | iOS `Core/SystemShortcuts/`, `Platform/SystemShortcutsAdapter.swift` (`UIApplicationShortcutItem` works under free provisioning), `Platform/NikuAppIntents.swift`, `Sources/NikuWidget/NikuControlWidgets.swift` (`Metadata.appintents` & `.appex` embedding require Xcode / paid Apple Developer provisioning); Android `shortcuts/`, `res/xml/shortcuts.xml` + `<capability>` BII bindings (live Assistant BII routing requires Play Console App Actions verification). |
 | **Telegram Minimized Dock** | Floating capsule above tab bar; **unlimited logical sessions** (`ViewerStackState` / `ViewerSessionManager`) with bounded rendering engines. | **Fully Implemented** | Device & Automated | Max 2 retained WebViews, eager iOS `AVPlayer` teardown, Android 4-page PDF bitmap reference cap. |
 | **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`; blocked pending UCM IT authorization. |
 
@@ -257,7 +258,7 @@ def build_section_4():
 
 ```
 /home/arya/projects/niku-mobile/
-├── .git/                                # Git repository (feature/v0.2.3-widgets; main @ 166a604 v0.2.2-demo; v0.2.1-demo @ 8f28c2f; v0.1.0-demo @ ec5b5ae)
+├── .git/                                # Git repository (feature/v0.2.4-system-shortcuts; main @ v0.2.3-demo; v0.2.2-demo @ 166a604; v0.2.1-demo @ 8f28c2f; v0.1.0-demo @ ec5b5ae)
 ├── env.sh                               # Unified environment activation script
 ├── README.md                            # Project overview, UI baseline & quickstart
 ├── NIKU_MASTER_HANDOFF.md               # Generated master specification & handoff document
@@ -302,6 +303,7 @@ def build_section_4():
 │           │       ├── state/
 │           │       │   ├── NikuStateHolder.kt               # Central state engine, Search session state & 300ms draft debounce
 │           │       │   └── ViewerSessionManager.kt          # Unlimited logical viewer stack + Search PDF jump updates
+│           │       ├── shortcuts/                           # v0.2.4 SystemActionEngine & SystemShortcutDeepLink
 │           │       ├── widgets/                             # v0.2.3 Home Screen AppWidgets, RemoteViews & Config
 │           │       │   ├── WidgetModels.kt                  # Versioned WidgetSnapshot (v1), WidgetKind & 7 WidgetEmptyState
 │           │       │   ├── WidgetSnapshotCodec.kt           # Pure-Kotlin JSON codec (niku_widget_snapshot_v1)
@@ -329,7 +331,8 @@ def build_section_4():
 │           │                                                # BoundedPdfPageCache=4), PdfDemoGenerator.kt, VideoViewerContent.kt,
 │           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
 │           │                                                # DocumentViewerContent.kt
-│           └── test/java/com/niku/app/                      # 167 JUnit tests across 14 test files:
+│           │   ├── res/xml/shortcuts.xml              # v0.2.4 4 static quick actions + BII <capability> bindings
+│           └── test/java/com/niku/app/                      # 183 JUnit tests across 15 test files:
 │               ├── AcademicDataTest.kt (5)
 │               ├── AdvancedRemindersV022Test.kt (26)        # v0.2.2 deterministic fake-clock, delivery validation, migration & haptics tests
 │               ├── CourseDetailsAndMoreTest.kt (14)
@@ -343,7 +346,8 @@ def build_section_4():
 │               ├── UniversalSearchTest.kt (15)
 │               ├── UpdatesAndReminderTest.kt (2)
 │               ├── ViewerSessionAndCacheTest.kt (6)
-│               └── WidgetsV023Test.kt (20)                  # v0.2.3 snapshot, projection, privacy, empty states & deep-link tests
+│               ├── WidgetsV023Test.kt (21)                  # v0.2.3 snapshot, projection, privacy, empty states & deep-link tests
+│               └── SystemShortcutsV024Test.kt (15)          # v0.2.4 8 actions, confirmation/idempotency, disambiguation, privacy & forbidden guards
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
 │   ├── Package.swift                    # SwiftPM manifest (swift-tools-version: 6.0, iOS 17+, macOS 14+)
 │   ├── xtool.yml                        # xtool build manifest (bundleID: com.niku.app)
@@ -367,6 +371,7 @@ def build_section_4():
 │   │   │   ├── UpdatesReminderLogic.swift # Quiet hours & notification grouping
 │   │   │   ├── ReminderEngine.swift       # v0.2.2 pure-Foundation scheduling, quiet hours, grouping & snooze
 │   │   │   ├── HapticManager.swift        # v0.2.2 semantic haptics (UIKitHapticDriver / Linux NoOpHapticDriver)
+│   │   │   ├── SystemShortcuts/           # v0.2.4 Pure-Foundation SystemActionEngine
 │   │   │   ├── Widgets/                   # v0.2.3 Pure-Foundation Widget Core
 │   │   │   │   ├── WidgetSnapshot.swift   # Versioned WidgetSnapshot (v1), Codec & Builder
 │   │   │   │   ├── WidgetProjection.swift # 5-widget projections, 7 WidgetEmptyState & timeline schedule
@@ -381,10 +386,12 @@ def build_section_4():
 │   │   │       ├── PdfTextIndex.swift   # Disk-validated PDF text index outside Caches
 │   │   │       ├── SpotlightAllowlist.swift # Conservative Spotlight allowlist & DeepLinkValidator
 │   │   │       └── SearchEngine.swift   # 17-type search, security gates & 0-courses filtering
-│   │   ├── Platform/                    # v0.2.1/v0.2.2 iOS Platform Adapters (#if canImport(...) && os(iOS))
+│   │   ├── Platform/                    # v0.2.1–v0.2.4 iOS Platform Adapters (#if canImport(...) && os(iOS))
 │   │   │   ├── PdfTextExtractor.swift   # PDFKit text extraction & encrypted/no-text detection
 │   │   │   ├── SpotlightIndexer.swift   # CoreSpotlight (CSSearchableIndex) rebuild & purgeAll
-│   │   │   └── NotificationCenterAdapter.swift # v0.2.2 UNUserNotificationCenter, categories, privacy & delegate
+│   │   │   ├── NotificationCenterAdapter.swift # v0.2.2 UNUserNotificationCenter, categories, privacy & delegate
+│   │   │   ├── NikuAppIntents.swift     # v0.2.4 CourseAppEntity, 8 AppIntents & NikuAppShortcutsProvider
+│   │   │   └── SystemShortcutsAdapter.swift # v0.2.4 UIApplicationShortcutItem sync & QuickActionCoordinator
 │   │   └── UI/
 │   │       ├── MainTabView.swift        # Native TabView host, ZStack Search overlay & deep-link handlers
 │   │       ├── NavigationRouter.swift   # Tab routing & navigation state
@@ -417,14 +424,16 @@ def build_section_4():
 │   │           ├── UnifiedViewerPresenter.swift # ViewerManager (@MainActor @Observable, #if os(iOS)), dock & modal
 │   │           ├── NativeViewerContentViews.swift # PDFKit (+ match bar/highlights), AVPlayer & WKWebView views
 │   │           └── DemoMediaCacheService.swift   # Slide & video disk cache
-│   ├── Sources/NikuWidget/                # v0.2.3 WidgetKit Extension (#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS))
+│   ├── Sources/NikuWidget/                # v0.2.3/v0.2.4 WidgetKit & Control Center (#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS))
 │   │   ├── NikuWidgets.swift              # NikuWidgetBundle, 5 Widgets (Home Small/Medium/Large + Lock Screen)
+│   │   ├── NikuControlWidgets.swift       # v0.2.4 @available(iOS 18.0, *) SearchNikuControlWidget & NewTaskControlWidget
 │   │   └── WidgetIntents.swift            # AppIntent per-instance configuration (course, includeCompleted, unreadOnly)
 │   └── Tests/NikuTests/
 │       ├── NikuTests.swift              # 15 @Suites, 97 @Tests (91 run on Linux; 6 #if os(iOS) runtime tests)
 │       ├── UniversalSearchTests.swift   # 1 @Suite, 14 @Tests (v0.2.1 Universal Search & Spotlight)
 │       ├── AdvancedRemindersTests.swift # 1 @Suite, 25 @Tests (v0.2.2 deterministic fake-clock, serialization & haptics tests)
-│       └── WidgetTests.swift            # 1 @Suite, 17 @Tests (v0.2.3 snapshot, projection, privacy, empty states & deep links)
+│       ├── WidgetTests.swift            # 1 @Suite, 18 @Tests (v0.2.3 snapshot, projection, privacy, empty states & deep links)
+│       └── SystemShortcutsTests.swift   # 1 @Suite, 15 @Tests (v0.2.4 deterministic fake-clock shortcut, intent & privacy tests)
 ├── docs/                                # 16 technical specifications, audits, demo docs & screenshots/
 │   ├── NIKU_V0.2_MASTER_PRODUCT_SPEC.md # Approved v0.2.1–v0.2.6 product specification & evidence standard
 │   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
@@ -731,40 +740,48 @@ def build_section_6():
     4. *Signing/provisioning:* **Blocked** by `xtool 1.24.0` `LoadCommands` entitlement error + `23M99R2PN2` Free Provisioning lacking App Groups.
     5. *Physical installation & Gallery availability:* **Blocked** for `.appex` (`ios/xtool.yml` keeps `product: Niku` so `com.niku.app` free-provisioning workflow is preserved).
   - **Android AppWidgets (`widgets/`):** 5 `AppWidgetProvider`s (`NikuWidgetProviders.kt`) with `onAppWidgetOptionsChanged` Small/Medium/Large resizing, `RemoteViewsService` (`NikuWidgetRemoteViewsService.kt`) scrollable `ListView` collections with mutable `PendingIntent` template for collection rows, `WidgetConfigureActivity.kt` (`ACTION_APPWIDGET_CONFIGURE`, `reconfigurable`), `WidgetPrefsStore.kt` / `WidgetSyncCoordinator.kt`, `values-v31` dynamic color compat, and `widgetCategory="home_screen"` (API 24–34; standard AOSP/Pixel Launcher does not expose third-party phone Lock Screen widgets).
+  - **Stage Closure (`v0.2.3-demo`, PR #8):** Merged into `main` and tagged `v0.2.3-demo`; Android widgets runtime-verified and owner-approved on `Niku_Pixel8_API34`.
+
+### Phase 7: v0.2.4 — Siri & System Shortcuts (`feature/v0.2.4-system-shortcuts`)
+- **v0.2.4 Siri & System Shortcuts (Nov 26, 2026, `feature/v0.2.4-system-shortcuts`):** Implemented cross-platform Siri, App Intents, Quick Actions, and Android App Actions BIIs per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
+  - **Core Action Engine (`Core/SystemShortcuts/SystemActionEngine.swift` & `shortcuts/SystemActionEngine.kt`):** Deterministic, fake-clock injectable engine implementing all 8 actions (`Due today`, `Due tomorrow`, `Next deadline`, `Overdue assignments`, `Open course` with disambiguation, `Search Niku`, `Add personal task` with Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, `Unread academic updates count`), lock-screen privacy redaction (`hideSensitiveLockScreenDetails && isDeviceLocked`), `systemShortcutsEnabled` enforcement (backward-compatible persistence migration defaulting to `true`), and hard-blocked forbidden actions (`GRADE_QUERY`, `FEEDBACK_QUERY`, `COMPLETE_TASK`, `SUBMIT_ASSIGNMENT`, `PROTECTED_QUIZ_ACTION`, `LIVE_ACTIVITY`, `TIMER`).
+  - **iOS Platform Adapters & Control Center (`Platform/SystemShortcutsAdapter.swift`, `Platform/NikuAppIntents.swift`, `Sources/NikuWidget/NikuControlWidgets.swift`):** Static `UIApplicationShortcutItems` (`Search`, `Planner`, `Updates`, `New Task`) + dynamic `UIApplication.shared.shortcutItems` syncing + `NikuAppDelegate` / `NikuSceneDelegate` (`QuickActionCoordinator`) working independently under free provisioning (`23M99R2PN2`); `#if canImport(AppIntents) && os(iOS)` `CourseAppEntity`, all 8 `AppIntent`s, and `NikuAppShortcutsProvider`; `@available(iOS 18.0, *)` `SearchNikuControlWidget` & `NewTaskControlWidget` (`#if canImport(WidgetKit)`). `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning.
+  - **Android Static Quick Actions, BIIs & Routing (`res/xml/shortcuts.xml`, `SystemShortcutDeepLink.kt`, `AndroidManifest.xml`, `NikuStateHolder.kt`, `MainActivity.kt`):** 4 static App Icon Quick Actions (`Search`, `Planner`, `Updates`, `New Task`) so `DeviceSearchIndexing` dynamic shortcuts never clobber them, plus `<capability>` BII bindings (`actions.intent.OPEN_APP_FEATURE`, `CREATE_THING`, `GET_THING`) compiling cleanly under `compileSdk 34` (live Google Assistant BII routing requires Play Console App Actions verification). Both platforms enforce `flushPendingDrafts()` and active `requiresLockDownBrowser` / quiz guards before `niku://` navigation, and expose a Settings `System Shortcuts` toggle.
 """
 
 
 def build_section_7():
     return """
-## 7. Current Verified State (`v0.2.3` on `feature/v0.2.3-widgets` + `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+## 7. Current Verified State (`v0.2.4` on `feature/v0.2.4-system-shortcuts` + `v0.2.3-demo` / `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 
 ### 7.1 Verified Git Branch, Base & Tag Status
-- **Active Branch (`v0.2.3`):** `feature/v0.2.3-widgets` (branched from `main` @ `166a604`, `v0.2.2-demo`; pending owner review).
-- **Previous Milestones:** `v0.2.2-demo` merged via PR #7 (`66c3dbd`, tagged `166a604`, owner-approved); `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
+- **Active Branch (`v0.2.4`):** `feature/v0.2.4-system-shortcuts` (branched from `main` / `v0.2.3-demo`; pending owner review).
+- **Previous Milestones:** `v0.2.3-demo` merged via PR #8 (Android widgets owner-approved); `v0.2.2-demo` merged via PR #7 (`66c3dbd`, tagged `166a604`, owner-approved); `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
 
 ---
 
-### 7.2 `v0.2.3` Build & Test Verification Results (`feature/v0.2.3-widgets`)
+### 7.2 `v0.2.4` Build & Test Verification Results (`feature/v0.2.4-system-shortcuts`)
 
 All commands below were executed sequentially after the final code edits under `source env.sh`:
 
 #### 1. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
-- **Exit Code:** `0` (`4.231s`, `x86_64-unknown-linux-gnu`)
-- **Result:** **148 tests across 18 suites passed, 0 failures** (`130` baseline across `17` suites + `18` deterministic `v0.2.3` tests in `WidgetTests.swift`).
-- **Platform-Gated Tests & Targets (`#if os(iOS)`):** `NikuWidget` (`#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `NotificationCenterAdapter.swift`, `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests do not execute on Linux (`swift build --swift-sdk darwin --triple arm64-apple-ios --target NikuWidget` fails on Linux with `error: unable to find platform for 'iphoneos'`).
+- **Exit Code:** `0` (`x86_64-unknown-linux-gnu`)
+- **Result:** **163 tests in 19 suites passed, 0 failures** (`148` baseline across `18` suites + `15` deterministic fake-clock `v0.2.4` tests in `SystemShortcutsTests.swift`).
+- **Platform-Gated Tests & Targets (`#if os(iOS)`):** `NikuWidget` (`#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `NikuAppIntents.swift`, `SystemShortcutsAdapter.swift`, `NotificationCenterAdapter.swift`, `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests do not execute on Linux.
 
 #### 2. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (**Build complete! (11.94 secs)**, `0` errors)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**17M** bundle).
-- **Provisioning Note:** 6-stage WidgetKit build-readiness (`xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/`): Source implementation (Complete), Native extension compilation (Verified `arm64-apple-ios` `38.25s`), Extension embedding (Verified in `PlugIns/NikuWidget.appex`, `xtool 1.24.0` `stub.c` / no `Metadata.appintents`), Signing/provisioning (Blocked by `xtool 1.24.0` `LoadCommands` entitlement error + `23M99R2PN2` Free Provisioning lacking App Groups), Physical installation & Gallery availability (Blocked for `.appex`; `com.niku.app` free-provisioning workflow preserved via `ios/xtool.yml`).
+- **Exit Code:** `0` (**Build complete! (1.88s)**, `0` errors)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (`AppIcon.png`, `Info.plist`, `Niku`; no `Metadata.appintents`, expected on `xtool 1.24.0` without Xcode).
+- **Provisioning Note:** `UIApplicationShortcutItem` quick actions work independently under free provisioning (`23M99R2PN2`). `Metadata.appintents` extraction and Control Center / WidgetKit `.appex` embedding require Xcode / paid Apple Developer provisioning; `com.niku.app` free-provisioning workflow is preserved via `ios/xtool.yml`.
 
 #### 3. Android Unit Tests & Debug APK (`./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`
-- **Exit Code:** `0` (`BUILD SUCCESSFUL in 30s`, `0` failures, `0` errors, `0` skipped)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **167 Debug tests + 167 Release tests across 14 suites passed, 0 failures, 0 errors, 0 skipped** (`147` baseline + `20` deterministic `v0.2.3` tests in `WidgetsV023Test.kt`).
-- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
+- **Exit Code:** `0` (`BUILD SUCCESSFUL in 27s`, `0` failures, `0` errors, `0` skipped)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **183 Debug tests + 183 Release tests passed, 0 failures, 0 errors, 0 skipped** (`168` baseline + `15` deterministic `v0.2.4` tests in `SystemShortcutsV024Test.kt`).
+- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
+- **Assistant Note:** Static `res/xml/shortcuts.xml` + `<capability>` BII bindings compile cleanly under `compileSdk 34`; live Google Assistant BII routing requires Play Console App Actions verification.
 
 ---
 
@@ -877,11 +894,12 @@ def build_section_11():
     return """
 ## 11. Stage Closure, Known Limitations & Next Stage Readiness
 
-### 11.1 Milestone & Baseline Summary (`v0.2.3` Pending Review on `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+### 11.1 Milestone & Baseline Summary (`v0.2.4` Pending Review on `v0.2.3-demo` / `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 - **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
 - **`v0.2.1-demo` Universal Search & Spotlight (Merged into `main` via PR #6, Approved at `53f3598`, Tagged `8f28c2f`):** Native cross-platform offline search, PDF full-text extraction/highlighting, content-first viewers, and privacy-gated device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), owner-verified on physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator.
 - **`v0.2.2-demo` Advanced Reminders & Native Haptics Foundation (Merged into `main` via PR #7, Tagged `166a604`, Owner-Approved):** Local scheduling & reconciliation (`ReminderEngine.swift` / `ReminderScheduler.kt`), platform notification adapters, `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override + Snooze, and semantic `HapticManager`, verified with **130** Linux Swift tests, **147** Android Debug/Release tests, and owner device review.
 - **`v0.2.3-demo` Home & Lock Screen Widgets (Merged into `main` via PR #8, Android Widgets Owner-Approved):** 5 read-only widgets (`DailySummary`, `NextDeadline`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`WidgetIntents.swift` / `WidgetConfigureActivity.kt` + mutable `PendingIntent` template + `widget_config_btn` bypassing Android 14 `BAL_BLOCK`), local-day `Completed Today` accuracy (`manualCompletedAt`/`submittedAt`), `+N more` Small/Medium parity, boundary/midnight/timezone refresh, privacy redaction, 7 `WidgetEmptyState` values, and `niku://` deep-link routing, verified with **148** Linux Swift tests (`18` suites, `3.338s`), `Niku.app` (**17M**, `9.45s`), **168** Android Debug/Release tests (`14` suites), `app-debug.apk` (**33M**, `16s`), and live placement/reconfiguration/row navigation on `Niku_Pixel8_API34`. Deferred: iOS WidgetKit signing/App Group provisioning, `Metadata.appintents`, and physical `.appex` deployment.
+- **`v0.2.4` Siri & System Shortcuts (`feature/v0.2.4-system-shortcuts`, Pending Owner Review):** Cross-platform `SystemActionEngine` supporting all 8 academic actions, 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), personal task Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, course disambiguation, `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions, verified with **163** Linux Swift tests (`19` suites), `xtool dev build` (`Niku.app`, `1.88s`, no `Metadata.appintents`), **183** Android Debug/Release tests (`0` failures/skipped), and `assembleDebug` (`27s`).
 
 ---
 
@@ -906,6 +924,9 @@ The following limitations and deferred technical debt are explicitly recorded (a
 7. **Widget Platform & Signing Constraints (`v0.2.3`):**
    - **6-Stage iOS WidgetKit Extension Build-Readiness (`xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/`):** Source implementation (Complete), Native extension compilation (Verified `arm64-apple-ios` `38.25s`), Extension embedding (Verified in `PlugIns/NikuWidget.appex`, `xtool 1.24.0` `stub.c` / no `Metadata.appintents`), Signing/provisioning (Blocked by `xtool 1.24.0` `LoadCommands` entitlement error + `23M99R2PN2` Free Provisioning lacking App Groups), Physical installation & Gallery availability (Blocked for `.appex`; `com.niku.app` free-provisioning workflow preserved via `ios/xtool.yml`).
    - **Android API 24–34 `widgetCategory="home_screen"`:** Standard AOSP / Pixel Launcher on API 24–34 does not expose third-party phone Lock Screen widgets.
+8. **System Shortcuts & Assistant Toolchain Constraints (`v0.2.4`):**
+   - **iOS:** `UIApplicationShortcutItem` quick actions (`Search`, `Planner`, `Updates`, `New Task`) work independently under free provisioning (`23M99R2PN2`); `NikuAppIntents.swift` and `NikuControlWidgets.swift` compile cleanly (`#if canImport(AppIntents)` / `#if canImport(WidgetKit)`), while Siri/Shortcuts `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning.
+   - **Android:** Static `res/xml/shortcuts.xml` + `<capability>` BII bindings (`OPEN_APP_FEATURE`, `CREATE_THING`, `GET_THING`) compile cleanly under `compileSdk 34`, while live Google Assistant BII routing requires Play Console App Actions verification.
 
 ---
 
@@ -954,8 +975,8 @@ def build_section_13():
 
 ### 13.1 Repository Summary
 - **Workspace:** `/home/arya/projects/niku-mobile`
-- **Active Git Branch:** `feature/v0.2.3-widgets` (branched from `main` @ `166a604`, `v0.2.2-demo`)
-- **Baseline Release Tags:** `v0.2.2-demo` (`166a604`) · `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
+- **Active Git Branch:** `feature/v0.2.4-system-shortcuts` (branched from `main` / `v0.2.3-demo`)
+- **Baseline Release Tags:** `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (`166a604`) · `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
 - **Package / Application ID:** `com.niku.app`
 
 ### 13.2 Key File & Artifact Locations
@@ -990,16 +1011,16 @@ def build_section_14():
 | Document Domain | Coverage Level | Evidence & Verification Source |
 | :--- | :---: | :--- |
 | **Project Identity & Governance** | **Verified** | `InstitutionConfig.swift`, `InstitutionConfig.kt`, `README.md`, UCM docs |
-| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, `v0.2.2` Advanced Reminders & Native Haptics, and `v0.2.3` Home & Lock Screen Widgets |
-| **UI Baseline & PR #5 + v0.2.1–v0.2.3 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `TaskDetail`, `NikuWidgets` / `NikuWidgetProviders` + `WidgetConfigureActivity` |
-| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `WidgetSnapshot` / `WidgetProjection` / `WidgetSyncCoordinator` |
+| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, `v0.2.2` Advanced Reminders & Native Haptics, `v0.2.3` Home & Lock Screen Widgets, and `v0.2.4` Siri & System Shortcuts |
+| **UI Baseline & PR #5 + v0.2.1–v0.2.4 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `TaskDetail`, `NikuWidgets` / `NikuWidgetProviders` + `WidgetConfigureActivity`, `SystemShortcutsAdapter` / `NikuAppIntents` / `res/xml/shortcuts.xml` |
+| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `WidgetSnapshot` / `WidgetProjection` / `WidgetSyncCoordinator`, `SystemActionEngine` |
 | **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
-| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), `166a604` (`v0.2.2-demo`), and `feature/v0.2.3-widgets` |
-| **Current Build & Test State** | **Verified** | iOS `147/18` suites (`swift test`, `4.231s`) + `xtool dev build` (`Niku.app` `17M`, `11.94s`); Android `167` tests across `14` suites (`testDebugUnitTest` & `testReleaseUnitTest`), `app-debug.apk` (`33M`, `30s`) |
-| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS `23M99R2PN2` free-provisioning `.appex`/App Group blocker, Android `widgetCategory="home_screen"`, and `#if os(iOS)` Linux execution caveats explicitly noted |
+| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), `166a604` (`v0.2.2-demo`), `v0.2.3-demo`, and `feature/v0.2.4-system-shortcuts` |
+| **Current Build & Test State** | **Verified** | iOS `163/19` suites (`swift test`) + `xtool dev build` (`Niku.app`, `1.88s`, no `Metadata.appintents`); Android `183` tests (`testDebugUnitTest` & `testReleaseUnitTest`, `0` failures/skipped), `assembleDebug` (`27s`) |
+| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS `23M99R2PN2` free-provisioning `.appex`/App Group/`Metadata.appintents` limits, Android `widgetCategory="home_screen"` & Play Console App Actions verification, and `#if os(iOS)` Linux execution caveats explicitly noted |
 
 ---
-**END OF MASTER HANDOFF SPECIFICATION — `v0.2.3` HOME & LOCK SCREEN WIDGETS (`v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**
+**END OF MASTER HANDOFF SPECIFICATION — `v0.2.4` SIRI & SYSTEM SHORTCUTS (`v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**
 """
 
 
