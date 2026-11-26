@@ -736,4 +736,55 @@ class WidgetsV023Test {
         assertTrue(NikuWidgetRefreshReceiver.isHandledAction(WidgetSyncCoordinator.ACTION_BOUNDARY_REFRESH))
         assertFalse(NikuWidgetRefreshReceiver.isHandledAction("com.example.UNRELATED"))
     }
+
+    @Test
+    fun courseFilteredSummary_countsOverdueAndPastDeadlineCompletedToday_andUpdatesWhenDeadlinePasses() {
+        val pastDue = baseNow - 2L * 3_600_000L
+        val soonDue = baseNow + 3_600_000L
+        val laterDue = baseNow + 3L * 3_600_000L
+
+        val tasks = listOf(
+            makeTask("c1-overdue", "c1", "Overdue C1", pastDue),
+            makeTask("c1-past-done", "c1", "Past Due Done Today", pastDue),
+            makeTask("c1-soon", "c1", "Soon C1", soonDue),
+            makeTask("c1-later", "c1", "Later C1", laterDue)
+        )
+        val persisted = PersistedAppState(
+            manualCompletedTaskIds = setOf("c1-past-done"),
+            manualCompletedAtMs = mapOf("c1-past-done" to baseNow - 600_000L)
+        )
+        val ws = WidgetSnapshotBuilder.build(
+            snapshot = baseSnapshot(tasks = tasks),
+            persisted = persisted,
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+
+        val courseSummary = WidgetViewStateProjector.projectDailySummary(
+            snapshot = ws,
+            config = WidgetConfig(1, WidgetKind.DAILY_SUMMARY, courseId = "c1"),
+            nowMillis = baseNow,
+            timeZone = utc
+        )
+        assertEquals(1, courseSummary.overdueCount)
+        assertEquals(1, courseSummary.completedTodayCount)
+        assertEquals(3, courseSummary.dueTodayCount)
+
+        // Advance clock past soonDue on the same day without rebuilding snapshot
+        val afterSoon = baseNow + 5_400_000L
+        val globalAfterSoon = WidgetViewStateProjector.projectDailySummary(
+            snapshot = ws,
+            config = WidgetConfig(2, WidgetKind.DAILY_SUMMARY),
+            nowMillis = afterSoon,
+            timeZone = utc
+        )
+        assertEquals(2, globalAfterSoon.overdueCount)
+
+        val upcomingAfterSoon = WidgetViewStateProjector.projectUpcomingDeadlines(
+            snapshot = ws,
+            config = WidgetConfig(3, WidgetKind.UPCOMING_DEADLINES, courseId = "c1"),
+            nowMillis = afterSoon
+        )
+        assertEquals(listOf("c1-later"), upcomingAfterSoon.items.map { it.id })
+    }
 }

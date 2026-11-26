@@ -731,4 +731,74 @@ struct WidgetTests {
         #expect(synced?.timeZoneId == "Asia/Tokyo")
         #expect(synced?.dailySummary.completedTodayCount == 0)
     }
+
+    @Test("18. widgetProjection_courseFilteredOverdueAndPastDeadlineCompletedToday_andDeadlinePassing")
+    func testCourseFilteredOverdueAndDeadlinePassing() {
+        let now = makeUTCDate(year: 2026, month: 11, day: 11, hour: 12, minute: 0)
+        let cal = makeUTCCalendar("UTC")
+        let pastDue = now.addingTimeInterval(-7_200)       // 10:00 AM (overdue)
+        let soonDue = now.addingTimeInterval(3_600)        // 13:00 PM (upcoming today)
+        let laterDue = now.addingTimeInterval(10_800)      // 15:00 PM (upcoming today)
+
+        let tasks = [
+            PlannerTaskItem(
+                id: "c1-overdue", isPersonal: false, courseId: "c1", courseCode: "CS 4120",
+                courseName: "Distributed", courseColor: .cobalt, title: "Overdue C1",
+                details: "", type: .assignment, dueDate: pastDue,
+                isManuallyCompleted: false, brightspaceStatus: .notSubmitted
+            ),
+            PlannerTaskItem(
+                id: "c1-past-done-today", isPersonal: false, courseId: "c1", courseCode: "CS 4120",
+                courseName: "Distributed", courseColor: .cobalt, title: "Past Due Done Today",
+                details: "", type: .assignment, dueDate: pastDue,
+                isManuallyCompleted: true, brightspaceStatus: .notSubmitted
+            ),
+            PlannerTaskItem(
+                id: "c1-soon", isPersonal: false, courseId: "c1", courseCode: "CS 4120",
+                courseName: "Distributed", courseColor: .cobalt, title: "Soon C1",
+                details: "", type: .quiz, dueDate: soonDue,
+                isManuallyCompleted: false, brightspaceStatus: .notSubmitted
+            ),
+            PlannerTaskItem(
+                id: "c1-later", isPersonal: false, courseId: "c1", courseCode: "CS 4120",
+                courseName: "Distributed", courseColor: .cobalt, title: "Later C1",
+                details: "", type: .assignment, dueDate: laterDue,
+                isManuallyCompleted: false, brightspaceStatus: .notSubmitted
+            ),
+        ]
+
+        let snapshot = WidgetSnapshotBuilder.build(
+            snapshot: makeSnapshot(),
+            plannerTasks: tasks,
+            persistedState: NikuPersistedState(manualCompletedAt: ["c1-past-done-today": now.addingTimeInterval(-600)]),
+            referenceDate: now,
+            calendar: cal
+        )
+
+        // Course-filtered summary counts overdue task AND past-deadline activity completed today
+        let courseSummary = WidgetProjection.dailySummary(
+            snapshot: snapshot,
+            options: WidgetConfigurationOptions(courseId: "c1"),
+            context: WidgetRenderContext(isLockScreen: false, now: now, timeZone: cal.timeZone)
+        )
+        #expect(courseSummary.summary?.overdueCount == 1)
+        #expect(courseSummary.summary?.completedTodayCount == 1)
+        #expect(courseSummary.summary?.dueTodayCount == 3)
+
+        // Advance clock past soonDue (13:30 PM same day) without rebuilding snapshot
+        let afterSoon = now.addingTimeInterval(5_400)
+        let globalAfterSoon = WidgetProjection.dailySummary(
+            snapshot: snapshot,
+            options: WidgetConfigurationOptions(),
+            context: WidgetRenderContext(isLockScreen: false, now: afterSoon, timeZone: cal.timeZone)
+        )
+        #expect(globalAfterSoon.summary?.overdueCount == 2)
+
+        let upcomingAfterSoon = WidgetProjection.upcomingDeadlines(
+            snapshot: snapshot,
+            options: WidgetConfigurationOptions(courseId: "c1"),
+            context: WidgetRenderContext(isLockScreen: false, now: afterSoon, timeZone: cal.timeZone)
+        )
+        #expect(upcomingAfterSoon.items.map(\.id) == ["c1-later"])
+    }
 }

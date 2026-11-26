@@ -112,21 +112,19 @@ object WidgetSnapshotBuilder {
                 }
             }
 
-            if (task.dueAtMillis >= nowMillis) {
-                deadlineItems += WidgetDeadlineItem(
-                    id = task.id,
-                    title = task.title,
-                    courseId = resolvedCourseId,
-                    courseCode = course?.code ?: task.courseCode ?: if (task.isPersonal) "Personal" else resolvedCourseId,
-                    courseName = course?.title ?: if (task.isPersonal) "Personal Task" else "",
-                    courseColor = colorToken,
-                    dueAtMillis = task.dueAtMillis,
-                    isCompleted = completed,
-                    isImportant = task.kind == com.niku.app.model.TaskKind.EXAM || task.kind == com.niku.app.model.TaskKind.PROJECT,
-                    isPersonal = task.isPersonal,
-                    completedAtMillis = if (completed) completedAtMillis(task, persisted) else null
-                )
-            }
+            deadlineItems += WidgetDeadlineItem(
+                id = task.id,
+                title = task.title,
+                courseId = resolvedCourseId,
+                courseCode = course?.code ?: task.courseCode ?: if (task.isPersonal) "Personal" else resolvedCourseId,
+                courseName = course?.title ?: if (task.isPersonal) "Personal Task" else "",
+                courseColor = colorToken,
+                dueAtMillis = task.dueAtMillis,
+                isCompleted = completed,
+                isImportant = task.kind == com.niku.app.model.TaskKind.EXAM || task.kind == com.niku.app.model.TaskKind.PROJECT,
+                isPersonal = task.isPersonal,
+                completedAtMillis = if (completed) completedAtMillis(task, persisted) else null
+            )
         }
 
         val sortedDeadlines = deadlineItems.sortedWith(

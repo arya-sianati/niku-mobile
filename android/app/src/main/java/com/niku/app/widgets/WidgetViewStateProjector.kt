@@ -67,30 +67,24 @@ object WidgetViewStateProjector {
         val courseId = config.courseId
         val filterCourse = courseId?.let { id -> snapshot.courses.firstOrNull { it.id == id } }
 
-        val (overdue, dueToday, dueThisWeek, completedToday) = if (courseId == null) {
-            listOf(
-                snapshot.dailySummary.overdueCount,
-                snapshot.dailySummary.dueTodayCount,
-                snapshot.dailySummary.dueThisWeekCount,
-                snapshot.dailySummary.completedTodayCount
-            )
+        val today = DateMath.dayKeyFor(nowMillis, timeZone)
+        val weekEnd = DateMath.addDays(today, 7, timeZone)
+        val scoped = if (courseId == null) {
+            snapshot.upcomingDeadlines
         } else {
-            val today = DateMath.dayKeyFor(nowMillis, timeZone)
-            val weekEnd = DateMath.addDays(today, 7, timeZone)
-            val scoped = snapshot.upcomingDeadlines.filter { it.courseId == courseId }
-            val unfinished = scoped.filter { !it.isCompleted }
-            val od = unfinished.count { it.dueAtMillis < nowMillis }
-            val dt = unfinished.count { DateMath.dayKeyFor(it.dueAtMillis, timeZone) == today }
-            val dw = unfinished.count {
-                val d = DateMath.dayKeyFor(it.dueAtMillis, timeZone)
-                d > today && d <= weekEnd
-            }
-            val ct = scoped.count {
-                it.isCompleted &&
-                    it.completedAtMillis != null &&
-                    DateMath.dayKeyFor(it.completedAtMillis, timeZone) == today
-            }
-            listOf(od, dt, dw, ct)
+            snapshot.upcomingDeadlines.filter { it.courseId == courseId }
+        }
+        val unfinished = scoped.filter { !it.isCompleted }
+        val overdue = unfinished.count { it.dueAtMillis < nowMillis }
+        val dueToday = unfinished.count { DateMath.dayKeyFor(it.dueAtMillis, timeZone) == today }
+        val dueThisWeek = unfinished.count {
+            val d = DateMath.dayKeyFor(it.dueAtMillis, timeZone)
+            d > today && d <= weekEnd
+        }
+        val completedToday = scoped.count {
+            it.isCompleted &&
+                it.completedAtMillis != null &&
+                DateMath.dayKeyFor(it.completedAtMillis, timeZone) == today
         }
 
         val empty = if (overdue == 0 && dueToday == 0 && dueThisWeek == 0) {
@@ -132,7 +126,7 @@ object WidgetViewStateProjector {
             snapshot.upcomingDeadlines.filter { !it.isCompleted && it.courseId == courseId }
         }
 
-        val first = if (courseId == null) snapshot.nextDeadline else candidateList.firstOrNull()
+        val first = candidateList.firstOrNull()
         if (first == null) {
             return NextDeadlineViewState(
                 emptyState = WidgetEmptyState.NO_UPCOMING_DEADLINES,
@@ -143,11 +137,7 @@ object WidgetViewStateProjector {
             )
         }
 
-        val sameCount = if (courseId == null) {
-            snapshot.exactSameDueCount
-        } else {
-            (candidateList.count { it.dueAtMillis == first.dueAtMillis } - 1).coerceAtLeast(0)
-        }
+        val sameCount = (candidateList.count { it.dueAtMillis == first.dueAtMillis } - 1).coerceAtLeast(0)
 
         return NextDeadlineViewState(
             emptyState = null,
@@ -175,7 +165,7 @@ object WidgetViewStateProjector {
         val filterCourse = courseId?.let { id -> snapshot.courses.firstOrNull { it.id == id } }
         val filtered = snapshot.upcomingDeadlines
             .filter { courseId == null || it.courseId == courseId }
-            .filter { config.includeCompleted || !it.isCompleted }
+            .filter { config.includeCompleted || (!it.isCompleted && it.dueAtMillis >= nowMillis) }
 
         val empty = if (filtered.isEmpty()) WidgetEmptyState.NO_UPCOMING_DEADLINES else null
         return UpcomingDeadlinesViewState(
@@ -236,7 +226,7 @@ object WidgetViewStateProjector {
         }
         val gradeEmpty = if (!gradeAvailable) WidgetEmptyState.NO_AVAILABLE_GRADE else null
 
-        val deadlines = course.upcomingDeadlines.filter { config.includeCompleted || !it.isCompleted }
+        val deadlines = course.upcomingDeadlines.filter { config.includeCompleted || (!it.isCompleted && it.dueAtMillis >= nowMillis) }
 
         return IndividualCourseViewState(
             emptyState = null,

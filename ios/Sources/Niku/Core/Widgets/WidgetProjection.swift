@@ -261,42 +261,25 @@ public enum WidgetProjection {
             )
         }
 
-        let summary: WidgetDailySummary
-        let scopedCode: String?
-
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = context.timeZone
-        let currentDayKey = WidgetSnapshotBuilder.dayKey(for: context.now, calendar: calendar)
 
-        if let courseId = options.courseId {
-            scopedCode = snapshot.courses.first(where: { $0.id == courseId })?.code
-            let startOfToday = calendar.startOfDay(for: context.now)
-            let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
-            let endOfWeekWindow = calendar.date(byAdding: .day, value: 8, to: startOfToday) ?? startOfToday.addingTimeInterval(8 * 86_400)
-            let scopedItems = snapshot.upcomingDeadlines.filter { $0.courseId == courseId }
-            summary = WidgetSnapshotBuilder.computeDailySummary(
-                items: scopedItems,
-                referenceDate: context.now,
-                startOfToday: startOfToday,
-                startOfTomorrow: startOfTomorrow,
-                endOfWeekWindow: endOfWeekWindow
-            )
-        } else if currentDayKey != snapshot.dayKey {
-            scopedCode = nil
-            let startOfToday = calendar.startOfDay(for: context.now)
-            let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
-            let endOfWeekWindow = calendar.date(byAdding: .day, value: 8, to: startOfToday) ?? startOfToday.addingTimeInterval(8 * 86_400)
-            summary = WidgetSnapshotBuilder.computeDailySummary(
-                items: snapshot.upcomingDeadlines,
-                referenceDate: context.now,
-                startOfToday: startOfToday,
-                startOfTomorrow: startOfTomorrow,
-                endOfWeekWindow: endOfWeekWindow
-            )
-        } else {
-            scopedCode = nil
-            summary = snapshot.dailySummary
+        let scopedCode = options.courseId.flatMap { cId in
+            snapshot.courses.first(where: { $0.id == cId })?.code
         }
+        let startOfToday = calendar.startOfDay(for: context.now)
+        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
+        let endOfWeekWindow = calendar.date(byAdding: .day, value: 8, to: startOfToday) ?? startOfToday.addingTimeInterval(8 * 86_400)
+        let scopedItems = options.courseId.map { cId in
+            snapshot.upcomingDeadlines.filter { $0.courseId == cId }
+        } ?? snapshot.upcomingDeadlines
+        let summary = WidgetSnapshotBuilder.computeDailySummary(
+            items: scopedItems,
+            referenceDate: context.now,
+            startOfToday: startOfToday,
+            startOfTomorrow: startOfTomorrow,
+            endOfWeekWindow: endOfWeekWindow
+        )
 
         let isAllCaughtUp = summary.overdueCount == 0 &&
             summary.dueTodayCount == 0 &&
@@ -389,7 +372,7 @@ public enum WidgetProjection {
         } ?? snapshot.upcomingDeadlines
 
         if !options.includeCompleted {
-            items = items.filter { !$0.isCompleted }
+            items = items.filter { !$0.isCompleted && $0.dueAt >= context.now }
         }
 
         let sliced = Array(items.prefix(max(0, limit)))
@@ -463,7 +446,7 @@ public enum WidgetProjection {
 
         var deadlines = course.upcomingDeadlines
         if !options.includeCompleted {
-            deadlines = deadlines.filter { !$0.isCompleted }
+            deadlines = deadlines.filter { !$0.isCompleted && $0.dueAt >= context.now }
         }
         let slicedDeadlines = Array(deadlines.prefix(max(0, deadlineLimit)))
 

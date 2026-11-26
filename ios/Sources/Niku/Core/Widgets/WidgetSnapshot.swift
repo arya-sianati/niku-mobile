@@ -442,11 +442,12 @@ public enum WidgetSnapshotBuilder {
                 }
                 continue
             }
-            if item.dueAt < startOfToday {
+            if item.dueAt < referenceDate {
                 overdue += 1
-            } else if item.dueAt < startOfTomorrow {
+            }
+            if item.dueAt >= startOfToday && item.dueAt < startOfTomorrow {
                 dueToday += 1
-            } else if item.dueAt < endOfWeekWindow {
+            } else if item.dueAt >= startOfTomorrow && item.dueAt < endOfWeekWindow {
                 dueThisWeek += 1
             }
         }

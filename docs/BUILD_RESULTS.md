@@ -13,9 +13,9 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 | Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
 | :--- | :--- | :---: | :--- | :--- |
-| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `4.231s` (`x86_64-unknown-linux-gnu`, `0` failures) | **147 tests in 18 suites passed** (`130` baseline + `17` deterministic `v0.2.3` cases in `WidgetTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
-| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (11.94 secs)** (`0` errors) | `ios/xtool/Niku.app` (**17M** bundle) |
-| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 30s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **167 tests in 14 suites, 0 failures, 0 errors, 0 skipped**; `testReleaseUnitTest`: **167 tests in 14 suites, 0 failures, 0 errors, 0 skipped** (`147` baseline + `20` `WidgetsV023Test` cases)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `3.338s` (`x86_64-unknown-linux-gnu`, `0` failures) | **148 tests in 18 suites passed** (`130` baseline + `18` deterministic `v0.2.3` cases in `WidgetTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (9.45 secs)** (`0` errors) | `ios/xtool/Niku.app` (**17M** bundle) |
+| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 16s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **168 tests in 14 suites, 0 failures, 0 errors, 0 skipped**; `testReleaseUnitTest`: **168 tests in 14 suites, 0 failures, 0 errors, 0 skipped** (`147` baseline + `21` `WidgetsV023Test` cases)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
 
 ### Widget Extension, Provisioning & Reliability Notes (`v0.2.3`)
 

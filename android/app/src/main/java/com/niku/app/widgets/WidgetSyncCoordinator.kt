@@ -71,12 +71,12 @@ object WidgetSyncCoordinator {
         val tomorrow = DateMath.addDays(today, 1, timeZone)
         val nextMidnight = DateMath.startOfDayMillis(tomorrow, timeZone)
         val candidates = mutableListOf(nextMidnight)
-        val nextDeadline = snapshot?.nextDeadline
-        if (nextDeadline != null) {
-            if (nextDeadline.dueAtMillis > nowMillis) {
-                candidates += nextDeadline.dueAtMillis
-            }
-            val twentyFourHoursBefore = nextDeadline.dueAtMillis - 24L * 60L * 60L * 1000L
+        val futureDeadline = snapshot?.upcomingDeadlines
+            ?.filter { !it.isCompleted && it.dueAtMillis > nowMillis }
+            ?.minByOrNull { it.dueAtMillis }
+        if (futureDeadline != null) {
+            candidates += futureDeadline.dueAtMillis
+            val twentyFourHoursBefore = futureDeadline.dueAtMillis - 24L * 60L * 60L * 1000L
             if (twentyFourHoursBefore > nowMillis) {
                 candidates += twentyFourHoursBefore
             }
