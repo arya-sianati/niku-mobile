@@ -104,8 +104,12 @@ public enum SpotlightAllowlist {
 
     public static func isValidDeepLink(_ path: String) -> Bool {
         let prefixes = [
+            "niku://planner",
+            "niku://updates",
+            "niku://courses",
             "niku://course/",
             "niku://task/",
+            "niku://personal/",
             "niku://content/",
             "niku://discussion/",
             "niku://tool/",
@@ -151,6 +155,9 @@ public enum DeepLinkValidator {
 
         case "updates":
             return .tab(.updates)
+
+        case "courses":
+            return .tab(.courses)
 
         case "personal":
             guard parts.count >= 2,
@@ -239,6 +246,8 @@ public enum DeepLinkValidator {
                 return "planner:todo"
             case "updates":
                 return "updates:all"
+            case "courses":
+                return "courses:all"
             case "personal" where comps.count >= 2:
                 return "personal:\(comps[1])"
             case "course" where comps.count >= 2:

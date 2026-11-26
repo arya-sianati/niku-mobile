@@ -77,6 +77,9 @@ import com.niku.app.search.SearchSessionState
 import com.niku.app.search.SearchSettingsDestination
 import com.niku.app.search.SearchTermFilter
 import com.niku.app.util.Clock
+import com.niku.app.widgets.WidgetDeepLinkRouter
+import com.niku.app.widgets.WidgetDeepLinkTarget
+import com.niku.app.widgets.WidgetRouteValidationResult
 import java.io.File
 import com.niku.app.util.DateMath
 import com.niku.app.util.DayKey
@@ -203,7 +206,8 @@ class NikuStateHolder(
     pdfIndexStorageFile: File? = null,
     private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null,
     private val onRemindersReconciled: ((ReconciledReminderSchedule) -> Unit)? = null,
-    private val onAcademicUpdatesToDeliver: ((List<AcademicUpdateDeliverySpec>) -> Unit)? = null
+    private val onAcademicUpdatesToDeliver: ((List<AcademicUpdateDeliverySpec>) -> Unit)? = null,
+    private val onWidgetSyncRequested: ((AcademicSnapshot, PersistedAppState, Long, TimeZone) -> Unit)? = null
 ) {
     var timeZone: TimeZone = timeZone
         private set
@@ -2337,6 +2341,34 @@ class NikuStateHolder(
         }
     }
 
+    fun handleWidgetDeepLinkUri(uri: String) {
+        when (val resolution = WidgetDeepLinkRouter.resolve(uri, snapshot, persisted)) {
+            is WidgetRouteValidationResult.Valid -> {
+                when (val target = resolution.target) {
+                    WidgetDeepLinkTarget.Planner -> {
+                        activeTaskId = null
+                        selectedCourseId = null
+                        selectedTab = AppTab.PLANNER
+                    }
+                    WidgetDeepLinkTarget.Updates -> {
+                        activeTaskId = null
+                        selectedCourseId = null
+                        selectedTab = AppTab.UPDATES
+                    }
+                    is WidgetDeepLinkTarget.TaskDetail -> {
+                        openTaskDetail(target.taskId)
+                    }
+                    is WidgetDeepLinkTarget.CourseOverview -> {
+                        openCourse(target.courseId, CourseSection.OVERVIEW)
+                    }
+                }
+            }
+            is WidgetRouteValidationResult.Unavailable -> {
+                statusBannerMessage = resolution.reason
+            }
+        }
+    }
+
     fun scheduledReminders(): List<ReminderPlanResult> {
         return ReminderScheduler.planAllReminders(
             tasks = allTasks(),
@@ -3001,6 +3033,7 @@ class NikuStateHolder(
 
         onSpotlightSyncRequested?.invoke(nextSnapshot, persisted.spotlightIndexingEnabled)
         onRemindersReconciled?.invoke(reconcileReminders())
+        onWidgetSyncRequested?.invoke(nextSnapshot, persisted, nowMillis(), timeZone)
     }
 
     fun refreshSnapshotFromProvider() {
@@ -3010,6 +3043,7 @@ class NikuStateHolder(
     private inline fun updatePersisted(transform: PersistedAppState.() -> PersistedAppState) {
         val nextEnabled: Boolean
         val currentSnapshot: AcademicSnapshot
+        val nextPersisted: PersistedAppState
         synchronized(persistenceLock) {
             draftDebounceJob?.cancel()
             draftDebounceJob = null
@@ -3021,6 +3055,7 @@ class NikuStateHolder(
                 rawNext
             }
             persisted = next
+            nextPersisted = next
             invalidateTaskDataCaches()
             spotlightSyncVersion++
             nextEnabled = next.spotlightIndexingEnabled
@@ -3035,5 +3070,6 @@ class NikuStateHolder(
         recomputeSearchIfActive()
         onSpotlightSyncRequested?.invoke(currentSnapshot, nextEnabled)
         onRemindersReconciled?.invoke(reconcileReminders())
+        onWidgetSyncRequested?.invoke(currentSnapshot, nextPersisted, nowMillis(), timeZone)
     }
 }

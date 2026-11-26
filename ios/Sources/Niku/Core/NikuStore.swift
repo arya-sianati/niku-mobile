@@ -111,10 +111,12 @@ public final class NikuStore {
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
     private let spotlightSyncCoordinator: SpotlightSyncCoordinator?
+    private let widgetSnapshotStore: any WidgetSnapshotStoring
     private var notificationClient: (any NotificationCenterClient)?
     private var reconcileGeneration: UInt64 = 0
     public let hapticService: HapticService
     public private(set) var lastPlannedNotifications: [PlannedNotificationRequest] = []
+    public private(set) var latestWidgetSnapshot: WidgetSnapshot?
     public let diskCacheDirectoryURL: URL
     public var calendar: Calendar
 
@@ -127,7 +129,8 @@ public final class NikuStore {
         preloadedSnapshot: AcademicSnapshot? = nil,
         spotlightSyncCoordinator: SpotlightSyncCoordinator? = nil,
         notificationClient: (any NotificationCenterClient)? = nil,
-        hapticDriver: (any HapticFeedbackDriver)? = nil
+        hapticDriver: (any HapticFeedbackDriver)? = nil,
+        widgetSnapshotStore: (any WidgetSnapshotStoring)? = nil
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
@@ -136,6 +139,13 @@ public final class NikuStore {
         #else
         self.spotlightSyncCoordinator = spotlightSyncCoordinator
         #endif
+        if let widgetSnapshotStore {
+            self.widgetSnapshotStore = widgetSnapshotStore
+        } else if persistence is InMemoryPersistenceBackend {
+            self.widgetSnapshotStore = InMemoryWidgetSnapshotStore()
+        } else {
+            self.widgetSnapshotStore = WidgetSnapshotStore()
+        }
         self.notificationClient = notificationClient
         var isHapticsEnabled: () -> Bool = { true }
         self.hapticService = HapticService(driver: hapticDriver, isEnabledProvider: { isHapticsEnabled() })
@@ -207,6 +217,7 @@ public final class NikuStore {
             self?.persistedState.hapticsEnabled ?? true
         }
         self.lastPlannedNotifications = computePlannedNotifications(now: referenceDate)
+        self.syncWidgetSnapshot(reloadTimelines: false)
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
         self.searchSession = SearchSessionState(
@@ -248,6 +259,7 @@ public final class NikuStore {
             syncSpotlightIndexIfEnabled()
             processNewAcademicUpdates(now: newReferenceDate)
             reconcileReminders(now: newReferenceDate)
+            syncWidgetSnapshot()
         }
     }
 
@@ -2033,6 +2045,7 @@ public final class NikuStore {
         calendar.timeZone = timeZone
         invalidateTaskDataCaches()
         reconcileReminders()
+        syncWidgetSnapshot()
     }
 
     public func clearCache() {
@@ -2296,6 +2309,22 @@ public final class NikuStore {
             performSearch()
         }
         reconcileReminders()
+        syncWidgetSnapshot()
         persistImmediate()
+    }
+
+    public func syncWidgetSnapshot(reloadTimelines: Bool = true) {
+        let widgetSnapshot = WidgetSnapshotBuilder.build(
+            snapshot: snapshot,
+            plannerTasks: allPlannerTasks(includeArchivedTerms: false),
+            persistedState: persistedState,
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+        latestWidgetSnapshot = widgetSnapshot
+        widgetSnapshotStore.saveSnapshot(widgetSnapshot)
+        if reloadTimelines {
+            WidgetTimelineReloader.reloadAllTimelines()
+        }
     }
 }

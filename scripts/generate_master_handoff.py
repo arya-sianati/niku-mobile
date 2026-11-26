@@ -2,8 +2,8 @@
 """
 Generator for NIKU_MASTER_HANDOFF.md
 Assembles the master technical, product, and milestone handoff document
-for NIKU v0.2.2 (Advanced Reminders & Native Haptics Foundation) building on
-v0.2.1-demo (8f28c2f) and v0.1.0-demo (ec5b5ae).
+for NIKU v0.2.3 (Home & Lock Screen Widgets) building on
+v0.2.2-demo (166a604), v0.2.1-demo (8f28c2f), and v0.1.0-demo (ec5b5ae).
 """
 
 import os
@@ -16,10 +16,10 @@ def build_section_1():
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `main` (PR #7 merged)  
-> **Milestone Tags:** `v0.2.2-demo` (current `main` milestone) · `v0.2.1-demo` (preserved at `8f28c2f`) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
+> **Active Branch:** `feature/v0.2.3-widgets` (branched from `main` @ `166a604`)  
+> **Milestone Tags:** `v0.2.2-demo` (current `main` @ `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 25, 2026  
-> **Status:** **v0.2.2-demo Advanced Reminders & Native Haptics Foundation Merged & Owner-Approved (PR #7)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
+> **Status:** **v0.2.3 Home & Lock Screen Widgets Implemented on `feature/v0.2.3-widgets` (Pending Owner Review)** (`v0.2.2-demo` PR #7 & `v0.2.1-demo` PR #6 merged & owner-approved on `main`; offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
 
 ---
 
@@ -137,8 +137,9 @@ def build_section_2():
 | **Settings: Customization** | Theme (`System`, `Light`, `Dark`), 8 course accent colors, Favorites, Notification/Reminder Preview, Clear Cache, **Device Search Indexing** toggle (`true` by default). | **Fully Implemented** | Device & Automated | Course color changes propagate instantly. Disabling **Device Search Indexing** purges `CoreSpotlight` / `AppSearch` + dynamic shortcuts; re-enabling rebuilds allowlist. Retains legacy `autoHideFinishedClassesToday` toggle. |
 | **Universal Search (`v0.2.1`)** | Scroll-aligned bar -> header icon on Home & Courses; native full-screen overlay (iOS 26+ Liquid Glass / M3 on Android); 7 keyboard-anchored category chips; offline ranking/typo/NL; PDF full-text search & viewer match highlights; Back restoration. | **Fully Implemented** | Physical iPhone + Visible `Niku_Pixel8_API34` + Automated Suites | Pure-Foundation (`Core/Search/`) & Pure-Kotlin (`search/`) engines across 17 authorized types. Enforces `mustPostFirst`, `classStatsPermitted`, and `requiresLockDownBrowser` exclusions. `PDFKit` (iOS) / `pdfbox-android:2.0.27.0` (Android) page jump + Prev/Next (`1 / N`) + `Clear`. |
 | **Device Search (`v0.2.1`)** | iOS private on-device `CoreSpotlight` (`CSSearchableIndex`); Android `androidx.appsearch` (`LocalStorage` + API 31+ `PlatformStorage`) + `ShortcutManagerCompat` dynamic shortcuts; conservative title allowlist & deep-link validation. | **Implemented (Platform Limits Noted)** | Unit Tests & Build (iOS hardware pending) | Never exposes grades, notes, discussion bodies, PDF excerpts, or LockDown exams to OS search. iOS `CoreSpotlight`/`PDFKit` runtime pending physical iPhone; Android launcher-wide AppSearch surfacing depends on OEM launcher support (shortcuts surface on API 25+). |
-| **Advanced Reminders (`v0.2.2`)** | Morning summary (`8:00 AM`, 14-day iOS horizon / Android rolling daily summary), per-type offsets (`2h`/`24h`/`7d`), optional class reminders (off), `22:00–07:00` quiet hours & DST, `(dueAt, fireAt)` grouping, completion suppression, snooze (`15m`/`30m`/`1h` `< dueAt` + revalidation), Lock Screen privacy (`true`), per-course mute & task overrides, `View activity`/`Snooze`/`Dismiss` actions, synthetic update delivery without historical replay, dedicated Settings subpage. | **Implemented (Pending UI Review)** | Automated Fake-Clock Tests & Native Builds | `ReminderEngine.swift` (`ReconciliationCoordinator` actor+generation serialization & `UNUserNotificationCenter` via `NotificationCenterAdapter.swift`) & `ReminderScheduler.kt` (`AlarmManager`/`NotificationManagerCompat` + `ReminderBroadcastReceiver.kt` delivery-time state validation); 25 iOS / 26 Android deterministic fake-clock tests. |
-| **Native Haptics Foundation (`v0.2.2`)** | Semantic `Selection`, `Light interaction`, `Success`, `Warning`, `Error` events gated by persistent `Haptic Feedback` toggle (`true` default). | **Implemented (Pending UI Review)** | Unit Tests & Native Builds | `HapticManager.swift` (`UIKitHapticDriver` / `NoOpHapticDriver`) & `HapticManager.kt`. Future screen integration candidates (completion toggle, pull-to-refresh, search filter, calendar day, viewer snap) deferred without modifying unrelated screens. |
+| **Advanced Reminders (`v0.2.2`)** | Morning summary (`8:00 AM`, 14-day iOS horizon / Android rolling daily summary), per-type offsets (`2h`/`24h`/`7d`), optional class reminders (off), `22:00–07:00` quiet hours & DST, `(dueAt, fireAt)` grouping, completion suppression, snooze (`15m`/`30m`/`1h` `< dueAt` + revalidation), Lock Screen privacy (`true`), per-course mute & task overrides, `View activity`/`Snooze`/`Dismiss` actions, synthetic update delivery without historical replay, dedicated Settings subpage. | **Fully Implemented (Merged PR #7)** | Physical iPhone + `Niku_Pixel8_API34` + Automated Suites | `ReminderEngine.swift` (`ReconciliationCoordinator` actor+generation serialization & `UNUserNotificationCenter` via `NotificationCenterAdapter.swift`) & `ReminderScheduler.kt` (`AlarmManager`/`NotificationManagerCompat` + `ReminderBroadcastReceiver.kt` delivery-time state validation); 25 iOS / 26 Android deterministic fake-clock tests. |
+| **Native Haptics Foundation (`v0.2.2`)** | Semantic `Selection`, `Light interaction`, `Success`, `Warning`, `Error` events gated by persistent `Haptic Feedback` toggle (`true` default). | **Fully Implemented (Merged PR #7)** | Physical iPhone + `Niku_Pixel8_API34` + Automated Suites | `HapticManager.swift` (`UIKitHapticDriver` / `NoOpHapticDriver`) & `HapticManager.kt`. Future screen integration candidates (completion toggle, pull-to-refresh, search filter, calendar day, viewer snap) deferred without modifying unrelated screens. |
+| **Home & Lock Screen Widgets (`v0.2.3`)** | 5 read-only widgets (`DailySummary`, `NextDeadline` with `+N more`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`AppIntent` / `WidgetConfigureActivity`), privacy redaction (`hideGradesOnWidgets`, `hideSensitiveOnLockScreen`, `isGradeRestricted`), 7 `WidgetEmptyState` states, `niku://` deep links. | **Implemented (Pending Owner Review)** | Automated Tests & Native Builds | `ios/Sources/Niku/Core/Widgets/`, `ios/Sources/NikuWidget/` (`#if canImport(WidgetKit)`), Android `widgets/` (`widgetCategory="home_screen"`, `RemoteViewsService`). iOS `.appex` App Group embedding blocked on free team `23M99R2PN2` without paid Apple Developer account; Android API 24–34 has no third-party phone Lock Screen widgets on AOSP/Pixel Launcher. |
 | **Telegram Minimized Dock** | Floating capsule above tab bar; **unlimited logical sessions** (`ViewerStackState` / `ViewerSessionManager`) with bounded rendering engines. | **Fully Implemented** | Device & Automated | Max 2 retained WebViews, eager iOS `AVPlayer` teardown, Android 4-page PDF bitmap reference cap. |
 | **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`; blocked pending UCM IT authorization. |
 
@@ -256,7 +257,7 @@ def build_section_4():
 
 ```
 /home/arya/projects/niku-mobile/
-├── .git/                                # Git repository (feature/v0.2.2-advanced-reminders; main @ 8f28c2f v0.2.1-demo; v0.1.0-demo @ ec5b5ae)
+├── .git/                                # Git repository (feature/v0.2.3-widgets; main @ 166a604 v0.2.2-demo; v0.2.1-demo @ 8f28c2f; v0.1.0-demo @ ec5b5ae)
 ├── env.sh                               # Unified environment activation script
 ├── README.md                            # Project overview, UI baseline & quickstart
 ├── NIKU_MASTER_HANDOFF.md               # Generated master specification & handoff document
@@ -301,6 +302,18 @@ def build_section_4():
 │           │       ├── state/
 │           │       │   ├── NikuStateHolder.kt               # Central state engine, Search session state & 300ms draft debounce
 │           │       │   └── ViewerSessionManager.kt          # Unlimited logical viewer stack + Search PDF jump updates
+│           │       ├── widgets/                             # v0.2.3 Home Screen AppWidgets, RemoteViews & Config
+│           │       │   ├── WidgetModels.kt                  # Versioned WidgetSnapshot (v1), WidgetKind & 7 WidgetEmptyState
+│           │       │   ├── WidgetSnapshotCodec.kt           # Pure-Kotlin JSON codec (niku_widget_snapshot_v1)
+│           │       │   ├── WidgetSnapshotBuilder.kt         # Snapshot builder reusing completion, DateMath & privacy
+│           │       │   ├── WidgetViewStateProjector.kt      # 5-widget projection, redaction & empty states
+│           │       │   ├── WidgetFormatting.kt              # Urgency countdown & date/time formatting
+│           │       │   ├── WidgetDeepLinkRouter.kt          # niku:// deep-link builder & validator
+│           │       │   ├── WidgetPrefsStore.kt              # Per-appWidgetId config & snapshot store
+│           │       │   ├── WidgetSyncCoordinator.kt         # Atomic sync & AppWidgetManager updates
+│           │       │   ├── NikuWidgetProviders.kt           # 5 AppWidgetProviders + onAppWidgetOptionsChanged resize
+│           │       │   ├── NikuWidgetRemoteViewsService.kt  # RemoteViewsService/Factory for scrollable lists
+│           │       │   └── WidgetConfigureActivity.kt       # Compose ACTION_APPWIDGET_CONFIGURE (reconfigurable)
 │           │       ├── util/
 │           │       │   ├── DateMath.kt                      # Calendar day-key & deadline formatting helpers
 │           │       │   ├── JsonCodec.kt                     # Pure-Kotlin RFC 8259 JSON parser/serializer
@@ -316,7 +329,7 @@ def build_section_4():
 │           │                                                # BoundedPdfPageCache=4), PdfDemoGenerator.kt, VideoViewerContent.kt,
 │           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
 │           │                                                # DocumentViewerContent.kt
-│           └── test/java/com/niku/app/                      # 147 JUnit tests across 13 test files:
+│           └── test/java/com/niku/app/                      # 161 JUnit tests across 14 test files:
 │               ├── AcademicDataTest.kt (5)
 │               ├── AdvancedRemindersV022Test.kt (26)        # v0.2.2 deterministic fake-clock, delivery validation, migration & haptics tests
 │               ├── CourseDetailsAndMoreTest.kt (14)
@@ -329,7 +342,8 @@ def build_section_4():
 │               ├── PlannerAndCalendarTest.kt (9)
 │               ├── UniversalSearchTest.kt (15)
 │               ├── UpdatesAndReminderTest.kt (2)
-│               └── ViewerSessionAndCacheTest.kt (6)
+│               ├── ViewerSessionAndCacheTest.kt (6)
+│               └── WidgetsV023Test.kt (14)                  # v0.2.3 snapshot, projection, privacy, empty states & deep-link tests
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
 │   ├── Package.swift                    # SwiftPM manifest (swift-tools-version: 6.0, iOS 17+, macOS 14+)
 │   ├── xtool.yml                        # xtool build manifest (bundleID: com.niku.app)
@@ -350,6 +364,10 @@ def build_section_4():
 │   │   │   ├── UpdatesReminderLogic.swift # Quiet hours & notification grouping
 │   │   │   ├── ReminderEngine.swift       # v0.2.2 pure-Foundation scheduling, quiet hours, grouping & snooze
 │   │   │   ├── HapticManager.swift        # v0.2.2 semantic haptics (UIKitHapticDriver / Linux NoOpHapticDriver)
+│   │   │   ├── Widgets/                   # v0.2.3 Pure-Foundation Widget Core
+│   │   │   │   ├── WidgetSnapshot.swift   # Versioned WidgetSnapshot (v1), Codec & Builder
+│   │   │   │   ├── WidgetProjection.swift # 5-widget projections, 7 WidgetEmptyState & timeline schedule
+│   │   │   │   └── WidgetSnapshotStore.swift # App Group / Application Support fallback store & WidgetCenter reloader
 │   │   │   └── Search/                  # v0.2.1 Pure-Foundation Search Engine
 │   │   │       ├── SearchModels.swift   # SearchCategory (7), SearchResult, SearchSessionState
 │   │   │       ├── TextNormalizer.swift # NFD folding & bidirectional course-code tokenization
@@ -396,10 +414,14 @@ def build_section_4():
 │   │           ├── UnifiedViewerPresenter.swift # ViewerManager (@MainActor @Observable, #if os(iOS)), dock & modal
 │   │           ├── NativeViewerContentViews.swift # PDFKit (+ match bar/highlights), AVPlayer & WKWebView views
 │   │           └── DemoMediaCacheService.swift   # Slide & video disk cache
+│   ├── Sources/NikuWidget/                # v0.2.3 WidgetKit Extension (#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS))
+│   │   ├── NikuWidgets.swift              # NikuWidgetBundle, 5 Widgets (Home Small/Medium/Large + Lock Screen)
+│   │   └── WidgetIntents.swift            # AppIntent per-instance configuration (course, includeCompleted, unreadOnly)
 │   └── Tests/NikuTests/
 │       ├── NikuTests.swift              # 15 @Suites, 97 @Tests (91 run on Linux; 6 #if os(iOS) runtime tests)
 │       ├── UniversalSearchTests.swift   # 1 @Suite, 14 @Tests (v0.2.1 Universal Search & Spotlight)
-│       └── AdvancedRemindersTests.swift # 1 @Suite, 25 @Tests (v0.2.2 deterministic fake-clock, serialization & haptics tests)
+│       ├── AdvancedRemindersTests.swift # 1 @Suite, 25 @Tests (v0.2.2 deterministic fake-clock, serialization & haptics tests)
+│       └── WidgetTests.swift            # 1 @Suite, 14 @Tests (v0.2.3 snapshot, projection, privacy, empty states & deep links)
 ├── docs/                                # 16 technical specifications, audits, demo docs & screenshots/
 │   ├── NIKU_V0.2_MASTER_PRODUCT_SPEC.md # Approved v0.2.1–v0.2.6 product specification & evidence standard
 │   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
@@ -612,7 +634,7 @@ adb install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
 source env.sh
 cd /home/arya/projects/niku-mobile/ios
 
-# Run Linux Swift unit tests (130 Foundation/Core tests across 17 suites; 6 #if os(iOS) tests excluded on Linux):
+# Run Linux Swift unit tests (144 Foundation/Core tests across 18 suites; 6 #if os(iOS) tests excluded on Linux):
 swift test
 
 # Build native Mach-O application bundle (compiles full iOS target including #if os(iOS) tests):
@@ -694,38 +716,46 @@ def build_section_6():
   - **Core Scheduling, Serialization & Reliability (`ReminderEngine.swift` / `ReminderScheduler.kt`):** Morning Academic Summary (default `8:00 AM`, 14-day iOS horizon / Android rolling daily summary, overdue/today/7d, suppressed when 0), per-activity-type offsets (`assignment`/`discussion` `2h`, `quiz` `24h`/`2h`, `exam`/`project` `7d`/`24h`/`2h` + `isImportant`), optional class reminders (off by default, `15m`), `22:00–07:00` quiet hours shifting (`quietStart - 5m`, skipping `<= now` or `>= dueAt`) & DST/timezone safety, simultaneous `(dueAt, fireAt)` grouping, completion suppression (manual vs Brightspace without mutating official status), snooze validation & revalidation (`15m`/`30m`/`1h` strictly `< dueAt`, outside quiet hours, and dropped if completed/muted), Lock Screen privacy redaction (`hideSensitiveLockScreenDetails = true`), 60-request iOS chronological cap, `ReconciliationCoordinator` actor+generation serialization preventing stale async restores, and synthetic update delivery without historical catalog replay.
   - **Platform Adapters & UI:** `NotificationCenterAdapter.swift` (`UNUserNotificationCenter` categories `VIEW_ACTIVITY`, `SNOOZE_15M`, `SNOOZE_30M`, `SNOOZE_1H`, `DISMISS_REMINDER` + badge sync) on iOS; `ReminderNotificationManager.kt` + `ReminderBroadcastReceiver.kt` (`AlarmManager` + delivery-time state validation + channels + `TIMEZONE_CHANGED`/`BOOT_COMPLETED`/`MY_PACKAGE_REPLACED` reconciliation) on Android; dedicated `NotificationsSettingsView.swift` / `NotificationsSettingsScreen.kt` subpage, `TaskDetail` Reminder Override + Snooze, and backward-compatible v0.2.1 JSON migration.
   - **Native Haptics Foundation (`HapticManager.swift` / `HapticManager.kt`):** Semantic `Selection`, `Light interaction`, `Success`, `Warning`, and `Error` haptics gated by persistent `Haptic Feedback` toggle (`hapticsEnabled = true` default) in Settings; future screen-level haptic candidates documented without modifying unrelated screens.
+  - **Stage Closure (`v0.2.2-demo`, Nov 25, 2026):** Owner-approved on physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator, merged via PR #7 (`66c3dbd`), and tagged `v0.2.2-demo` (`166a604`).
+
+### Phase 6: v0.2.3 — Home & Lock Screen Widgets (`feature/v0.2.3-widgets`)
+- **v0.2.3 Home & Lock Screen Widgets (Nov 25, 2026, `feature/v0.2.3-widgets`):** Implemented cross-platform read-only Home & Lock Screen widgets per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
+  - **Shared Widget Snapshot & Projection Core (`Core/Widgets/` / `widgets/`):** Versioned `WidgetSnapshot` (`version = 1`), `WidgetSnapshotCodec`, `WidgetSnapshotBuilder`, `WidgetProjection` / `WidgetViewStateProjector`, and `WidgetFormatting` reusing `isCompletedForPlanner` / `isTaskFinishedInPlanner`, `CalendarLogic` / `DateMath`, `Course.classStatsPermitted`, `CoursePreference`, `NotificationSettings.hideSensitiveLockScreenDetails`, overdue-first + `exactSameDueCount` (`+N more`), all 7 `WidgetEmptyState` values, and canonical `niku://` deep links.
+  - **iOS WidgetKit Extension (`Sources/NikuWidget/`):** `NikuWidgetBundle` with all 5 widgets (`DailySummaryWidget`, `NextDeadlineWidget`, `UpcomingDeadlinesWidget`, `IndividualCourseWidget`, `UpdatesWidget`), Home Screen (`.systemSmall`, `.systemMedium`, `.systemLarge`) + Lock Screen (`.accessoryCircular`, `.accessoryRectangular`, `.accessoryInline`) families, and `AppIntent` configurations (`WidgetIntents.swift`), guarded with `#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`, plus `CFBundleURLTypes` (`niku://`) in `ios/Info.plist`. Free team `23M99R2PN2` (`Xcode Free Provisioning Program (iOS)`) cannot register `com.apple.security.application-groups` or sign/embed a `.appex` extension without a paid Apple Developer account (`ios/xtool.yml` keeps `product: Niku`).
+  - **Android AppWidgets (`widgets/`):** 5 `AppWidgetProvider`s (`NikuWidgetProviders.kt`) with `onAppWidgetOptionsChanged` Small/Medium/Large resizing, `RemoteViewsService` (`NikuWidgetRemoteViewsService.kt`) scrollable `ListView` collections, `WidgetConfigureActivity.kt` (`ACTION_APPWIDGET_CONFIGURE`, `reconfigurable`), `WidgetPrefsStore.kt` / `WidgetSyncCoordinator.kt`, `values-v31` dynamic color compat, and `widgetCategory="home_screen"` (API 24–34; standard AOSP/Pixel Launcher does not expose third-party phone Lock Screen widgets).
 """
 
 
 def build_section_7():
     return """
-## 7. Current Verified State (`v0.2.2` on `feature/v0.2.2-advanced-reminders` + `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+## 7. Current Verified State (`v0.2.3` on `feature/v0.2.3-widgets` + `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 
 ### 7.1 Verified Git Branch, Base & Tag Status
-- **Active Branch (`v0.2.2`):** `feature/v0.2.2-advanced-reminders` (branched from `main` @ `8f28c2f`, `v0.2.1-demo`; pending owner UI review).
-- **Previous Milestones:** `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
+- **Active Branch (`v0.2.3`):** `feature/v0.2.3-widgets` (branched from `main` @ `166a604`, `v0.2.2-demo`; pending owner review).
+- **Previous Milestones:** `v0.2.2-demo` merged via PR #7 (`66c3dbd`, tagged `166a604`, owner-approved); `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
 
 ---
 
-### 7.2 `v0.2.2` Build & Test Verification Results (`feature/v0.2.2-advanced-reminders`)
+### 7.2 `v0.2.3` Build & Test Verification Results (`feature/v0.2.3-widgets`)
 
 All commands below were executed sequentially after the final code edits under `source env.sh`:
 
 #### 1. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
-- **Exit Code:** `0` (`3.482s`, `x86_64-unknown-linux-gnu`)
-- **Result:** **130 tests across 17 suites passed, 0 failures** (`105` baseline across `16` suites + `25` deterministic fake-clock `v0.2.2` tests in `AdvancedRemindersTests.swift`).
-- **Platform-Gated Tests & Adapters (`#if os(iOS)`):** `NotificationCenterAdapter.swift` (`UNUserNotificationCenter`), `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests compile cleanly under `xtool dev build` (`iPhoneOS27.2.sdk`) but remain unexecuted on Linux pending physical iOS hardware or an iOS Simulator.
+- **Exit Code:** `0` (`4.540s`, `x86_64-unknown-linux-gnu`)
+- **Result:** **144 tests across 18 suites passed, 0 failures** (`130` baseline across `17` suites + `14` deterministic `v0.2.3` tests in `WidgetTests.swift`).
+- **Platform-Gated Tests & Targets (`#if os(iOS)`):** `NikuWidget` (`#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `NotificationCenterAdapter.swift`, `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests do not execute on Linux (`swift build --swift-sdk darwin --triple arm64-apple-ios --target NikuWidget` fails on Linux with `error: unable to find platform for 'iphoneos'`).
 
 #### 2. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (**Build complete! (23.17 secs)**, `0` errors)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**17M** bundle; `Niku` Mach-O binary **16M**).
+- **Exit Code:** `0` (**Build complete! (1.92s)**, `0` errors)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**17M** bundle).
+- **Provisioning Note:** Active team `23M99R2PN2` (`Xcode Free Provisioning Program (iOS)`) cannot register `com.apple.security.application-groups` or sign/embed a `.appex` WidgetKit extension on physical iPhone without a paid Apple Developer account.
 
 #### 3. Android Unit Tests & Debug APK (`./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`
-- **Exit Code:** `0` (`BUILD SUCCESSFUL in 26s`, `0` failures, `0` errors, `0` skipped)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **147 Debug tests + 147 Release tests across 13 suites passed, 0 failures, 0 errors, 0 skipped** (`121` baseline across `12` suites + `26` deterministic fake-clock `v0.2.2` tests in `AdvancedRemindersV022Test.kt`).
+- **Exit Code:** `0` (`BUILD SUCCESSFUL in 1m 20s`, `0` failures, `0` errors, `0` skipped)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **161 Debug tests + 161 Release tests passed, 0 failures, 0 errors, 0 skipped** (`147` baseline + `14` deterministic `v0.2.3` tests in `WidgetsV023Test.kt`).
 - **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
 
 ---
@@ -839,10 +869,11 @@ def build_section_11():
     return """
 ## 11. Stage Closure, Known Limitations & Next Stage Readiness
 
-### 11.1 Milestone & Baseline Summary (`v0.2.2` Pending Review on `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+### 11.1 Milestone & Baseline Summary (`v0.2.3` Pending Review on `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 - **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
 - **`v0.2.1-demo` Universal Search & Spotlight (Merged into `main` via PR #6, Approved at `53f3598`, Tagged `8f28c2f`):** Native cross-platform offline search, PDF full-text extraction/highlighting, content-first viewers, and privacy-gated device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), owner-verified on physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator.
-- **`v0.2.2` Advanced Reminders & Native Haptics Foundation (`feature/v0.2.2-advanced-reminders`, Pending Owner UI Review):** Local scheduling & reconciliation (`ReminderEngine.swift` / `ReminderScheduler.kt` with `ReconciliationCoordinator` actor+generation serialization, 14-day iOS morning summary horizon / Android rolling daily summary, snooze revalidation, and synthetic update delivery without historical replay), platform notification adapters (`NotificationCenterAdapter.swift` / `ReminderNotificationManager.kt` + `ReminderBroadcastReceiver.kt` delivery-time state validation), `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override + Snooze, and semantic `HapticManager` (`hapticsEnabled = true`), verified with **130** Linux Swift tests (`17` suites), `Niku.app` (**17M**, `23.17s`), **147** Android Debug/Release tests (`13` suites), and `app-debug.apk` (**33M**, `26s`).
+- **`v0.2.2-demo` Advanced Reminders & Native Haptics Foundation (Merged into `main` via PR #7, Tagged `166a604`, Owner-Approved):** Local scheduling & reconciliation (`ReminderEngine.swift` / `ReminderScheduler.kt`), platform notification adapters, `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override + Snooze, and semantic `HapticManager`, verified with **130** Linux Swift tests, **147** Android Debug/Release tests, and owner device review.
+- **`v0.2.3` Home & Lock Screen Widgets (`feature/v0.2.3-widgets`, Pending Owner Review):** 5 read-only widgets (`DailySummary`, `NextDeadline`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`WidgetIntents.swift` / `WidgetConfigureActivity.kt`), privacy redaction, 7 `WidgetEmptyState` values, and `niku://` deep-link routing, verified with **144** Linux Swift tests (`18` suites), `Niku.app` (**17M**, `1.92s`), **161** Android Debug/Release tests, and `app-debug.apk` (**33M**, `1m 20s`).
 
 ---
 
@@ -864,6 +895,9 @@ The following limitations and deferred technical debt are explicitly recorded (a
    - **iOS 60-Request Cap & Bounded Horizon:** `UNUserNotificationCenter` enforces a 64-pending-request OS limit; Niku enforces a 60-request chronological cap and a 14-day bounded Morning Academic Summary horizon.
    - **Android `AlarmManager` Doze & Reboot Limits:** Alarm delivery is subject to Android Doze/app-standby buckets and OEM battery optimizations; `ReminderBroadcastReceiver` re-reconciles schedules on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, and `TIMEZONE_CHANGED`.
    - **Unread Badge Platform Support:** iOS updates the app icon badge via `UNUserNotificationCenter.setBadgeCount`; Android app icon badge/dot surfacing depends on OEM launcher support and active notification channels rather than a universal numeric badge API.
+7. **Widget Platform & Signing Constraints (`v0.2.3`):**
+   - **iOS Free-Provisioning `.appex` & App Group Blocker:** Active signing team `23M99R2PN2` (`Xcode Free Provisioning Program (iOS)`) cannot register `com.apple.security.application-groups` or sign/embed a `.appex` WidgetKit extension on physical iPhone without a paid Apple Developer account (`ios/xtool.yml` keeps `product: Niku`; `swift build --swift-sdk darwin --triple arm64-apple-ios --target NikuWidget` fails on Linux with `error: unable to find platform for 'iphoneos'`).
+   - **Android API 24–34 `widgetCategory="home_screen"`:** Standard AOSP / Pixel Launcher on API 24–34 does not expose third-party phone Lock Screen widgets.
 
 ---
 
@@ -912,8 +946,8 @@ def build_section_13():
 
 ### 13.1 Repository Summary
 - **Workspace:** `/home/arya/projects/niku-mobile`
-- **Active Git Branch:** `feature/v0.2.2-advanced-reminders` (branched from `main` @ `8f28c2f`, `v0.2.1-demo`)
-- **Baseline Release Tags:** `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
+- **Active Git Branch:** `feature/v0.2.3-widgets` (branched from `main` @ `166a604`, `v0.2.2-demo`)
+- **Baseline Release Tags:** `v0.2.2-demo` (`166a604`) · `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
 - **Package / Application ID:** `com.niku.app`
 
 ### 13.2 Key File & Artifact Locations
@@ -948,16 +982,16 @@ def build_section_14():
 | Document Domain | Coverage Level | Evidence & Verification Source |
 | :--- | :---: | :--- |
 | **Project Identity & Governance** | **Verified** | `InstitutionConfig.swift`, `InstitutionConfig.kt`, `README.md`, UCM docs |
-| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, and `v0.2.2` Advanced Reminders & Native Haptics |
-| **UI Baseline & PR #5 + v0.2.1/v0.2.2 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `TaskDetail` |
-| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `NotificationCenterAdapter.swift`, `ReminderNotificationManager.kt` |
+| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, `v0.2.2` Advanced Reminders & Native Haptics, and `v0.2.3` Home & Lock Screen Widgets |
+| **UI Baseline & PR #5 + v0.2.1–v0.2.3 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `TaskDetail`, `NikuWidgets` / `NikuWidgetProviders` + `WidgetConfigureActivity` |
+| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `WidgetSnapshot` / `WidgetProjection` / `WidgetSyncCoordinator` |
 | **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
-| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), and `feature/v0.2.2-advanced-reminders` |
-| **Current Build & Test State** | **Verified** | iOS `130/17` suites (`swift test`) + `xtool dev build` (`Niku.app` `17M`, `23.17s`); Android `147/13` suites (`testDebugUnitTest` & `testReleaseUnitTest`), `app-debug.apk` (`33M`, `26s`) |
-| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, pending `v0.2.2` owner UI review & `#if os(iOS)` Linux execution caveats explicitly noted |
+| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), `166a604` (`v0.2.2-demo`), and `feature/v0.2.3-widgets` |
+| **Current Build & Test State** | **Verified** | iOS `144/18` suites (`swift test`) + `xtool dev build` (`Niku.app` `17M`, `1.92s`); Android `161` tests (`testDebugUnitTest` & `testReleaseUnitTest`), `app-debug.apk` (`33M`, `1m 20s`) |
+| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS `23M99R2PN2` free-provisioning `.appex`/App Group blocker, Android `widgetCategory="home_screen"`, and `#if os(iOS)` Linux execution caveats explicitly noted |
 
 ---
-**END OF MASTER HANDOFF SPECIFICATION — `v0.2.2` ADVANCED REMINDERS (`v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**
+**END OF MASTER HANDOFF SPECIFICATION — `v0.2.3` HOME & LOCK SCREEN WIDGETS (`v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**
 """
 
 

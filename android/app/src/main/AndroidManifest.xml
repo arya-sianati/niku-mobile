@@ -46,6 +46,81 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <activity
+            android:name=".widgets.WidgetConfigureActivity"
+            android:exported="true"
+            android:label="Configure Niku Widget"
+            android:theme="@style/Theme.Niku">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".widgets.NikuWidgetRemoteViewsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <receiver
+            android:name=".widgets.DailySummaryWidgetProvider"
+            android:exported="true"
+            android:label="Niku Daily Summary">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_daily_summary" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.NextDeadlineWidgetProvider"
+            android:exported="true"
+            android:label="Niku Next Deadline">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_next_deadline" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.UpcomingDeadlinesWidgetProvider"
+            android:exported="true"
+            android:label="Niku Upcoming Deadlines">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_upcoming_deadlines" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.IndividualCourseWidgetProvider"
+            android:exported="true"
+            android:label="Niku Course">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_individual_course" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.UpdatesWidgetProvider"
+            android:exported="true"
+            android:label="Niku Updates">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_updates" />
+        </receiver>
     </application>
 
 </manifest>

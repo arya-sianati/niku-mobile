@@ -4,9 +4,30 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Milestone (`v0.2.2` — Advanced Reminders on `feature/v0.2.2-advanced-reminders`, Pending Owner UI Review)
+## 1. Current Milestone (`v0.2.3` — Home & Lock Screen Widgets on `feature/v0.2.3-widgets`, Pending Owner Review)
 
-- **Branch & Base:** `feature/v0.2.2-advanced-reminders` branched from `main` @ `8f28c2f` (`v0.2.1-demo`). Implementation complete across iOS and Android; **pending owner UI review** on physical device / emulator.
+- **Branch & Base:** `feature/v0.2.3-widgets` branched from `main` @ `166a604` (`v0.2.2-demo`). Implementation complete across iOS and Android; **pending owner review**.
+- **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; read-only widget snapshots (`WidgetSnapshot` `version = 1`), native configuration, privacy redaction, and `niku://` deep-link routing only.
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `4.540s` (`x86_64-unknown-linux-gnu`, `0` failures) | **144 tests in 18 suites passed** (`130` baseline + `14` deterministic `v0.2.3` cases in `WidgetTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (1.92s)** (`0` errors) | `ios/xtool/Niku.app` (**17M** bundle) |
+| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 1m 20s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **161 tests, 0 failures, 0 errors, 0 skipped**; `testReleaseUnitTest`: **161 tests, 0 failures, 0 errors, 0 skipped** (`147` baseline + `14` `WidgetsV023Test` cases)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+
+### Widget Extension, Provisioning & Platform Capability Notes (`v0.2.3`)
+
+1. **iOS Free-Provisioning `.appex` & App Group Blocker:** `ios/Sources/NikuWidget/` (`NikuWidgetBundle`, `DailySummaryWidget`, `NextDeadlineWidget`, `UpcomingDeadlinesWidget`, `IndividualCourseWidget`, `UpdatesWidget`, `WidgetIntents`) is implemented and guarded behind `#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`. Active signing team `23M99R2PN2` (`Xcode Free Provisioning Program (iOS)`) cannot register `com.apple.security.application-groups` or sign/embed a `.appex` WidgetKit extension on a physical iPhone without a paid Apple Developer account; `ios/xtool.yml` keeps `product: Niku` so `com.niku.app` remains deployable on `23M99R2PN2`. On Linux, `swift build --swift-sdk darwin --triple arm64-apple-ios --target NikuWidget` fails with `error: unable to find platform for 'iphoneos'`.
+2. **Android Home Screen Capability (`widgetCategory="home_screen"`):** All 5 Android `AppWidgetProvider`s and `WidgetConfigureActivity` (`reconfigurable`) run cleanly under `compileSdk 34` / `minSdk 24` / `targetSdk 34` with `RemoteViewsService` collections and `values-v31` dynamic color compatibility. Standard AOSP / Pixel Launcher on API 24–34 does not expose third-party phone Lock Screen widgets.
+3. **Owner UI & Device Runtime Review Pending:** Automated tests and native builds pass on both platforms; interactive Android emulator/device widget placement, resizing, configuration, and deep-link testing remains pending owner review.
+
+---
+
+## 2. Previous Milestone (`v0.2.2-demo` — Advanced Reminders & Native Haptics on `main` @ `166a604`)
+
+- **Branch, Merge & Tag:** PR #7 (`66c3dbd`, finalized at `166a604`) merged into `main` and tagged `v0.2.2-demo` (owner-approved on physical iPhone `arya’s iPhone` iOS `27.2.1` and `Niku_Pixel8_API34` Android emulator).
 - **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21`, and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; local scheduling (`UNUserNotificationCenter` on iOS; `AlarmManager` / `NotificationManagerCompat` + `BroadcastReceiver` on Android) and semantic native haptics (`HapticManager`) only.
 
 ### Automated Verification Commands & Results (`source env.sh`)
@@ -33,7 +54,7 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 2. Previous Milestone (`v0.2.1-demo` — Universal Search & Spotlight on `main`)
+## 3. Previous Milestone (`v0.2.1-demo` — Universal Search & Spotlight on `main`)
 
 - **Branch, Merge & Tag:** PR #6 (approved code commit `53f359892da849b9904551381503bac563e5e2f1`) merged into `main` and tagged `v0.2.1-demo` (preserves `v0.1.0-demo` annotated tag `1cb22b7` on `ec5b5ae` intact; `feature/v0.2.1-universal-search` deleted cleanly; `v0.2.2` not started).
 - **Owner Manual Verification:** The project owner verified and approved both native applications on **physical iPhone** (`arya’s iPhone`, iOS `27.2.1`, installed at `53f3598` via `xtool dev --usb`) and **`Niku_Pixel8_API34` Android emulator** (`45765f1`, zero subsequent Android code changes in `53f3598`), confirming scroll-aligned search bar transitions, keyboard-anchored 7-category search, 1-row PDF search, synchronized iOS `.pageSheet` presentation with black backdrop & interactive swipe-down cancellation, and clean Android Material 3 viewer overflow.
@@ -83,7 +104,7 @@ Verified live on `Niku_Pixel8_API34` (API 34) after the final APK rebuild (`33M`
 
 ---
 
-## 3. Release Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
+## 4. Release Baseline (`v0.1.0-demo` — Post-PR #5 on `main` @ `ec5b5ae`)
 
 - **Repository & Release Baseline:** `main` @ `ec5b5ae73becf23eb9e529014fb2ee9cece4833d`, tagged **`v0.1.0-demo`** (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`, annotated internal demo baseline; PRs #1–#5 merged, all completed feature branches cleaned up).
 - **Toolchain Baseline:** Gradle `8.9`, Android Gradle Plugin `8.5.2`, Kotlin `2.0.21`, `compileSdk 34`, `minSdk 24`; SwiftPM / `xtool` targeting `iPhoneOS27.2.sdk` (Apple arm64 Mach-O) + Linux `swift test` (`x86_64-unknown-linux-gnu`).
