@@ -167,12 +167,12 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 11. Verification Status (`v0.2.3` on `feature/v0.2.3-widgets`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+## 11. Verification Status (`v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
 
-- [x] **Android Test Suite (`v0.2.3`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **168** Debug + **168** Release unit tests across **14** suites (`0` failures, `0` skipped), including `WidgetsV023Test` (`21` tests), `AdvancedRemindersV022Test` (`26` tests), and `UniversalSearchTest` (`15` tests).
-- [x] **Android Native Build (`v0.2.3`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**, `16s`).
-- [x] **iOS Test Suite (`v0.2.3`, Linux):** Verified `cd ios && swift test` runs **148** unit tests across **18** suites (`91` baseline + `14` in `UniversalSearchTests.swift` + `25` in `AdvancedRemindersTests.swift` + `18` in `WidgetTests.swift`) with `0` failures on Linux host.
-- [x] **iOS Native Build (`v0.2.3`):** Verified `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**17M** bundle, `9.45s`) targeting `iPhoneOS27.2.sdk` with `0` errors.
+- [x] **Android Test Suite & Runtime Verification (`v0.2.3-demo`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **168** Debug + **168** Release unit tests across **14** suites (`0` failures, `0` skipped), including `WidgetsV023Test` (`21` tests), `AdvancedRemindersV022Test` (`26` tests), and `UniversalSearchTest` (`15` tests). Runtime-verified on `Niku_Pixel8_API34` (`DailySummaryWidgetProvider` + `UpdatesWidgetProvider` placed on Home Screen, `WidgetConfigureActivity` reconfiguration via `⚙`, individual collection row navigation into `CS 4120 Overview`, and owner-approved).
+- [x] **Android Native Build (`v0.2.3-demo`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**, `16s`).
+- [x] **iOS Test Suite (`v0.2.3-demo`, Linux):** Verified `cd ios && swift test` runs **148** unit tests across **18** suites (`91` baseline + `14` in `UniversalSearchTests.swift` + `25` in `AdvancedRemindersTests.swift` + `18` in `WidgetTests.swift`) with `0` failures on Linux host.
+- [x] **iOS Native Build (`v0.2.3-demo`):** Verified `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**17M** bundle, `9.45s`) targeting `iPhoneOS27.2.sdk` with `0` errors. Deferred: iOS WidgetKit `.appex` signing, App Group provisioning (`23M99R2PN2` Free Provisioning + `xtool 1.24.0` `LoadCommands`), App Intents metadata (`Metadata.appintents`), and physical iPhone `.appex` deployment/gallery availability.
 - [x] **Prior Milestone Preservation:** `v0.2.2-demo` (`166a604`, PR #7, `147` Android / `130` Linux Swift tests), `v0.2.1-demo` (`8f28c2f`, PR #6, `121` Android / `105` Linux Swift tests), and `v0.1.0-demo` (`1cb22b7` / `ec5b5ae`, `106` Android / `91` Linux Swift tests) remain intact.
 - [ ] **Known Limitations & Deferred Technical Debt:**
   - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access (live push notifications and remote completion sync await authorization).

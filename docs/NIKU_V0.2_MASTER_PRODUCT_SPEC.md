@@ -1,7 +1,7 @@
 # Niku v0.2 — Master Product Specification
 
-**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved, merged via PR #6, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) completed, owner-approved, merged via PR #7, and tagged `v0.2.2-demo` (`166a604`). `v0.2.3` (Home & Lock Screen Widgets) is implemented on `feature/v0.2.3-widgets`, pending owner review. Milestones `v0.2.4`–`v0.2.6` are approved product scope (implementation not started).  
-**Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` (`8f28c2f`, PR #6) and `v0.2.2-demo` (`166a604`, PR #7) merged into `main`.  
+**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved, merged via PR #6, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) completed, owner-approved, merged via PR #7, and tagged `v0.2.2-demo` (`166a604`). `v0.2.3` (Home & Lock Screen Widgets) completed, Android widgets owner-approved, merged via PR #8, and tagged `v0.2.3-demo` (with iOS WidgetKit extension signing/App Intents metadata/physical deployment deferred pending paid Apple Developer provisioning). Milestones `v0.2.4`–`v0.2.6` are approved product scope (implementation not started).  
+**Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` (`8f28c2f`, PR #6), `v0.2.2-demo` (`166a604`, PR #7), and `v0.2.3-demo` (PR #8) merged into `main`.  
 **Repository:** `arya-sianati/niku-mobile`  
 **Target:** Native iOS and Android, UCM-first, offline Demo Mode.  
 **Purpose:** Durable source of truth for six approved independent development milestones. Save this file as `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md` in the repository.
@@ -94,7 +94,7 @@ Acceptance: fake-clock tests for completion, quiet hours, DST, past deadlines, e
 
 ## 4. v0.2.3 — Home & Lock Screen Widgets
 
-**Status:** Implemented on `feature/v0.2.3-widgets`, pending owner review (`147` Linux `swift test` cases / `167` Android unit tests passing).
+**Status:** Merged into `main` via PR #8 (`9a6993a`, tagged `v0.2.3-demo`), Android widgets owner-approved (`148` Linux `swift test` cases / `168` Android unit tests passing; runtime-verified on `Niku_Pixel8_API34` with Home Screen placement, `WidgetConfigureActivity` reconfiguration via `⚙`, and collection row navigation). iOS WidgetKit signing, provisioning, App Intents metadata, and physical `.appex` deployment are **deferred** pending a paid Apple Developer account / Xcode signing.
 - **6-Stage iOS WidgetKit Extension Build-Readiness (`xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/`):**
   1. **Source implementation (Complete):** `ios/Sources/Niku/Core/Widgets/` (`WidgetSnapshot`, `WidgetProjection`, `WidgetSnapshotStore`), `ios/Sources/NikuWidget/` (`NikuWidgetBundle`, `WidgetIntents`, `#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `CFBundleURLTypes` (`niku://`) in `ios/Info.plist`, `ios/xtool.widget-enabled.yml`, `ios/NikuWidget-Info.plist`, and `ios/Entitlements/`.
   2. **Native extension compilation (Verified):** `arm64-apple-ios` compilation verified (`38.25s`).
