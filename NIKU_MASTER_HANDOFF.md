@@ -2,10 +2,10 @@
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `feature/v0.2.2-advanced-reminders` (branched from `main` @ `8f28c2f`, `v0.2.1-demo`)  
-> **Milestone Tags:** `v0.2.1-demo` (current `main` milestone @ `8f28c2f`) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
+> **Active Branch:** `main` (PR #7 merged)  
+> **Milestone Tags:** `v0.2.2-demo` (current `main` milestone) · `v0.2.1-demo` (preserved at `8f28c2f`) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 25, 2026  
-> **Status:** **v0.2.2 Advanced Reminders & Native Haptics Foundation Implemented on `feature/v0.2.2-advanced-reminders` (Pending Owner UI Review)** (`v0.2.1-demo` merged & owner-approved; offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
+> **Status:** **v0.2.2-demo Advanced Reminders & Native Haptics Foundation Merged & Owner-Approved (PR #7)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
 
 ---
 

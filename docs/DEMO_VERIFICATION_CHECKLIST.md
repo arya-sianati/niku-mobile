@@ -140,15 +140,17 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 10. Verification Status (`v0.2.2` Pending Review + `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+## 10. Verification Status (`v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
 
-- [x] **Android Test Suite (`v0.2.1-demo`):** Verified `cd android && ./gradlew test --rerun-tasks` passes **121** Debug + **121** Release unit tests across **12** suites (`0` failures, `0` warnings), including `UniversalSearchTest` (`15` tests).
-- [x] **Android Native Build (`v0.2.1-demo`):** Verified `cd android && ./gradlew assembleDebug --rerun-tasks` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**), and verified Light/Dark UI + owner interactive review on `Niku_Pixel8_API34` (API 34).
-- [x] **iOS Test Suite (`v0.2.1-demo`, Linux):** Verified `cd ios && swift test` runs **105** unit tests across **16** suites (`91` baseline + `14` in `UniversalSearchTests.swift`) with `0` failures on Linux host.
-- [x] **iOS Native Build & Physical iPhone (`v0.2.1-demo`):** Verified `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**15M** Mach-O `Niku` executable / **16M** bundle) targeting `iPhoneOS27.2.sdk` with `0` errors and `0` warnings, deployed via `xtool dev --usb` (`53f3598`), and owner-approved on `arya’s iPhone` (iOS `27.2.1`).
-- [x] **`v0.1.0-demo` Baseline Preservation (`ec5b5ae`):** Baseline tag `v0.1.0-demo` (`1cb22b7`) remains intact (`106` Android / `91` Linux Swift baseline tests, defensive `DiscussionTreeBuilder` list snapshotting).
+- [x] **Android Test Suite (`v0.2.2-demo`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **147** Debug + **147** Release unit tests across **13** suites (`0` failures, `0` skipped), including `AdvancedRemindersV022Test` (`26` tests) and `UniversalSearchTest` (`15` tests).
+- [x] **Android Native Build (`v0.2.2-demo`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**), and verified owner interactive review on `Niku_Pixel8_API34` (API 34).
+- [x] **iOS Test Suite (`v0.2.2-demo`, Linux):** Verified `cd ios && swift test` runs **130** unit tests across **17** suites (`91` baseline + `14` in `UniversalSearchTests.swift` + `25` in `AdvancedRemindersTests.swift`) with `0` failures on Linux host.
+- [x] **iOS Native Build & Physical iPhone (`v0.2.2-demo`):** Verified `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**16M** Mach-O `Niku` executable / **17M** bundle, `23.17 secs`) targeting `iPhoneOS27.2.sdk` with `0` errors, deployed via `xtool dev --usb` (`292a94b`), and owner-approved on `arya’s iPhone` (iOS `27.2.1`).
+- [x] **Prior Milestone Preservation:** `v0.2.1-demo` (`8f28c2f`, `121` Android / `105` Linux Swift tests) and `v0.1.0-demo` (`1cb22b7` / `ec5b5ae`, `106` Android / `91` Linux Swift tests) remain intact.
 - [ ] **Known Limitations & Deferred Technical Debt:**
-  - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access (`v0.2.2` not started).
+  - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access (live push notifications and remote completion sync await authorization).
+  - [ ] OS notification delivery limitations: iOS 60-request pending cap & 14-day morning summary horizon; Android `AlarmManager.setAndAllowWhileIdle` Doze/OEM battery optimization constraints; launcher-dependent Android notification badge dots.
+  - [ ] Future app-wide Native Haptics integration beyond the `v0.2.2` foundation (task completion toggles, pull-to-refresh thresholds, search filter selection, calendar day selection, viewer gesture snap).
   - [ ] Deferred iOS `Planner` and `Updates` collapsible/frosted header refinements (currently using stable `.inline` + `.ultraThinMaterial`).
   - [ ] The **6** `#if os(iOS)` `ViewerManager` lifecycle runtime tests in `NikuTests.swift` remain unexecuted on Linux without an iOS Simulator/device.
   - [ ] Android launcher-wide `AppSearch` surfacing varies by OEM launcher (dynamic shortcuts surface on compatible API 25+ launchers).

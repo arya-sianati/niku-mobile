@@ -69,7 +69,7 @@ Implement one milestone at a time; use parallel platform agents within a milesto
 
 ## 3. v0.2.2 — Advanced Reminders
 
-**Status:** Implemented on `feature/v0.2.2-advanced-reminders`, pending owner UI review.
+**Status:** Implemented, owner-approved, and merged into `main` via PR #7 (`v0.2.2-demo`). Actual OS limitations: iOS enforces a 60-request pending notification cap with a bounded 14-day morning summary horizon; Android `AlarmManager.setAndAllowWhileIdle` is subject to Doze and OEM battery restrictions; unread app icon badge support varies on Android launchers; no remote push or live Brightspace polling is enabled until UCM IT authorization.
 
 Extend existing reminder engine/settings; do not rebuild unnecessarily. Local scheduling only in demo; incoming live announcements/grades/deadline changes need future authorized data. No push service or polling Brightspace.
 
