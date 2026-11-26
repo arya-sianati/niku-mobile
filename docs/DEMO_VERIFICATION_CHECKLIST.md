@@ -194,7 +194,9 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 12. Verification Status (`v0.2.4` on `feature/v0.2.4-system-shortcuts` + `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+## 12. Verification Status (`v0.2.4-demo`, `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+
+- [x] **v0.2.4-demo (`main`, PR #9, Owner-Approved):** **163** Linux Swift tests (`19` suites, `0` failures), `xtool dev build` (`Niku.app`, `12.90s`, AppIntents auth/device-lock hardened), **183** Debug + **183** Release Android tests (`0` failures/skipped), `assembleDebug` (`15s`, 4-slot static quick actions prioritized), and physical iPhone / `Niku_Pixel8_API34` verification. Deferred: Siri, Apple Shortcuts, Control Center, WidgetKit `.appex`, and Google Assistant BII runtime verification.
 
 - [x] **Android Test Suite & Runtime Verification (`v0.2.3-demo`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **168** Debug + **168** Release unit tests across **14** suites (`0` failures, `0` skipped), including `WidgetsV023Test` (`21` tests), `AdvancedRemindersV022Test` (`26` tests), and `UniversalSearchTest` (`15` tests). Runtime-verified on `Niku_Pixel8_API34` (`DailySummaryWidgetProvider` + `UpdatesWidgetProvider` placed on Home Screen, `WidgetConfigureActivity` reconfiguration via `⚙`, individual collection row navigation into `CS 4120 Overview`, and owner-approved).
 - [x] **Android Native Build (`v0.2.3-demo`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**, `16s`).

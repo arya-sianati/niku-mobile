@@ -2,10 +2,10 @@
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `feature/v0.2.4-system-shortcuts` (branched from `main` / `v0.2.3-demo`)  
-> **Milestone Tags:** `v0.2.3-demo` (PR #8 on `main`) · `v0.2.2-demo` (preserved at `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
+> **Active Branch:** `main` (PR #9 merged)  
+> **Milestone Tags:** `v0.2.4-demo` (current `main` milestone) · `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (preserved at `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 26, 2026  
-> **Status:** **v0.2.4 Siri & System Shortcuts Implemented on `feature/v0.2.4-system-shortcuts` (Pending Owner Review)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization; iOS `UIApplicationShortcutItem` quick actions work under free provisioning while `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning; Android static `res/xml/shortcuts.xml` + `<capability>` BII bindings compile under `compileSdk 34` while live Google Assistant BII routing requires Play Console App Actions verification). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
+> **Status:** **v0.2.4-demo Siri & System Shortcuts Merged & Owner-Approved (PR #9)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization; Siri, Apple Shortcuts, Control Center, WidgetKit `.appex`, and Google Assistant BII runtime verification deferred pending Xcode / paid Apple Developer provisioning and Play Console App Actions verification). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
 
 ---
 

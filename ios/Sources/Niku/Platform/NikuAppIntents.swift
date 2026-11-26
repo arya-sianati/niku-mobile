@@ -1,6 +1,9 @@
 #if canImport(AppIntents) && os(iOS)
 import AppIntents
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Bridge allowing AppIntents to invoke the live `NikuStore` when running in-process,
 /// or fall back to persisted state + `DemoAcademicRepository` when invoked headless.
@@ -18,6 +21,15 @@ public final class NikuAppIntentsBridge {
             return store
         }
         return NikuStore()
+    }
+
+    /// Determines lock state from UIKit protected-data availability rather than assuming unlocked.
+    func isDeviceLocked() -> Bool {
+        #if canImport(UIKit)
+        return !UIApplication.shared.isProtectedDataAvailable
+        #else
+        return true
+        #endif
     }
 
     func openDeepLink(_ urlString: String) {
@@ -66,6 +78,13 @@ public struct CourseAppEntityQuery: EntityQuery, Sendable {
     @MainActor
     private func loadCourses() -> [CourseAppEntity] {
         let store = NikuAppIntentsBridge.shared.activeStore()
+        guard store.persistedState.systemShortcutsEnabled else {
+            return []
+        }
+        if NikuAppIntentsBridge.shared.isDeviceLocked(),
+           store.persistedState.notificationSettings.hideSensitiveLockScreenDetails {
+            return []
+        }
         let courses = store.currentTermCourses.isEmpty ? store.snapshot.courses : store.currentTermCourses
         return courses.map { CourseAppEntity(id: $0.id, code: $0.code, title: $0.title) }
     }
@@ -82,7 +101,8 @@ public struct DueTodayIntent: AppIntent {
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = NikuAppIntentsBridge.shared.activeStore()
-        let result = store.queryDueToday()
+        let locked = NikuAppIntentsBridge.shared.isDeviceLocked()
+        let result = store.queryDueToday(isDeviceLocked: locked)
         switch result {
         case .disabled(let message):
             return .result(dialog: IntentDialog(stringLiteral: message))
@@ -103,7 +123,8 @@ public struct DueTomorrowIntent: AppIntent {
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = NikuAppIntentsBridge.shared.activeStore()
-        let result = store.queryDueTomorrow()
+        let locked = NikuAppIntentsBridge.shared.isDeviceLocked()
+        let result = store.queryDueTomorrow(isDeviceLocked: locked)
         switch result {
         case .disabled(let message):
             return .result(dialog: IntentDialog(stringLiteral: message))
@@ -124,7 +145,8 @@ public struct NextDeadlineIntent: AppIntent {
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = NikuAppIntentsBridge.shared.activeStore()
-        let result = store.queryNextDeadline()
+        let locked = NikuAppIntentsBridge.shared.isDeviceLocked()
+        let result = store.queryNextDeadline(isDeviceLocked: locked)
         switch result {
         case .disabled(let message):
             return .result(dialog: IntentDialog(stringLiteral: message))
@@ -145,7 +167,8 @@ public struct OverdueAssignmentsIntent: AppIntent {
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = NikuAppIntentsBridge.shared.activeStore()
-        let result = store.queryOverdueAssignments()
+        let locked = NikuAppIntentsBridge.shared.isDeviceLocked()
+        let result = store.queryOverdueAssignments(isDeviceLocked: locked)
         switch result {
         case .disabled(let message):
             return .result(dialog: IntentDialog(stringLiteral: message))
@@ -161,6 +184,7 @@ public struct OpenCourseIntent: AppIntent {
     public static let title: LocalizedStringResource = "Open Course"
     public static let description = IntentDescription("Open a specific course in Niku by name or course code.")
     public static let openAppWhenRun: Bool = true
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Course Name or Code")
     public var courseQuery: String
@@ -202,6 +226,7 @@ public struct SearchNikuIntent: AppIntent {
     public static let title: LocalizedStringResource = "Search Niku"
     public static let description = IntentDescription("Search courses, assignments, content, and tasks in Niku.")
     public static let openAppWhenRun: Bool = true
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Query")
     public var query: String?
@@ -234,6 +259,7 @@ public struct SearchNikuIntent: AppIntent {
 public struct AddPersonalTaskIntent: AppIntent {
     public static let title: LocalizedStringResource = "Add Personal Task"
     public static let description = IntentDescription("Add a personal task to your Niku Planner.")
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Title")
     public var taskTitle: String
@@ -283,7 +309,8 @@ public struct UnreadUpdatesCountIntent: AppIntent {
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = NikuAppIntentsBridge.shared.activeStore()
-        let result = store.queryUnreadUpdatesCount()
+        let locked = NikuAppIntentsBridge.shared.isDeviceLocked()
+        let result = store.queryUnreadUpdatesCount(isDeviceLocked: locked)
         switch result {
         case .disabled(let message):
             return .result(dialog: IntentDialog(stringLiteral: message))
