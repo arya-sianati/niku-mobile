@@ -4,6 +4,7 @@ import com.niku.app.model.AcademicNotification
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.ClassSession
 import com.niku.app.model.CourseNotificationPreference
+import com.niku.app.model.DeepLinkTarget
 import com.niku.app.model.NotificationCategory
 import com.niku.app.model.NotificationFilterMode
 import com.niku.app.model.NotificationSettings
@@ -85,6 +86,38 @@ sealed class SnoozeEvaluation {
     data class Valid(val record: SnoozedReminderRecord) : SnoozeEvaluation()
     data class Rejected(val reason: String) : SnoozeEvaluation()
 }
+
+data class DeliveryRequest(
+    val specId: String,
+    val kind: ScheduledReminderKind,
+    val scheduledFireAtMillis: Long,
+    val scheduledDueAtMillis: Long?,
+    val taskIds: List<String> = emptyList()
+)
+
+sealed class DeliveryValidationResult {
+    data class Deliver(val spec: ScheduledNotificationSpec) : DeliveryValidationResult()
+    data class Suppress(val reason: String) : DeliveryValidationResult()
+}
+
+data class AcademicUpdateDeliverySpec(
+    val notificationId: String,
+    val courseId: String,
+    val courseCode: String,
+    val title: String,
+    val body: String,
+    val publicTitle: String,
+    val publicBody: String,
+    val hideSensitiveLockScreenDetails: Boolean,
+    val isImportant: Boolean,
+    val deepLinkRoute: String
+)
+
+data class AcademicUpdateDeliveryPlan(
+    val deliveredUpdateIds: Set<String>,
+    val initialized: Boolean,
+    val deliveries: List<AcademicUpdateDeliverySpec>
+)
 
 private data class CandidateDeadlineItem(
     val task: AcademicTask,
@@ -262,29 +295,11 @@ object ReminderScheduler {
             val coursePref = task.courseId?.let { coursePreferences[it] }
             if (coursePref != null && (coursePref.isMuted || !coursePref.deadlinesEnabled)) continue
             if (taskOverrides[task.id]?.isMuted == true) continue
+            if (snooze.dueAtMillis != task.dueAtMillis) continue
             if (snooze.fireAtMillis <= nowMillis || snooze.fireAtMillis >= task.dueAtMillis) continue
             if (isInQuietHours(snooze.fireAtMillis, settings, timeZone)) continue
 
-            val prefix = task.courseCode?.let { "$it • " } ?: ""
-            specs.add(
-                ScheduledNotificationSpec(
-                    id = "snooze:${snooze.id}",
-                    kind = ScheduledReminderKind.SNOOZED,
-                    fireAtMillis = snooze.fireAtMillis,
-                    dueAtMillis = task.dueAtMillis,
-                    taskIds = listOf(task.id),
-                    courseCode = task.courseCode,
-                    title = "${prefix}Snoozed Reminder: ${task.title}",
-                    body = "Due ${DateMath.formatDateTime(task.dueAtMillis, timeZone)}",
-                    publicTitle = "Upcoming Academic Activity",
-                    publicBody = "Open Niku to view your reminder.",
-                    isImportant = task.kind == TaskKind.EXAM || task.kind == TaskKind.PROJECT,
-                    adjustedForQuietHours = false,
-                    note = "Snoozed until ${DateMath.formatTimeMillis(snooze.fireAtMillis, timeZone)}",
-                    deepLinkRoute = "task:${task.id}",
-                    supportsSnooze = true
-                )
-            )
+            specs.add(buildSnoozedSpec(snooze, task, timeZone))
         }
 
         // 4. Optional Class Reminders (disabled by default)
@@ -380,6 +395,319 @@ object ReminderScheduler {
         )
     }
 
+    /**
+     * Pure JVM-testable delivery-time validation against latest persisted state.
+     * Recomputes Morning Summary and Grouped Deadline content from latest state,
+     * suppresses delayed deliveries in Quiet Hours or past deadline, and suppresses
+     * completed, removed, muted, obsolete-deadline, or superseded reminders.
+     */
+    fun validateDelivery(
+        request: DeliveryRequest,
+        tasks: List<AcademicTask>,
+        settings: NotificationSettings,
+        nowMillis: Long,
+        isTaskCompleted: (AcademicTask) -> Boolean,
+        taskOverrides: Map<String, TaskReminderOverride> = emptyMap(),
+        coursePreferences: Map<String, CourseNotificationPreference> = emptyMap(),
+        snoozedReminders: List<SnoozedReminderRecord> = emptyList(),
+        classSessions: List<ClassSession> = emptyList(),
+        timeZone: TimeZone = DateMath.defaultTimeZone()
+    ): DeliveryValidationResult {
+        if (!settings.enabled) {
+            return DeliveryValidationResult.Suppress("Master notifications toggle is off")
+        }
+        if (isInQuietHours(nowMillis, settings, timeZone)) {
+            return DeliveryValidationResult.Suppress("Suppressed during active quiet hours")
+        }
+
+        when (request.kind) {
+            ScheduledReminderKind.MORNING_SUMMARY -> {
+                if (!settings.morningSummaryEnabled) {
+                    return DeliveryValidationResult.Suppress("Morning summary is disabled")
+                }
+                val today = DateMath.dayKeyFor(nowMillis, timeZone)
+                if (request.scheduledFireAtMillis > 0L) {
+                    val scheduledDay = DateMath.dayKeyFor(request.scheduledFireAtMillis, timeZone)
+                    if (scheduledDay != today) {
+                        return DeliveryValidationResult.Suppress("Stale morning summary from a previous day")
+                    }
+                }
+                val freshSummary = buildMorningSummarySpecForDay(
+                    targetDay = today,
+                    fireAtMillis = nowMillis,
+                    adjusted = false,
+                    note = "Morning summary at ${DateMath.formatTimeMillis(nowMillis, timeZone)}",
+                    tasks = tasks,
+                    isTaskCompleted = isTaskCompleted,
+                    taskOverrides = taskOverrides,
+                    coursePreferences = coursePreferences,
+                    timeZone = timeZone
+                ) ?: return DeliveryValidationResult.Suppress("No unfinished items remain for morning summary")
+                return DeliveryValidationResult.Deliver(freshSummary)
+            }
+
+            ScheduledReminderKind.DEADLINE_OFFSET -> {
+                if (!settings.deadlineRemindersEnabled) {
+                    return DeliveryValidationResult.Suppress("Deadline reminders are disabled")
+                }
+                val taskId = request.taskIds.firstOrNull()
+                    ?: return DeliveryValidationResult.Suppress("Missing task identifier")
+                val task = tasks.firstOrNull { it.id == taskId }
+                    ?: return DeliveryValidationResult.Suppress("Task was removed")
+                if (isTaskCompleted(task)) {
+                    return DeliveryValidationResult.Suppress("Task is completed or submitted")
+                }
+                if (request.scheduledDueAtMillis != null && request.scheduledDueAtMillis > 0L && task.dueAtMillis != request.scheduledDueAtMillis) {
+                    return DeliveryValidationResult.Suppress("Task deadline changed (obsolete deadline)")
+                }
+                if (nowMillis >= task.dueAtMillis) {
+                    return DeliveryValidationResult.Suppress("Task deadline has already passed")
+                }
+                val coursePref = task.courseId?.let { coursePreferences[it] }
+                if (coursePref != null && (coursePref.isMuted || !coursePref.deadlinesEnabled)) {
+                    return DeliveryValidationResult.Suppress("Course notifications are muted")
+                }
+                if (taskOverrides[task.id]?.isMuted == true) {
+                    return DeliveryValidationResult.Suppress("Task reminders are muted")
+                }
+
+                val checkNow = (request.scheduledFireAtMillis - 1L).coerceAtMost(nowMillis - 1L)
+                val validPlan = reconcileSchedule(
+                    tasks = tasks,
+                    settings = settings.copy(morningSummaryEnabled = false, classRemindersEnabled = false),
+                    nowMillis = checkNow,
+                    isTaskCompleted = isTaskCompleted,
+                    taskOverrides = taskOverrides,
+                    coursePreferences = coursePreferences,
+                    snoozedReminders = emptyList(),
+                    classSessions = emptyList(),
+                    timeZone = timeZone
+                )
+                val matchingSpec = validPlan.specs.firstOrNull { spec ->
+                    spec.id == request.specId ||
+                        (spec.kind == ScheduledReminderKind.GROUPED_DEADLINE &&
+                            spec.fireAtMillis == request.scheduledFireAtMillis &&
+                            task.id in spec.taskIds)
+                } ?: return DeliveryValidationResult.Suppress("Reminder was superseded by updated schedule")
+                return DeliveryValidationResult.Deliver(matchingSpec)
+            }
+
+            ScheduledReminderKind.GROUPED_DEADLINE -> {
+                if (!settings.deadlineRemindersEnabled) {
+                    return DeliveryValidationResult.Suppress("Deadline reminders are disabled")
+                }
+                val scheduledDue = request.scheduledDueAtMillis
+                if (scheduledDue != null && scheduledDue > 0L && nowMillis >= scheduledDue) {
+                    return DeliveryValidationResult.Suppress("Grouped deadline has already passed")
+                }
+                val checkNow = (request.scheduledFireAtMillis - 1L).coerceAtMost(nowMillis - 1L)
+                val validPlan = reconcileSchedule(
+                    tasks = tasks,
+                    settings = settings.copy(morningSummaryEnabled = false, classRemindersEnabled = false),
+                    nowMillis = checkNow,
+                    isTaskCompleted = isTaskCompleted,
+                    taskOverrides = taskOverrides,
+                    coursePreferences = coursePreferences,
+                    snoozedReminders = emptyList(),
+                    classSessions = emptyList(),
+                    timeZone = timeZone
+                )
+                val matching = validPlan.specs.firstOrNull { spec ->
+                    (spec.kind == ScheduledReminderKind.GROUPED_DEADLINE || spec.kind == ScheduledReminderKind.DEADLINE_OFFSET) &&
+                        spec.fireAtMillis == request.scheduledFireAtMillis &&
+                        (scheduledDue == null || scheduledDue <= 0L || spec.dueAtMillis == scheduledDue)
+                } ?: return DeliveryValidationResult.Suppress("No eligible tasks remain for grouped deadline")
+                return DeliveryValidationResult.Deliver(matching)
+            }
+
+            ScheduledReminderKind.SNOOZED -> {
+                if (!settings.deadlineRemindersEnabled) {
+                    return DeliveryValidationResult.Suppress("Deadline reminders are disabled")
+                }
+                val taskId = request.taskIds.firstOrNull()
+                    ?: return DeliveryValidationResult.Suppress("Missing snoozed task identifier")
+                val snooze = snoozedReminders.firstOrNull {
+                    "snooze:${it.id}" == request.specId ||
+                        (it.taskId == taskId && it.fireAtMillis == request.scheduledFireAtMillis)
+                } ?: return DeliveryValidationResult.Suppress("Snoozed reminder is no longer active")
+
+                val task = tasks.firstOrNull { it.id == taskId }
+                    ?: return DeliveryValidationResult.Suppress("Snoozed task was removed")
+                if (isTaskCompleted(task)) {
+                    return DeliveryValidationResult.Suppress("Snoozed task is completed or submitted")
+                }
+                if (snooze.dueAtMillis != task.dueAtMillis ||
+                    (request.scheduledDueAtMillis != null && request.scheduledDueAtMillis > 0L && task.dueAtMillis != request.scheduledDueAtMillis)
+                ) {
+                    return DeliveryValidationResult.Suppress("Snoozed task deadline changed")
+                }
+                if (nowMillis >= task.dueAtMillis) {
+                    return DeliveryValidationResult.Suppress("Snoozed task deadline has already passed")
+                }
+                val coursePref = task.courseId?.let { coursePreferences[it] }
+                if (coursePref != null && (coursePref.isMuted || !coursePref.deadlinesEnabled)) {
+                    return DeliveryValidationResult.Suppress("Course notifications are muted")
+                }
+                if (taskOverrides[task.id]?.isMuted == true) {
+                    return DeliveryValidationResult.Suppress("Task reminders are muted")
+                }
+                if (isInQuietHours(snooze.fireAtMillis, settings, timeZone)) {
+                    return DeliveryValidationResult.Suppress("Snooze time falls in quiet hours")
+                }
+                return DeliveryValidationResult.Deliver(buildSnoozedSpec(snooze, task, timeZone))
+            }
+
+            ScheduledReminderKind.CLASS_SESSION -> {
+                if (!settings.classRemindersEnabled) {
+                    return DeliveryValidationResult.Suppress("Class reminders are disabled")
+                }
+                val scheduledDue = request.scheduledDueAtMillis
+                if (scheduledDue != null && scheduledDue > 0L && nowMillis >= scheduledDue) {
+                    return DeliveryValidationResult.Suppress("Class session has already started")
+                }
+                val checkNow = (request.scheduledFireAtMillis - 1L).coerceAtMost(nowMillis - 1L)
+                val validPlan = reconcileSchedule(
+                    tasks = emptyList(),
+                    settings = settings.copy(morningSummaryEnabled = false, deadlineRemindersEnabled = false),
+                    nowMillis = checkNow,
+                    isTaskCompleted = { false },
+                    coursePreferences = coursePreferences,
+                    classSessions = classSessions,
+                    timeZone = timeZone
+                )
+                val matching = validPlan.specs.firstOrNull { it.id == request.specId }
+                    ?: return DeliveryValidationResult.Suppress("Class reminder is no longer in schedule")
+                return DeliveryValidationResult.Deliver(matching)
+            }
+        }
+    }
+
+    /**
+     * Prunes invalid, expired, or superseded snoozed reminder records against latest state.
+     */
+    fun pruneInvalidSnoozes(
+        snoozedReminders: List<SnoozedReminderRecord>,
+        tasks: List<AcademicTask>,
+        settings: NotificationSettings,
+        nowMillis: Long,
+        isTaskCompleted: (AcademicTask) -> Boolean,
+        taskOverrides: Map<String, TaskReminderOverride> = emptyMap(),
+        coursePreferences: Map<String, CourseNotificationPreference> = emptyMap(),
+        timeZone: TimeZone = DateMath.defaultTimeZone()
+    ): List<SnoozedReminderRecord> {
+        if (snoozedReminders.isEmpty()) return emptyList()
+        if (!settings.enabled || !settings.deadlineRemindersEnabled) return emptyList()
+        val tasksById = tasks.associateBy { it.id }
+        return snoozedReminders.filter { snooze ->
+            val task = tasksById[snooze.taskId] ?: return@filter false
+            if (isTaskCompleted(task)) return@filter false
+            if (snooze.dueAtMillis != task.dueAtMillis) return@filter false
+            if (snooze.fireAtMillis <= nowMillis || snooze.fireAtMillis >= task.dueAtMillis) return@filter false
+            if (isInQuietHours(snooze.fireAtMillis, settings, timeZone)) return@filter false
+            val coursePref = task.courseId?.let { coursePreferences[it] }
+            if (coursePref != null && (coursePref.isMuted || !coursePref.deadlinesEnabled)) return@filter false
+            if (taskOverrides[task.id]?.isMuted == true) return@filter false
+            true
+        }
+    }
+
+    /**
+     * Plans the next Morning Summary after [afterMillis] (rolling daily continuity).
+     */
+    fun planNextMorningSummary(
+        tasks: List<AcademicTask>,
+        settings: NotificationSettings,
+        afterMillis: Long,
+        isTaskCompleted: (AcademicTask) -> Boolean,
+        taskOverrides: Map<String, TaskReminderOverride> = emptyMap(),
+        coursePreferences: Map<String, CourseNotificationPreference> = emptyMap(),
+        timeZone: TimeZone = DateMath.defaultTimeZone()
+    ): ScheduledNotificationSpec? {
+        if (!settings.enabled || !settings.morningSummaryEnabled) return null
+        return planMorningSummary(
+            tasks = tasks,
+            settings = settings,
+            nowMillis = afterMillis,
+            isTaskCompleted = isTaskCompleted,
+            taskOverrides = taskOverrides,
+            coursePreferences = coursePreferences,
+            timeZone = timeZone
+        )
+    }
+
+    /**
+     * Evaluates newly received synthetic academic updates for local notification delivery
+     * without replaying existing historical updates.
+     */
+    fun evaluateNewAcademicUpdates(
+        notifications: List<AcademicNotification>,
+        deliveredUpdateIds: Set<String>,
+        deliveredUpdateIdsInitialized: Boolean,
+        settings: NotificationSettings,
+        coursePreferences: Map<String, CourseNotificationPreference> = emptyMap(),
+        nowMillis: Long,
+        timeZone: TimeZone = DateMath.defaultTimeZone()
+    ): AcademicUpdateDeliveryPlan {
+        if (!deliveredUpdateIdsInitialized) {
+            return AcademicUpdateDeliveryPlan(
+                deliveredUpdateIds = deliveredUpdateIds + notifications.map { it.id },
+                initialized = true,
+                deliveries = emptyList()
+            )
+        }
+        val newNotifications = notifications.filter { it.id !in deliveredUpdateIds }
+        if (newNotifications.isEmpty()) {
+            return AcademicUpdateDeliveryPlan(
+                deliveredUpdateIds = deliveredUpdateIds,
+                initialized = true,
+                deliveries = emptyList()
+            )
+        }
+        val updatedIds = deliveredUpdateIds + newNotifications.map { it.id }
+        if (!settings.enabled || isInQuietHours(nowMillis, settings, timeZone)) {
+            return AcademicUpdateDeliveryPlan(
+                deliveredUpdateIds = updatedIds,
+                initialized = true,
+                deliveries = emptyList()
+            )
+        }
+        val deliveries = newNotifications
+            .filter { shouldSurfaceUpdate(it, settings, coursePreferences) }
+            .map { notif ->
+                val (publicTitle, publicBody) = redactUpdateForLockScreen(notif, hideSensitiveDetails = true)
+                AcademicUpdateDeliverySpec(
+                    notificationId = notif.id,
+                    courseId = notif.courseId,
+                    courseCode = notif.courseCode,
+                    title = "${notif.courseCode} • ${notif.title}",
+                    body = notif.message,
+                    publicTitle = publicTitle,
+                    publicBody = publicBody,
+                    hideSensitiveLockScreenDetails = settings.hideSensitiveLockScreenDetails,
+                    isImportant = notif.isImportant,
+                    deepLinkRoute = deepLinkRouteForUpdate(notif)
+                )
+            }
+        return AcademicUpdateDeliveryPlan(
+            deliveredUpdateIds = updatedIds,
+            initialized = true,
+            deliveries = deliveries
+        )
+    }
+
+    private fun deepLinkRouteForUpdate(notification: AcademicNotification): String {
+        return when (val target = notification.deepLinkTarget) {
+            is DeepLinkTarget.TaskDetail -> "task:${target.taskId}"
+            is DeepLinkTarget.CourseOverview -> "course:${target.courseId}"
+            is DeepLinkTarget.CourseContent -> "course:${target.courseId}"
+            is DeepLinkTarget.CourseActivities -> "course:${target.courseId}"
+            is DeepLinkTarget.CourseGrades -> "course:${target.courseId}"
+            is DeepLinkTarget.CourseAnnouncements -> "course:${target.courseId}"
+            is DeepLinkTarget.CourseDiscussion -> "course:${target.courseId}"
+            is DeepLinkTarget.Home -> "home"
+        }
+    }
+
     fun shouldSurfaceUpdate(
         notification: AcademicNotification,
         settings: NotificationSettings,
@@ -416,6 +744,31 @@ object ReminderScheduler {
         }
     }
 
+    private fun buildSnoozedSpec(
+        snooze: SnoozedReminderRecord,
+        task: AcademicTask,
+        timeZone: TimeZone
+    ): ScheduledNotificationSpec {
+        val prefix = task.courseCode?.let { "$it • " } ?: ""
+        return ScheduledNotificationSpec(
+            id = "snooze:${snooze.id}",
+            kind = ScheduledReminderKind.SNOOZED,
+            fireAtMillis = snooze.fireAtMillis,
+            dueAtMillis = task.dueAtMillis,
+            taskIds = listOf(task.id),
+            courseCode = task.courseCode,
+            title = "${prefix}Snoozed Reminder: ${task.title}",
+            body = "Due ${DateMath.formatDateTime(task.dueAtMillis, timeZone)}",
+            publicTitle = "Upcoming Academic Activity",
+            publicBody = "Open Niku to view your reminder.",
+            isImportant = task.kind == TaskKind.EXAM || task.kind == TaskKind.PROJECT,
+            adjustedForQuietHours = false,
+            note = "Snoozed until ${DateMath.formatTimeMillis(snooze.fireAtMillis, timeZone)}",
+            deepLinkRoute = "task:${task.id}",
+            supportsSnooze = true
+        )
+    }
+
     private fun planMorningSummary(
         tasks: List<AcademicTask>,
         settings: NotificationSettings,
@@ -449,6 +802,30 @@ object ReminderScheduler {
         ) ?: return null
         val (fireAt, adjusted, note) = resolved
 
+        return buildMorningSummarySpecForDay(
+            targetDay = targetDay,
+            fireAtMillis = fireAt,
+            adjusted = adjusted,
+            note = note,
+            tasks = tasks,
+            isTaskCompleted = isTaskCompleted,
+            taskOverrides = taskOverrides,
+            coursePreferences = coursePreferences,
+            timeZone = timeZone
+        )
+    }
+
+    private fun buildMorningSummarySpecForDay(
+        targetDay: com.niku.app.util.DayKey,
+        fireAtMillis: Long,
+        adjusted: Boolean,
+        note: String,
+        tasks: List<AcademicTask>,
+        isTaskCompleted: (AcademicTask) -> Boolean,
+        taskOverrides: Map<String, TaskReminderOverride>,
+        coursePreferences: Map<String, CourseNotificationPreference>,
+        timeZone: TimeZone
+    ): ScheduledNotificationSpec? {
         val summaryDayStart = DateMath.startOfDayMillis(targetDay, timeZone)
         val summaryDayEnd = DateMath.endOfDayMillis(targetDay, timeZone)
         val weekHorizonEnd = summaryDayEnd + SEVEN_DAYS_MS
@@ -490,7 +867,7 @@ object ReminderScheduler {
         return ScheduledNotificationSpec(
             id = "summary:${targetDay.toStorageString()}",
             kind = ScheduledReminderKind.MORNING_SUMMARY,
-            fireAtMillis = fireAt,
+            fireAtMillis = fireAtMillis,
             dueAtMillis = null,
             taskIds = qualifyingIds,
             courseCode = null,

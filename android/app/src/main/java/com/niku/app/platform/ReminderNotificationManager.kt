@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.niku.app.MainActivity
+import com.niku.app.data.AcademicUpdateDeliverySpec
 import com.niku.app.data.ReconciledReminderSchedule
 import com.niku.app.data.ReminderScheduler
 import com.niku.app.data.ScheduledNotificationSpec
@@ -150,25 +151,25 @@ object ReminderNotificationManager {
         prefs.edit().putStringSet(KEY_ALARM_IDS, nextIds).apply()
     }
 
-    fun postNotificationFromIntent(
+    fun postNotification(
         context: Context,
-        intent: Intent,
+        spec: ScheduledNotificationSpec,
         settings: NotificationSettings
     ) {
         if (!hasNotificationPermission(context)) return
         ensureChannels(context)
 
-        val specId = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_SPEC_ID) ?: return
-        val title = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_TITLE) ?: "Niku Reminder"
-        val body = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_BODY) ?: ""
-        val publicTitle = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_PUBLIC_TITLE) ?: "Academic Reminder"
-        val publicBody = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_PUBLIC_BODY) ?: "Open Niku to view details."
-        val route = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_DEEP_LINK_ROUTE) ?: "home"
-        val channelId = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_CHANNEL_ID) ?: CHANNEL_DEADLINES
-        val isImportant = intent.getBooleanExtra(ReminderBroadcastReceiver.EXTRA_IS_IMPORTANT, false)
-        val supportsSnooze = intent.getBooleanExtra(ReminderBroadcastReceiver.EXTRA_SUPPORTS_SNOOZE, false)
-        val taskId = intent.getStringExtra(ReminderBroadcastReceiver.EXTRA_TASK_ID)
-        val dueAtMillis = intent.getLongExtra(ReminderBroadcastReceiver.EXTRA_DUE_AT_MILLIS, -1L)
+        val specId = spec.id
+        val title = spec.title
+        val body = spec.body
+        val publicTitle = spec.publicTitle
+        val publicBody = spec.publicBody
+        val route = spec.deepLinkRoute
+        val channelId = channelForSpec(spec)
+        val isImportant = spec.isImportant
+        val supportsSnooze = spec.supportsSnooze
+        val taskId = spec.taskIds.firstOrNull()
+        val dueAtMillis = spec.dueAtMillis ?: -1L
         val hideSensitive = settings.hideSensitiveLockScreenDetails
 
         val notificationId = specId.hashCode()
@@ -242,6 +243,49 @@ object ReminderNotificationManager {
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     }
 
+    fun postAcademicUpdate(
+        context: Context,
+        spec: AcademicUpdateDeliverySpec,
+        settings: NotificationSettings
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val hideSensitive = settings.hideSensitiveLockScreenDetails || spec.hideSensitiveLockScreenDetails
+        val notificationId = ("update:${spec.notificationId}").hashCode()
+        val viewIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NOTIFICATION_ROUTE, spec.deepLinkRoute)
+        }
+        val viewPending = PendingIntent.getActivity(
+            context,
+            notificationId,
+            viewIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val publicNotification = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(spec.publicTitle)
+            .setContentText(spec.publicBody)
+            .setAutoCancel(true)
+            .build()
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(if (hideSensitive) spec.publicTitle else spec.title)
+            .setContentText(if (hideSensitive) spec.publicBody else spec.body)
+            .setPriority(if (spec.isImportant) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(
+                if (hideSensitive) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC
+            )
+            .setPublicVersion(publicNotification)
+            .setContentIntent(viewPending)
+            .setAutoCancel(true)
+
+        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    }
+
     private fun buildAlarmPendingIntent(
         context: Context,
         specId: String,
@@ -253,6 +297,9 @@ object ReminderNotificationManager {
             action = ReminderBroadcastReceiver.ACTION_FIRE_REMINDER
             putExtra(ReminderBroadcastReceiver.EXTRA_SPEC_ID, specId)
             if (spec != null) {
+                putExtra(ReminderBroadcastReceiver.EXTRA_SPEC_KIND, spec.kind.name)
+                putExtra(ReminderBroadcastReceiver.EXTRA_FIRE_AT_MILLIS, spec.fireAtMillis)
+                putStringArrayListExtra(ReminderBroadcastReceiver.EXTRA_TASK_IDS, ArrayList(spec.taskIds))
                 putExtra(ReminderBroadcastReceiver.EXTRA_TITLE, spec.title)
                 putExtra(ReminderBroadcastReceiver.EXTRA_BODY, spec.body)
                 putExtra(ReminderBroadcastReceiver.EXTRA_PUBLIC_TITLE, spec.publicTitle)

@@ -2,9 +2,88 @@
 import Foundation
 @preconcurrency import UserNotifications
 
+/// UNUserNotificationCenter-backed scheduling backend used by ReconciliationCoordinator.
+private final class UNUserNotificationCenterSchedulingBackend: NotificationSchedulingBackend, @unchecked Sendable {
+    private let center: UNUserNotificationCenter
+
+    init(center: UNUserNotificationCenter) {
+        self.center = center
+    }
+
+    func pendingNotificationIdentifiers() async -> [String] {
+        await center.pendingNotificationRequests().map(\.identifier)
+    }
+
+    func removePendingNotifications(withIdentifiers identifiers: [String]) async {
+        guard !identifiers.isEmpty else { return }
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func authorizationStatus() async -> NotificationAuthorizationState {
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined: return .notDetermined
+        case .denied: return .denied
+        case .authorized: return .authorized
+        case .provisional: return .provisional
+        case .ephemeral: return .authorized
+        @unknown default: return .unavailable
+        }
+    }
+
+    func addNotification(_ request: PlannedNotificationRequest, hideSensitiveLockScreenDetails: Bool) async {
+        let content = UNMutableNotificationContent()
+        let visible = ReminderEngine.lockScreenContent(for: request, hideSensitive: hideSensitiveLockScreenDetails)
+        content.title = visible.title
+        content.body = visible.body
+        content.sound = .default
+        content.categoryIdentifier = request.categoryIdentifier
+        content.threadIdentifier = request.threadIdentifier
+        content.interruptionLevel = request.isImportant ? .timeSensitive : .active
+        var userInfo: [String: String] = [
+            "deepLink": request.deepLinkIdentifier
+        ]
+        if let taskId = request.taskIds.first, request.taskIds.count == 1 {
+            userInfo["taskId"] = taskId
+        }
+        content.userInfo = userInfo
+
+        let components = Calendar.current.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second],
+            from: request.fireDate
+        )
+        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+        let unRequest = UNNotificationRequest(identifier: request.id, content: content, trigger: trigger)
+        try? await center.add(unRequest)
+    }
+
+    func addAcademicUpdateNotification(_ update: AcademicUpdateNotificationRequest, hideSensitiveLockScreenDetails: Bool) async {
+        let content = UNMutableNotificationContent()
+        let visible = ReminderEngine.lockScreenContent(for: update, hideSensitive: hideSensitiveLockScreenDetails)
+        content.title = visible.title
+        content.body = visible.body
+        content.sound = .default
+        content.categoryIdentifier = update.categoryIdentifier
+        content.threadIdentifier = update.threadIdentifier
+        content.interruptionLevel = update.isImportant ? .timeSensitive : .active
+        content.userInfo = [
+            "deepLink": update.deepLinkIdentifier,
+            "updateId": update.updateId
+        ]
+
+        let unRequest = UNNotificationRequest(identifier: update.id, content: content, trigger: nil)
+        try? await center.add(unRequest)
+    }
+
+    func setBadgeCount(_ count: Int) async {
+        try? await center.setBadgeCount(max(0, count))
+    }
+}
+
 /// iOS UNUserNotificationCenter adapter implementing categories, actions, Lock Screen privacy, and delegate routing.
 public final class UNUserNotificationCenterAdapter: NSObject, NotificationCenterClient, UNUserNotificationCenterDelegate, @unchecked Sendable {
     private let center: UNUserNotificationCenter
+    private let coordinator: ReconciliationCoordinator
     private let onOpenDeepLink: @MainActor @Sendable (String) -> Void
     private let onSnoozeTask: @MainActor @Sendable (String, Int) -> Void
 
@@ -14,6 +93,9 @@ public final class UNUserNotificationCenterAdapter: NSObject, NotificationCenter
         onSnoozeTask: @escaping @MainActor @Sendable (String, Int) -> Void
     ) {
         self.center = center
+        self.coordinator = ReconciliationCoordinator(
+            backend: UNUserNotificationCenterSchedulingBackend(center: center)
+        )
         self.onOpenDeepLink = onOpenDeepLink
         self.onSnoozeTask = onSnoozeTask
         super.init()
@@ -72,7 +154,13 @@ public final class UNUserNotificationCenterAdapter: NSObject, NotificationCenter
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([deadlineCategory, summaryCategory, groupedCategory, classCategory])
+        let updateCategory = UNNotificationCategory(
+            identifier: ReminderEngine.CategoryID.academicUpdate,
+            actions: [viewAction, dismissAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([deadlineCategory, summaryCategory, groupedCategory, classCategory, updateCategory])
     }
 
     public func authorizationStatus() async -> NotificationAuthorizationState {
@@ -96,14 +184,7 @@ public final class UNUserNotificationCenterAdapter: NSObject, NotificationCenter
     }
 
     public func cancelAllManagedNotifications() async {
-        let pending = await center.pendingNotificationRequests()
-        let managedIds = pending
-            .map(\.identifier)
-            .filter { $0.hasPrefix(PlannedNotificationRequest.identifierPrefix) }
-        if !managedIds.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: managedIds)
-        }
-        try? await center.setBadgeCount(0)
+        await coordinator.cancelAllManagedNotifications()
     }
 
     public func reconcile(
@@ -111,48 +192,23 @@ public final class UNUserNotificationCenterAdapter: NSObject, NotificationCenter
         hideSensitiveLockScreenDetails: Bool,
         badgeCount: Int
     ) async {
-        let pending = await center.pendingNotificationRequests()
-        let existingManagedIds = pending
-            .map(\.identifier)
-            .filter { $0.hasPrefix(PlannedNotificationRequest.identifierPrefix) }
-        if !existingManagedIds.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: existingManagedIds)
-        }
+        await coordinator.reconcile(
+            requests: requests,
+            hideSensitiveLockScreenDetails: hideSensitiveLockScreenDetails,
+            badgeCount: badgeCount
+        )
+    }
 
-        let auth = await authorizationStatus()
-        if auth == .authorized || auth == .provisional {
-            for item in requests {
-                let content = UNMutableNotificationContent()
-                let visible = ReminderEngine.lockScreenContent(for: item, hideSensitive: hideSensitiveLockScreenDetails)
-                content.title = visible.title
-                content.body = visible.body
-                content.sound = .default
-                content.categoryIdentifier = item.categoryIdentifier
-                content.threadIdentifier = item.threadIdentifier
-                if item.isImportant {
-                    content.interruptionLevel = .timeSensitive
-                } else {
-                    content.interruptionLevel = .active
-                }
-                var userInfo: [String: String] = [
-                    "deepLink": item.deepLinkIdentifier
-                ]
-                if let taskId = item.taskIds.first, item.taskIds.count == 1 {
-                    userInfo["taskId"] = taskId
-                }
-                content.userInfo = userInfo
-
-                let components = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute, .second],
-                    from: item.fireDate
-                )
-                let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-                let request = UNNotificationRequest(identifier: item.id, content: content, trigger: trigger)
-                try? await center.add(request)
-            }
-        }
-
-        try? await center.setBadgeCount(max(0, badgeCount))
+    public func deliverAcademicUpdates(
+        _ updates: [AcademicUpdateNotificationRequest],
+        hideSensitiveLockScreenDetails: Bool,
+        badgeCount: Int
+    ) async {
+        await coordinator.deliverAcademicUpdates(
+            updates,
+            hideSensitiveLockScreenDetails: hideSensitiveLockScreenDetails,
+            badgeCount: badgeCount
+        )
     }
 
     // MARK: - UNUserNotificationCenterDelegate

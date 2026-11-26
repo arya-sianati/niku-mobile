@@ -118,7 +118,9 @@ data class PersistedAppState(
     val taskReminderOverrides: Map<String, TaskReminderOverride> = emptyMap(),
     val courseNotificationPreferences: Map<String, CourseNotificationPreference> = emptyMap(),
     val snoozedReminders: List<SnoozedReminderRecord> = emptyList(),
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val deliveredUpdateIds: Set<String> = emptySet(),
+    val deliveredUpdateIdsInitialized: Boolean = false
 ) {
     val showCompletedInTodo: Boolean get() = showCompletedInPlanner
 }

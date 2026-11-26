@@ -1346,7 +1346,7 @@ public struct AcademicSnapshot: Equatable, Sendable {
     public let gradeItems: [GradeItem]
     public let classSessions: [ClassSession]
     public let externalEvents: [ExternalEvent]
-    public let notifications: [NotificationItem]
+    public var notifications: [NotificationItem]
     public let moreDataByCourseId: [String: CourseMoreData]
 
     public init(

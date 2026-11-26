@@ -62,6 +62,58 @@ public struct PlannedNotificationRequest: Identifiable, Equatable, Hashable, Sen
     }
 }
 
+public struct AcademicUpdateNotificationRequest: Identifiable, Equatable, Hashable, Sendable {
+    public static let identifierPrefix = "niku-update-"
+
+    public let id: String
+    public let updateId: String
+    public let title: String
+    public let body: String
+    public let redactedTitle: String
+    public let redactedBody: String
+    public let isImportant: Bool
+    public let categoryIdentifier: String
+    public let deepLinkIdentifier: String
+    public let threadIdentifier: String
+    public let courseId: String
+
+    public init(
+        id: String,
+        updateId: String,
+        title: String,
+        body: String,
+        redactedTitle: String,
+        redactedBody: String,
+        isImportant: Bool,
+        categoryIdentifier: String,
+        deepLinkIdentifier: String,
+        threadIdentifier: String,
+        courseId: String
+    ) {
+        self.id = id
+        self.updateId = updateId
+        self.title = title
+        self.body = body
+        self.redactedTitle = redactedTitle
+        self.redactedBody = redactedBody
+        self.isImportant = isImportant
+        self.categoryIdentifier = categoryIdentifier
+        self.deepLinkIdentifier = deepLinkIdentifier
+        self.threadIdentifier = threadIdentifier
+        self.courseId = courseId
+    }
+}
+
+public struct ReminderReconciliationPlan: Equatable, Sendable {
+    public let requests: [PlannedNotificationRequest]
+    public let validSnoozes: [SnoozedReminderRecord]
+
+    public init(requests: [PlannedNotificationRequest], validSnoozes: [SnoozedReminderRecord]) {
+        self.requests = requests
+        self.validSnoozes = validSnoozes
+    }
+}
+
 public enum SnoozeValidationResult: Equatable, Sendable {
     case scheduled(SnoozedReminderRecord)
     case rejected(reason: String)
@@ -70,9 +122,163 @@ public enum SnoozeValidationResult: Equatable, Sendable {
 /// Platform-agnostic client interface for synchronizing planned local notifications with the OS.
 public protocol NotificationCenterClient: Sendable {
     func reconcile(requests: [PlannedNotificationRequest], hideSensitiveLockScreenDetails: Bool, badgeCount: Int) async
+    func deliverAcademicUpdates(_ updates: [AcademicUpdateNotificationRequest], hideSensitiveLockScreenDetails: Bool, badgeCount: Int) async
     func cancelAllManagedNotifications() async
     func authorizationStatus() async -> NotificationAuthorizationState
     func requestAuthorization() async -> Bool
+}
+
+/// Low-level async backend abstracted for deterministic unit testing of serialization and generation preemption.
+public protocol NotificationSchedulingBackend: Sendable {
+    func pendingNotificationIdentifiers() async -> [String]
+    func removePendingNotifications(withIdentifiers identifiers: [String]) async
+    func authorizationStatus() async -> NotificationAuthorizationState
+    func addNotification(_ request: PlannedNotificationRequest, hideSensitiveLockScreenDetails: Bool) async
+    func addAcademicUpdateNotification(_ update: AcademicUpdateNotificationRequest, hideSensitiveLockScreenDetails: Bool) async
+    func setBadgeCount(_ count: Int) async
+}
+
+/// Serializes all notification reconciliation/cancellation/update-delivery operations and enforces latest-generation preemption.
+public actor ReconciliationCoordinator {
+    private let backend: any NotificationSchedulingBackend
+    private var latestGeneration: UInt64 = 0
+    private var cancelGeneration: UInt64 = 0
+    private var tailTask: Task<Void, Never>?
+
+    public init(backend: any NotificationSchedulingBackend) {
+        self.backend = backend
+    }
+
+    public var currentGeneration: UInt64 {
+        latestGeneration
+    }
+
+    public func reconcile(
+        requests: [PlannedNotificationRequest],
+        hideSensitiveLockScreenDetails: Bool,
+        badgeCount: Int
+    ) async {
+        latestGeneration &+= 1
+        let generation = latestGeneration
+        let previous = tailTask
+        let task = Task {
+            _ = await previous?.value
+            await self.performReconcile(
+                generation: generation,
+                requests: requests,
+                hideSensitiveLockScreenDetails: hideSensitiveLockScreenDetails,
+                badgeCount: badgeCount
+            )
+        }
+        tailTask = task
+        await task.value
+    }
+
+    public func cancelAllManagedNotifications() async {
+        latestGeneration &+= 1
+        cancelGeneration &+= 1
+        let generation = latestGeneration
+        let previous = tailTask
+        let task = Task {
+            _ = await previous?.value
+            await self.performCancelAll(generation: generation)
+        }
+        tailTask = task
+        await task.value
+    }
+
+    public func deliverAcademicUpdates(
+        _ updates: [AcademicUpdateNotificationRequest],
+        hideSensitiveLockScreenDetails: Bool,
+        badgeCount: Int
+    ) async {
+        let capturedCancelGen = cancelGeneration
+        let previous = tailTask
+        let task = Task {
+            _ = await previous?.value
+            await self.performDeliverAcademicUpdates(
+                cancelGen: capturedCancelGen,
+                updates: updates,
+                hideSensitiveLockScreenDetails: hideSensitiveLockScreenDetails,
+                badgeCount: badgeCount
+            )
+        }
+        tailTask = task
+        await task.value
+    }
+
+    private func performReconcile(
+        generation: UInt64,
+        requests: [PlannedNotificationRequest],
+        hideSensitiveLockScreenDetails: Bool,
+        badgeCount: Int
+    ) async {
+        guard generation == latestGeneration else { return }
+
+        let pendingIds = await backend.pendingNotificationIdentifiers()
+        guard generation == latestGeneration else { return }
+
+        let existingManagedIds = pendingIds.filter { $0.hasPrefix(PlannedNotificationRequest.identifierPrefix) }
+        if !existingManagedIds.isEmpty {
+            await backend.removePendingNotifications(withIdentifiers: existingManagedIds)
+            guard generation == latestGeneration else { return }
+        }
+
+        let auth = await backend.authorizationStatus()
+        guard generation == latestGeneration else { return }
+
+        if auth == .authorized || auth == .provisional {
+            for item in requests {
+                guard generation == latestGeneration else { return }
+                await backend.addNotification(item, hideSensitiveLockScreenDetails: hideSensitiveLockScreenDetails)
+                guard generation == latestGeneration else { return }
+            }
+        }
+
+        guard generation == latestGeneration else { return }
+        await backend.setBadgeCount(max(0, badgeCount))
+    }
+
+    private func performCancelAll(generation: UInt64) async {
+        guard generation == latestGeneration else { return }
+
+        let pendingIds = await backend.pendingNotificationIdentifiers()
+        guard generation == latestGeneration else { return }
+
+        let managedIds = pendingIds.filter { $0.hasPrefix(PlannedNotificationRequest.identifierPrefix) }
+        if !managedIds.isEmpty {
+            await backend.removePendingNotifications(withIdentifiers: managedIds)
+            guard generation == latestGeneration else { return }
+        }
+
+        await backend.setBadgeCount(0)
+    }
+
+    private func performDeliverAcademicUpdates(
+        cancelGen: UInt64,
+        updates: [AcademicUpdateNotificationRequest],
+        hideSensitiveLockScreenDetails: Bool,
+        badgeCount: Int
+    ) async {
+        guard cancelGen == cancelGeneration else { return }
+
+        let auth = await backend.authorizationStatus()
+        guard cancelGen == cancelGeneration else { return }
+
+        if auth == .authorized || auth == .provisional {
+            for update in updates {
+                guard cancelGen == cancelGeneration else { return }
+                await backend.addAcademicUpdateNotification(
+                    update,
+                    hideSensitiveLockScreenDetails: hideSensitiveLockScreenDetails
+                )
+                guard cancelGen == cancelGeneration else { return }
+            }
+        }
+
+        guard cancelGen == cancelGeneration else { return }
+        await backend.setBadgeCount(max(0, badgeCount))
+    }
 }
 
 public enum NotificationAuthorizationState: String, Equatable, Sendable {
@@ -96,12 +302,14 @@ public enum NotificationAuthorizationState: String, Equatable, Sendable {
 /// Pure Foundation reminder planner & reconciliation engine (Linux-testable, zero UIKit/UserNotifications imports).
 public enum ReminderEngine {
     public static let maxPendingRequests = 60
+    public static let dailySummaryHorizonDays = 14
 
     public enum CategoryID {
         public static let deadline = "NIKU_DEADLINE_REMINDER"
         public static let summary = "NIKU_MORNING_SUMMARY"
         public static let grouped = "NIKU_GROUPED_DEADLINE"
         public static let classSession = "NIKU_CLASS_REMINDER"
+        public static let academicUpdate = "NIKU_ACADEMIC_UPDATE"
     }
 
     public enum ActionID {
@@ -190,8 +398,8 @@ public enum ReminderEngine {
         return "\(minutes)m"
     }
 
-    /// Plans all deterministic notifications for the current snapshot, persisted state, clock, and calendar/timezone.
-    public static func planNotifications(
+    /// Plans all deterministic notifications and returns revalidated snoozes for persisted-state pruning.
+    public static func planAndRevalidate(
         tasks: [PlannerTaskItem],
         classSessions: [ClassSession] = [],
         coursesById: [String: Course] = [:],
@@ -199,22 +407,32 @@ public enum ReminderEngine {
         now: Date,
         calendar: Calendar,
         timeZone: TimeZone? = nil
-    ) -> [PlannedNotificationRequest] {
+    ) -> ReminderReconciliationPlan {
         let cal = effectiveCalendar(calendar: calendar, timeZone: timeZone)
         let settings = persistedState.notificationSettings
-        guard settings.masterEnabled else { return [] }
+        let validSnoozes = revalidateSnoozes(
+            persistedState.snoozedReminders,
+            tasks: tasks,
+            persistedState: persistedState,
+            now: now,
+            calendar: cal
+        )
+        guard settings.masterEnabled else {
+            return ReminderReconciliationPlan(requests: [], validSnoozes: validSnoozes)
+        }
 
-        var requests: [PlannedNotificationRequest] = []
+        var primaryRequests: [PlannedNotificationRequest] = []
 
-        // 1. Morning Academic Summary
-        if settings.morningSummaryEnabled,
-           let summaryRequest = planMorningSummary(
-               tasks: tasks,
-               persistedState: persistedState,
-               now: now,
-               calendar: cal
-           ) {
-            requests.append(summaryRequest)
+        // 1. Morning Academic Summary (bounded 14-day horizon)
+        if settings.morningSummaryEnabled {
+            let summaryRequests = planMorningSummaries(
+                tasks: tasks,
+                persistedState: persistedState,
+                now: now,
+                calendar: cal,
+                horizonDays: dailySummaryHorizonDays
+            )
+            primaryRequests.append(contentsOf: summaryRequests)
         }
 
         // 2. Academic & Personal Deadline Reminders (with optional grouping)
@@ -225,24 +443,15 @@ public enum ReminderEngine {
                 now: now,
                 calendar: cal
             )
-            requests.append(contentsOf: deadlineRequests)
+            primaryRequests.append(contentsOf: deadlineRequests)
         }
 
-        // 3. Snoozed Reminders
+        // 3. Revalidated Snoozed Reminders
         let tasksById = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
-        for snooze in persistedState.snoozedReminders {
-            guard snooze.fireAt > now,
-                  snooze.fireAt < snooze.dueAt,
-                  let task = tasksById[snooze.taskId],
-                  !task.isCompletedForPlanner,
-                  !isTaskMuted(task: task, persistedState: persistedState) else {
-                continue
-            }
-            if settings.quietHoursEnabled && isInQuietHours(snooze.fireAt, settings: settings, calendar: cal) {
-                continue
-            }
+        for snooze in validSnoozes {
+            guard let task = tasksById[snooze.taskId] else { continue }
             let prefix = task.courseCode.isEmpty ? "Personal" : task.courseCode
-            requests.append(
+            primaryRequests.append(
                 PlannedNotificationRequest(
                     id: "\(PlannedNotificationRequest.identifierPrefix)snooze-\(snooze.id)",
                     kind: .snoozedReminder(snoozeId: snooze.id, taskId: task.id),
@@ -262,7 +471,8 @@ public enum ReminderEngine {
             )
         }
 
-        // 4. Optional Class Reminders (disabled by default)
+        // 4. Optional Class Reminders (secondary priority so class reminders never starve deadlines or summaries)
+        var classRequests: [PlannedNotificationRequest] = []
         if settings.classRemindersEnabled && settings.classReminderOffsetMinutes > 0 {
             let offsetSeconds = TimeInterval(settings.classReminderOffsetMinutes * 60)
             for session in classSessions {
@@ -285,7 +495,7 @@ public enum ReminderEngine {
                 }
                 guard fireDate > now else { continue }
                 let courseCode = coursesById[session.courseId]?.code ?? session.courseId.uppercased()
-                requests.append(
+                classRequests.append(
                     PlannedNotificationRequest(
                         id: "\(PlannedNotificationRequest.identifierPrefix)class-\(session.id)",
                         kind: .classReminder(sessionId: session.id, courseId: session.courseId),
@@ -307,25 +517,85 @@ public enum ReminderEngine {
             }
         }
 
-        // Sort chronologically & cap under iOS 64-notification limit
-        requests.sort { lhs, rhs in
+        let sortByFireDate: (PlannedNotificationRequest, PlannedNotificationRequest) -> Bool = { lhs, rhs in
             if lhs.fireDate != rhs.fireDate {
                 return lhs.fireDate < rhs.fireDate
             }
             return lhs.id < rhs.id
         }
-        if requests.count > maxPendingRequests {
-            return Array(requests.prefix(maxPendingRequests))
+
+        primaryRequests.sort(by: sortByFireDate)
+        var combined: [PlannedNotificationRequest]
+        if primaryRequests.count >= maxPendingRequests {
+            combined = Array(primaryRequests.prefix(maxPendingRequests))
+        } else {
+            classRequests.sort(by: sortByFireDate)
+            let remaining = maxPendingRequests - primaryRequests.count
+            combined = primaryRequests + Array(classRequests.prefix(remaining))
+            combined.sort(by: sortByFireDate)
         }
-        return requests
+
+        return ReminderReconciliationPlan(requests: combined, validSnoozes: validSnoozes)
     }
 
-    private static func planMorningSummary(
+    /// Plans all deterministic notifications for the current snapshot, persisted state, clock, and calendar/timezone.
+    public static func planNotifications(
+        tasks: [PlannerTaskItem],
+        classSessions: [ClassSession] = [],
+        coursesById: [String: Course] = [:],
+        persistedState: NikuPersistedState,
+        now: Date,
+        calendar: Calendar,
+        timeZone: TimeZone? = nil
+    ) -> [PlannedNotificationRequest] {
+        planAndRevalidate(
+            tasks: tasks,
+            classSessions: classSessions,
+            coursesById: coursesById,
+            persistedState: persistedState,
+            now: now,
+            calendar: calendar,
+            timeZone: timeZone
+        ).requests
+    }
+
+    /// Revalidates persisted snoozes against current tasks, deadlines, mute preferences, quiet hours, and settings.
+    public static func revalidateSnoozes(
+        _ snoozes: [SnoozedReminderRecord],
         tasks: [PlannerTaskItem],
         persistedState: NikuPersistedState,
         now: Date,
-        calendar: Calendar
-    ) -> PlannedNotificationRequest? {
+        calendar: Calendar,
+        timeZone: TimeZone? = nil
+    ) -> [SnoozedReminderRecord] {
+        let cal = effectiveCalendar(calendar: calendar, timeZone: timeZone)
+        let settings = persistedState.notificationSettings
+        guard settings.masterEnabled, settings.deadlineRemindersEnabled else {
+            return []
+        }
+        let tasksById = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        return snoozes.filter { snooze in
+            guard snooze.fireAt > now,
+                  let task = tasksById[snooze.taskId],
+                  !task.isCompletedForPlanner,
+                  snooze.fireAt < task.dueDate,
+                  !isTaskMuted(task: task, persistedState: persistedState) else {
+                return false
+            }
+            if settings.quietHoursEnabled && isInQuietHours(snooze.fireAt, settings: settings, calendar: cal) {
+                return false
+            }
+            return true
+        }
+    }
+
+    private static func planMorningSummaries(
+        tasks: [PlannerTaskItem],
+        persistedState: NikuPersistedState,
+        now: Date,
+        calendar: Calendar,
+        horizonDays: Int
+    ) -> [PlannedNotificationRequest] {
         let settings = persistedState.notificationSettings
         let todayStart = calendar.startOfDay(for: now)
         guard let todayTarget = calendar.date(
@@ -334,83 +604,86 @@ public enum ReminderEngine {
             second: 0,
             of: todayStart
         ) else {
-            return nil
+            return []
         }
-        let fireDate: Date
-        if todayTarget > now {
-            fireDate = todayTarget
-        } else {
-            guard let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart),
-                  let tomorrowTarget = calendar.date(
+        let startOffset = todayTarget > now ? 0 : 1
+        var results: [PlannedNotificationRequest] = []
+
+        for offset in startOffset..<(startOffset + horizonDays) {
+            guard let dayStart = calendar.date(byAdding: .day, value: offset, to: todayStart),
+                  let fireDate = calendar.date(
                       bySettingHour: settings.morningSummaryHour,
                       minute: settings.morningSummaryMinute,
                       second: 0,
-                      of: tomorrowStart
-                  ) else {
-                return nil
+                      of: dayStart
+                  ),
+                  fireDate > now else {
+                continue
             }
-            fireDate = tomorrowTarget
-        }
 
-        let summaryDayStart = calendar.startOfDay(for: fireDate)
-        guard let summaryDayEnd = calendar.date(byAdding: .day, value: 1, to: summaryDayStart),
-              let sevenDayCutoff = calendar.date(byAdding: .day, value: 8, to: summaryDayStart) else {
-            return nil
-        }
-
-        var overdueCount = 0
-        var dueTodayCount = 0
-        var dueNext7DaysCount = 0
-
-        for task in tasks {
-            guard !task.isCompletedForPlanner else { continue }
-            guard !isTaskMuted(task: task, persistedState: persistedState) else { continue }
-
-            if task.dueDate < fireDate {
-                overdueCount += 1
-            } else if task.dueDate >= summaryDayStart && task.dueDate < summaryDayEnd {
-                dueTodayCount += 1
-            } else if task.dueDate >= summaryDayEnd && task.dueDate < sevenDayCutoff {
-                dueNext7DaysCount += 1
+            let summaryDayStart = calendar.startOfDay(for: fireDate)
+            guard let summaryDayEnd = calendar.date(byAdding: .day, value: 1, to: summaryDayStart),
+                  let sevenDayCutoff = calendar.date(byAdding: .day, value: 8, to: summaryDayStart) else {
+                continue
             }
-        }
 
-        let totalCount = overdueCount + dueTodayCount + dueNext7DaysCount
-        guard totalCount > 0 else { return nil }
+            var overdueCount = 0
+            var dueTodayCount = 0
+            var dueNext7DaysCount = 0
 
-        var parts: [String] = []
-        if overdueCount > 0 {
-            parts.append("\(overdueCount) overdue")
-        }
-        if dueTodayCount > 0 {
-            parts.append("\(dueTodayCount) due today")
-        }
-        if dueNext7DaysCount > 0 {
-            parts.append("\(dueNext7DaysCount) due this week")
-        }
-        let body = parts.joined(separator: " • ")
+            for task in tasks {
+                guard !task.isCompletedForPlanner else { continue }
+                guard !isTaskMuted(task: task, persistedState: persistedState) else { continue }
 
-        let dayKey = Int(summaryDayStart.timeIntervalSince1970)
-        return PlannedNotificationRequest(
-            id: "\(PlannedNotificationRequest.identifierPrefix)summary-\(dayKey)",
-            kind: .morningSummary(
-                overdueCount: overdueCount,
-                dueTodayCount: dueTodayCount,
-                dueNext7DaysCount: dueNext7DaysCount
-            ),
-            title: "Morning Academic Summary",
-            body: body,
-            redactedTitle: "Morning Academic Summary",
-            redactedBody: "\(totalCount) unfinished \(totalCount == 1 ? "activity" : "activities") need attention.",
-            fireDate: fireDate,
-            dueDate: nil,
-            isImportant: overdueCount > 0 || dueTodayCount > 0,
-            categoryIdentifier: CategoryID.summary,
-            deepLinkIdentifier: "niku://planner",
-            threadIdentifier: "morning-summary",
-            courseId: nil,
-            taskIds: []
-        )
+                if task.dueDate < fireDate {
+                    overdueCount += 1
+                } else if task.dueDate >= summaryDayStart && task.dueDate < summaryDayEnd {
+                    dueTodayCount += 1
+                } else if task.dueDate >= summaryDayEnd && task.dueDate < sevenDayCutoff {
+                    dueNext7DaysCount += 1
+                }
+            }
+
+            let totalCount = overdueCount + dueTodayCount + dueNext7DaysCount
+            guard totalCount > 0 else { continue }
+
+            var parts: [String] = []
+            if overdueCount > 0 {
+                parts.append("\(overdueCount) overdue")
+            }
+            if dueTodayCount > 0 {
+                parts.append("\(dueTodayCount) due today")
+            }
+            if dueNext7DaysCount > 0 {
+                parts.append("\(dueNext7DaysCount) due this week")
+            }
+            let body = parts.joined(separator: " • ")
+
+            let dayKey = Int(summaryDayStart.timeIntervalSince1970)
+            results.append(
+                PlannedNotificationRequest(
+                    id: "\(PlannedNotificationRequest.identifierPrefix)summary-\(dayKey)",
+                    kind: .morningSummary(
+                        overdueCount: overdueCount,
+                        dueTodayCount: dueTodayCount,
+                        dueNext7DaysCount: dueNext7DaysCount
+                    ),
+                    title: "Morning Academic Summary",
+                    body: body,
+                    redactedTitle: "Morning Academic Summary",
+                    redactedBody: "\(totalCount) unfinished \(totalCount == 1 ? "activity" : "activities") need attention.",
+                    fireDate: fireDate,
+                    dueDate: nil,
+                    isImportant: overdueCount > 0 || dueTodayCount > 0,
+                    categoryIdentifier: CategoryID.summary,
+                    deepLinkIdentifier: "niku://planner",
+                    threadIdentifier: "morning-summary",
+                    courseId: nil,
+                    taskIds: []
+                )
+            )
+        }
+        return results
     }
 
     private struct CandidateDeadlineReminder {
@@ -627,11 +900,82 @@ public enum ReminderEngine {
         }
     }
 
+    public static func planAcademicUpdateDeliveries(
+        notifications: [NotificationItem],
+        deliveredUpdateIds: Set<String>,
+        persistedState: NikuPersistedState,
+        now: Date,
+        calendar: Calendar,
+        timeZone: TimeZone? = nil
+    ) -> (requests: [AcademicUpdateNotificationRequest], newlySeenIds: Set<String>) {
+        let unseen = notifications.filter { !deliveredUpdateIds.contains($0.id) }
+        guard !unseen.isEmpty else { return ([], []) }
+
+        let newlySeenIds = Set(unseen.map(\.id))
+        let cal = effectiveCalendar(calendar: calendar, timeZone: timeZone)
+        let settings = persistedState.notificationSettings
+
+        guard settings.masterEnabled else {
+            return ([], newlySeenIds)
+        }
+        if settings.quietHoursEnabled && isInQuietHours(now, settings: settings, calendar: cal) {
+            return ([], newlySeenIds)
+        }
+
+        let eligible = filteredAcademicUpdates(
+            notifications: unseen,
+            settings: settings,
+            coursePrefs: persistedState.courseNotificationPreferences
+        ).sorted { lhs, rhs in
+            if lhs.timestamp != rhs.timestamp {
+                return lhs.timestamp < rhs.timestamp
+            }
+            return lhs.id < rhs.id
+        }
+
+        let requests = eligible.map { item in
+            AcademicUpdateNotificationRequest(
+                id: "\(AcademicUpdateNotificationRequest.identifierPrefix)\(item.id)",
+                updateId: item.id,
+                title: item.title,
+                body: item.message,
+                redactedTitle: "New Academic Update",
+                redactedBody: "Open Niku Updates to view details.",
+                isImportant: item.isImportant,
+                categoryIdentifier: CategoryID.academicUpdate,
+                deepLinkIdentifier: updateDeepLink(for: item.target),
+                threadIdentifier: "update-\(item.courseId)",
+                courseId: item.courseId
+            )
+        }
+        return (requests, newlySeenIds)
+    }
+
     public static func lockScreenContent(
         for request: PlannedNotificationRequest,
         hideSensitive: Bool
     ) -> (title: String, body: String) {
         hideSensitive ? (request.redactedTitle, request.redactedBody) : (request.title, request.body)
+    }
+
+    public static func lockScreenContent(
+        for update: AcademicUpdateNotificationRequest,
+        hideSensitive: Bool
+    ) -> (title: String, body: String) {
+        hideSensitive ? (update.redactedTitle, update.redactedBody) : (update.title, update.body)
+    }
+
+    private static func updateDeepLink(for target: NotificationTarget) -> String {
+        switch target {
+        case .courseOverview(let courseId), .courseGrades(let courseId, _), .announcement(let courseId, _):
+            return "course:\(courseId)"
+        case .activity(_, let activityId):
+            return "activity:\(activityId)"
+        case .discussion(let courseId, let topicId, _):
+            return "discussion:\(courseId):\(topicId)"
+        case .contentItem(let courseId, let contentItemId):
+            return "content:\(courseId):\(contentItemId)"
+        }
     }
 
     private static func isTaskMuted(task: PlannerTaskItem, persistedState: NikuPersistedState) -> Bool {

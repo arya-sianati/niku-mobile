@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.niku.app.data.AcademicDataProvider
 import com.niku.app.data.AcademicSnapshot
+import com.niku.app.data.AcademicUpdateDeliverySpec
 import com.niku.app.data.BrightspaceDropboxService
 import com.niku.app.data.DemoBrightspaceDropboxService
 import com.niku.app.data.DropboxSubmissionRequest
@@ -201,7 +202,8 @@ class NikuStateHolder(
     onViewerSessionRemoved: (String) -> Unit = {},
     pdfIndexStorageFile: File? = null,
     private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null,
-    private val onRemindersReconciled: ((ReconciledReminderSchedule) -> Unit)? = null
+    private val onRemindersReconciled: ((ReconciledReminderSchedule) -> Unit)? = null,
+    private val onAcademicUpdatesToDeliver: ((List<AcademicUpdateDeliverySpec>) -> Unit)? = null
 ) {
     var timeZone: TimeZone = timeZone
         private set
@@ -331,6 +333,20 @@ class NikuStateHolder(
                 replyTargetAuthor = draft.replyTargetAuthor
             )
             viewerManager.registerDiscussionDraft(item)
+        }
+        // Cleanly migrate historical update catalog without replaying notifications
+        if (!persisted.deliveredUpdateIdsInitialized) {
+            persisted = persisted.copy(
+                deliveredUpdateIds = persisted.deliveredUpdateIds + snapshot.notifications.map { it.id },
+                deliveredUpdateIdsInitialized = true
+            )
+        }
+        // Revalidate any persisted snoozes on launch
+        if (persisted.snoozedReminders.isNotEmpty()) {
+            val pruned = pruneSnoozesForState(snapshot, persisted)
+            if (pruned != persisted.snoozedReminders) {
+                persisted = persisted.copy(snoozedReminders = pruned)
+            }
         }
     }
 
@@ -2260,7 +2276,13 @@ class NikuStateHolder(
 
     fun updateTimeZone(newTimeZone: TimeZone) {
         timeZone = newTimeZone
+        pruneInvalidSnoozesIfNeeded()
         onRemindersReconciled?.invoke(reconcileReminders())
+    }
+
+    fun simulateIncomingAcademicUpdate(notification: AcademicNotification) {
+        val nextNotifications = listOf(notification) + snapshot.notifications.filterNot { it.id == notification.id }
+        updateSnapshot(snapshot.copy(notifications = nextNotifications))
     }
 
     fun reconcileReminders(): ReconciledReminderSchedule {
@@ -2918,11 +2940,65 @@ class NikuStateHolder(
         return null
     }
 
+    private fun pruneSnoozesForState(
+        targetSnapshot: AcademicSnapshot,
+        targetPersisted: PersistedAppState
+    ): List<com.niku.app.model.SnoozedReminderRecord> {
+        if (targetPersisted.snoozedReminders.isEmpty()) return emptyList()
+        val allTasks = targetSnapshot.tasks + targetPersisted.personalTasks
+        return ReminderScheduler.pruneInvalidSnoozes(
+            snoozedReminders = targetPersisted.snoozedReminders,
+            tasks = allTasks,
+            settings = targetPersisted.notificationSettings,
+            nowMillis = nowMillis(),
+            isTaskCompleted = { task ->
+                task.id in targetPersisted.manualCompletedTaskIds ||
+                    (targetPersisted.taskSubmissions[task.id]?.status ?: task.brightspaceStatus).isSubmittedOrGraded
+            },
+            taskOverrides = targetPersisted.taskReminderOverrides,
+            coursePreferences = targetPersisted.courseNotificationPreferences,
+            timeZone = timeZone
+        )
+    }
+
+    private fun pruneInvalidSnoozesIfNeeded() {
+        if (persisted.snoozedReminders.isEmpty()) return
+        val pruned = pruneSnoozesForState(snapshot, persisted)
+        if (pruned != persisted.snoozedReminders) {
+            updatePersisted { copy(snoozedReminders = pruned) }
+        }
+    }
+
     fun updateSnapshot(nextSnapshot: AcademicSnapshot) {
         snapshot = nextSnapshot
         invalidateTaskDataCaches()
         spotlightSyncVersion++
         recomputeSearchIfActive()
+        pruneInvalidSnoozesIfNeeded()
+
+        val updatePlan = ReminderScheduler.evaluateNewAcademicUpdates(
+            notifications = nextSnapshot.notifications,
+            deliveredUpdateIds = persisted.deliveredUpdateIds,
+            deliveredUpdateIdsInitialized = persisted.deliveredUpdateIdsInitialized,
+            settings = persisted.notificationSettings,
+            coursePreferences = persisted.courseNotificationPreferences,
+            nowMillis = nowMillis(),
+            timeZone = timeZone
+        )
+        if (updatePlan.deliveredUpdateIds != persisted.deliveredUpdateIds ||
+            updatePlan.initialized != persisted.deliveredUpdateIdsInitialized
+        ) {
+            updatePersisted {
+                copy(
+                    deliveredUpdateIds = updatePlan.deliveredUpdateIds,
+                    deliveredUpdateIdsInitialized = updatePlan.initialized
+                )
+            }
+        }
+        if (updatePlan.deliveries.isNotEmpty()) {
+            onAcademicUpdatesToDeliver?.invoke(updatePlan.deliveries)
+        }
+
         onSpotlightSyncRequested?.invoke(nextSnapshot, persisted.spotlightIndexingEnabled)
         onRemindersReconciled?.invoke(reconcileReminders())
     }
@@ -2937,7 +3013,13 @@ class NikuStateHolder(
         synchronized(persistenceLock) {
             draftDebounceJob?.cancel()
             draftDebounceJob = null
-            val next = persisted.transform()
+            val rawNext = persisted.transform()
+            val prunedSnoozes = pruneSnoozesForState(snapshot, rawNext)
+            val next = if (prunedSnoozes != rawNext.snoozedReminders) {
+                rawNext.copy(snoozedReminders = prunedSnoozes)
+            } else {
+                rawNext
+            }
             persisted = next
             invalidateTaskDataCaches()
             spotlightSyncVersion++

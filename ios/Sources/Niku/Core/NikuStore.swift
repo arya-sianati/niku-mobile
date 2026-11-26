@@ -112,6 +112,7 @@ public final class NikuStore {
     private let persistence: any PersistenceBackend
     private let spotlightSyncCoordinator: SpotlightSyncCoordinator?
     private var notificationClient: (any NotificationCenterClient)?
+    private var reconcileGeneration: UInt64 = 0
     public let hapticService: HapticService
     public private(set) var lastPlannedNotifications: [PlannedNotificationRequest] = []
     public let diskCacheDirectoryURL: URL
@@ -174,6 +175,12 @@ public final class NikuStore {
             let defaultReadIds = Set(self.snapshot.notifications.filter(\.defaultRead).map(\.id))
             self.persistedState.readNotificationIds.formUnion(defaultReadIds)
             self.persistedState.hasSeededInitialNotifications = true
+            needsPersist = true
+        }
+        if !self.persistedState.hasSeededDeliveredUpdates {
+            let historicalUpdateIds = Set(self.snapshot.notifications.map(\.id))
+            self.persistedState.deliveredUpdateIds.formUnion(historicalUpdateIds)
+            self.persistedState.hasSeededDeliveredUpdates = true
             needsPersist = true
         }
         if !self.persistedState.hasSeededInitialContent {
@@ -239,6 +246,7 @@ public final class NikuStore {
                 performSearch()
             }
             syncSpotlightIndexIfEnabled()
+            processNewAcademicUpdates(now: newReferenceDate)
             reconcileReminders(now: newReferenceDate)
         }
     }
@@ -1442,18 +1450,32 @@ public final class NikuStore {
     @discardableResult
     public func reconcileReminders(now: Date? = nil) -> [PlannedNotificationRequest] {
         let effectiveNow = now ?? referenceDate
-        let prunedSnoozes = persistedState.snoozedReminders.filter { $0.fireAt > effectiveNow && $0.fireAt < $0.dueAt }
-        if prunedSnoozes.count != persistedState.snoozedReminders.count {
-            persistedState.snoozedReminders = prunedSnoozes
+        let tasks = allPlannerTasks(includeArchivedTerms: false)
+        let coursesById = Dictionary(uniqueKeysWithValues: snapshot.courses.map { ($0.id, $0) })
+        let plan = ReminderEngine.planAndRevalidate(
+            tasks: tasks,
+            classSessions: snapshot.classSessions,
+            coursesById: coursesById,
+            persistedState: persistedState,
+            now: effectiveNow,
+            calendar: calendar
+        )
+        if plan.validSnoozes != persistedState.snoozedReminders {
+            persistedState.snoozedReminders = plan.validSnoozes
+            persistImmediate()
         }
-        let planned = computePlannedNotifications(now: effectiveNow)
+        let planned = plan.requests
         lastPlannedNotifications = planned
+
+        reconcileGeneration &+= 1
+        let generation = reconcileGeneration
 
         if let client = notificationClient {
             let hideSensitive = persistedState.notificationSettings.hideSensitiveLockScreenDetails
             let masterEnabled = persistedState.notificationSettings.masterEnabled
             let badge = masterEnabled ? unreadNotificationsCount : 0
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
+                guard self?.reconcileGeneration == generation else { return }
                 if masterEnabled {
                     await client.reconcile(
                         requests: planned,
@@ -1466,6 +1488,44 @@ public final class NikuStore {
             }
         }
         return planned
+    }
+
+    /// Simulates receiving a new academic update (e.g., from a live push/refresh) and delivers a local notification if eligible.
+    public func receiveSyntheticAcademicUpdate(_ item: NotificationItem, now: Date? = nil) {
+        let effectiveNow = now ?? referenceDate
+        if !snapshot.notifications.contains(where: { $0.id == item.id }) {
+            snapshot.notifications.insert(item, at: 0)
+        }
+        searchRevision &+= 1
+        if searchSession.isActive {
+            performSearch()
+        }
+        processNewAcademicUpdates(now: effectiveNow)
+        reconcileReminders(now: effectiveNow)
+    }
+
+    private func processNewAcademicUpdates(now: Date) {
+        let evaluation = ReminderEngine.planAcademicUpdateDeliveries(
+            notifications: snapshot.notifications,
+            deliveredUpdateIds: persistedState.deliveredUpdateIds,
+            persistedState: persistedState,
+            now: now,
+            calendar: calendar
+        )
+        guard !evaluation.newlySeenIds.isEmpty else { return }
+        persistedState.deliveredUpdateIds.formUnion(evaluation.newlySeenIds)
+        persistImmediate()
+
+        guard !evaluation.requests.isEmpty, let client = notificationClient else { return }
+        let hideSensitive = persistedState.notificationSettings.hideSensitiveLockScreenDetails
+        let badge = persistedState.notificationSettings.masterEnabled ? unreadNotificationsCount : 0
+        Task { @MainActor in
+            await client.deliverAcademicUpdates(
+                evaluation.requests,
+                hideSensitiveLockScreenDetails: hideSensitive,
+                badgeCount: badge
+            )
+        }
     }
 
     public func attachNotificationClient(_ client: any NotificationCenterClient) {

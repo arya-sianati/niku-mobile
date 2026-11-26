@@ -55,6 +55,15 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
                 schedule = schedule,
                 settings = state.persisted.notificationSettings
             )
+        },
+        onAcademicUpdatesToDeliver = { deliveries ->
+            deliveries.forEach { delivery ->
+                ReminderNotificationManager.postAcademicUpdate(
+                    context = application,
+                    spec = delivery,
+                    settings = state.persisted.notificationSettings
+                )
+            }
         }
     )
 

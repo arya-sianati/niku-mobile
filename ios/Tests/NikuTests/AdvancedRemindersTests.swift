@@ -12,6 +12,7 @@ private final class RecordingHapticDriver: HapticFeedbackDriver {
 
 private actor MockNotificationCenterClient: NotificationCenterClient {
     var reconciledBatches: [[PlannedNotificationRequest]] = []
+    var deliveredUpdateBatches: [[AcademicUpdateNotificationRequest]] = []
     var cancelCount: Int = 0
     var lastHideSensitive: Bool?
     var lastBadgeCount: Int?
@@ -22,12 +23,96 @@ private actor MockNotificationCenterClient: NotificationCenterClient {
         lastBadgeCount = badgeCount
     }
 
+    func deliverAcademicUpdates(_ updates: [AcademicUpdateNotificationRequest], hideSensitiveLockScreenDetails: Bool, badgeCount: Int) async {
+        deliveredUpdateBatches.append(updates)
+        lastHideSensitive = hideSensitiveLockScreenDetails
+        lastBadgeCount = badgeCount
+    }
+
     func cancelAllManagedNotifications() async {
         cancelCount += 1
+        lastBadgeCount = 0
     }
 
     func authorizationStatus() async -> NotificationAuthorizationState { .authorized }
     func requestAuthorization() async -> Bool { true }
+}
+
+private actor ControllableSchedulingBackend: NotificationSchedulingBackend {
+    var pendingIds: Set<String> = []
+    var addedRequests: [PlannedNotificationRequest] = []
+    var addedUpdates: [AcademicUpdateNotificationRequest] = []
+    var lastBadgeCount: Int = -1
+    var addCallCount: Int = 0
+
+    private var pendingLookupContinuations: [CheckedContinuation<[String], Never>] = []
+    var shouldSuspendOnPendingLookup = false
+
+    func setSuspendOnPendingLookup(_ suspend: Bool) {
+        shouldSuspendOnPendingLookup = suspend
+    }
+
+    func resumeNextPendingLookup() {
+        guard !pendingLookupContinuations.isEmpty else { return }
+        let cont = pendingLookupContinuations.removeFirst()
+        cont.resume(returning: Array(pendingIds))
+    }
+
+    func waitForPendingLookupCount() async -> Int {
+        pendingLookupContinuations.count
+    }
+
+    func pendingNotificationIdentifiers() async -> [String] {
+        if shouldSuspendOnPendingLookup {
+            return await withCheckedContinuation { cont in
+                pendingLookupContinuations.append(cont)
+            }
+        }
+        return Array(pendingIds)
+    }
+
+    func removePendingNotifications(withIdentifiers identifiers: [String]) async {
+        for id in identifiers {
+            pendingIds.remove(id)
+        }
+        addedRequests.removeAll { identifiers.contains($0.id) }
+    }
+
+    func authorizationStatus() async -> NotificationAuthorizationState {
+        .authorized
+    }
+
+    func addNotification(_ request: PlannedNotificationRequest, hideSensitiveLockScreenDetails: Bool) async {
+        addCallCount += 1
+        pendingIds.insert(request.id)
+        addedRequests.append(request)
+    }
+
+    func addAcademicUpdateNotification(_ update: AcademicUpdateNotificationRequest, hideSensitiveLockScreenDetails: Bool) async {
+        pendingIds.insert(update.id)
+        addedUpdates.append(update)
+    }
+
+    func setBadgeCount(_ count: Int) async {
+        lastBadgeCount = count
+    }
+}
+
+private actor DynamicMockDataProvider: AcademicDataProvider {
+    nonisolated let institutionConfig: InstitutionConfig = .ucmDefault
+    private var snapshotBuilder: @Sendable (Date) -> AcademicSnapshot
+
+    init(snapshotBuilder: @escaping @Sendable (Date) -> AcademicSnapshot) {
+        self.snapshotBuilder = snapshotBuilder
+    }
+
+    func setSnapshotBuilder(_ builder: @escaping @Sendable (Date) -> AcademicSnapshot) {
+        self.snapshotBuilder = builder
+    }
+
+    func fetchSnapshot(referenceDate: Date) async throws -> AcademicSnapshot {
+        snapshotBuilder(referenceDate)
+    }
 }
 
 @Suite("v0.2.2 Advanced Reminders & Native Haptics Foundation")
@@ -163,7 +248,7 @@ struct AdvancedRemindersTests {
         ]
 
         let plannedDefault = ReminderEngine.planNotifications(tasks: tasks, persistedState: state, now: now, calendar: cal)
-        #expect(plannedDefault.count == 1)
+        #expect(plannedDefault.count == ReminderEngine.dailySummaryHorizonDays)
         #expect(cal.component(.hour, from: plannedDefault[0].fireDate) == 8)
         #expect(cal.component(.minute, from: plannedDefault[0].fireDate) == 0)
         if case .morningSummary(let ov, let td, let wk) = plannedDefault[0].kind {
@@ -193,7 +278,7 @@ struct AdvancedRemindersTests {
         let cal = makeCalendar()
         let now = makeDate(day: 10, hour: 7, calendar: cal)
         let dueToday = makeDate(day: 10, hour: 18, calendar: cal)
-        let farFuture = makeDate(day: 25, hour: 18, calendar: cal)
+        let farFuture = makeDate(month: 12, day: 10, hour: 18, calendar: cal)
 
         let tasks = [
             makeTask(id: "done", dueDate: dueToday, isManuallyCompleted: true),
@@ -223,7 +308,11 @@ struct AdvancedRemindersTests {
             now: now,
             calendar: cal
         )
-        #expect(planned.count == 1)
+        #expect(planned.count == ReminderEngine.dailySummaryHorizonDays)
+        #expect(planned.allSatisfy {
+            if case .morningSummary = $0.kind { return true }
+            return false
+        })
         if case .morningSummary(let ov, _, _) = planned[0].kind {
             #expect(ov == 1)
         } else {
@@ -378,8 +467,8 @@ struct AdvancedRemindersTests {
             now: springNow,
             calendar: cal
         )
-        #expect(springPlanned.count == 1)
-        #expect(cal.component(.hour, from: springPlanned[0].fireDate) == 8)
+        #expect(springPlanned.count == ReminderEngine.dailySummaryHorizonDays)
+        #expect(springPlanned.allSatisfy { cal.component(.hour, from: $0.fireDate) == 8 })
 
         // Fall back 2026-11-01 (2:00 AM repeated)
         let fallNow = makeDate(year: 2026, month: 11, day: 1, hour: 1, minute: 30, calendar: cal)
@@ -390,8 +479,8 @@ struct AdvancedRemindersTests {
             now: fallNow,
             calendar: cal
         )
-        #expect(fallPlanned.count == 1)
-        #expect(cal.component(.hour, from: fallPlanned[0].fireDate) == 8)
+        #expect(fallPlanned.count == ReminderEngine.dailySummaryHorizonDays)
+        #expect(fallPlanned.allSatisfy { cal.component(.hour, from: $0.fireDate) == 8 })
     }
 
     @Test("14. Timezone change reconciliation shifts pending schedules to the new timezone")
@@ -671,5 +760,358 @@ struct AdvancedRemindersTests {
         #expect(store.persistedState.hapticsEnabled == false)
         #expect(store.triggerHaptic(.warning) == false)
         #expect(driver.events == [.success])
+    }
+
+    @Test("22. Serialized latest-generation cancellation/reconciliation race prevents stale async restore")
+    func test22SerializedLatestGenerationPreemption() async {
+        let cal = makeCalendar()
+        let now = makeDate(day: 10, hour: 10, calendar: cal)
+        let backend = ControllableSchedulingBackend()
+        let coordinator = ReconciliationCoordinator(backend: backend)
+
+        let staleRequest = PlannedNotificationRequest(
+            id: "niku-stale-1",
+            kind: .deadlineReminder(taskId: "t1", activityType: .assignment, offsetMinutes: 120),
+            title: "Stale",
+            body: "Stale body",
+            redactedTitle: "Redacted",
+            redactedBody: "Redacted",
+            fireDate: now.addingTimeInterval(3600),
+            dueDate: now.addingTimeInterval(7200),
+            isImportant: false,
+            categoryIdentifier: ReminderEngine.CategoryID.deadline,
+            deepLinkIdentifier: "task:t1",
+            threadIdentifier: "task-t1",
+            courseId: "cs4120",
+            taskIds: ["t1"]
+        )
+
+        // Suspend the older reconcile while it is awaiting pendingNotificationIdentifiers()
+        await backend.setSuspendOnPendingLookup(true)
+        let staleTask = Task {
+            await coordinator.reconcile(requests: [staleRequest], hideSensitiveLockScreenDetails: false, badgeCount: 4)
+        }
+
+        // Wait until staleTask has actually entered pendingNotificationIdentifiers()
+        while await backend.waitForPendingLookupCount() == 0 {
+            await Task.yield()
+        }
+
+        // Now issue a newer cancelAllManagedNotifications (e.g. master toggle turned OFF)
+        await backend.setSuspendOnPendingLookup(false)
+        let genBeforeCancel = await coordinator.currentGeneration
+        let cancelTask = Task {
+            await coordinator.cancelAllManagedNotifications()
+        }
+        while await coordinator.currentGeneration == genBeforeCancel {
+            await Task.yield()
+        }
+
+        // Let the older reconcile resume from its suspension
+        await backend.resumeNextPendingLookup()
+
+        await staleTask.value
+        await cancelTask.value
+
+        // Stale reconcile MUST have aborted before adding anything, and badge must be 0
+        let addCount = await backend.addCallCount
+        let pendingAfter = await backend.pendingIds
+        let badgeAfter = await backend.lastBadgeCount
+        #expect(addCount == 0)
+        #expect(pendingAfter.isEmpty)
+        #expect(badgeAfter == 0)
+
+        // Also test stale reconcile superseded by a newer reconcile
+        let newerRequest = PlannedNotificationRequest(
+            id: "niku-newer-2",
+            kind: .deadlineReminder(taskId: "t2", activityType: .quiz, offsetMinutes: 120),
+            title: "Newer",
+            body: "Newer body",
+            redactedTitle: "Redacted",
+            redactedBody: "Redacted",
+            fireDate: now.addingTimeInterval(5400),
+            dueDate: now.addingTimeInterval(9000),
+            isImportant: false,
+            categoryIdentifier: ReminderEngine.CategoryID.deadline,
+            deepLinkIdentifier: "task:t2",
+            threadIdentifier: "task-t2",
+            courseId: "cs4300",
+            taskIds: ["t2"]
+        )
+
+        await backend.setSuspendOnPendingLookup(true)
+        let firstReconcile = Task {
+            await coordinator.reconcile(requests: [staleRequest], hideSensitiveLockScreenDetails: false, badgeCount: 2)
+        }
+        while await backend.waitForPendingLookupCount() == 0 {
+            await Task.yield()
+        }
+        await backend.setSuspendOnPendingLookup(false)
+        let genBeforeSecond = await coordinator.currentGeneration
+        let secondReconcile = Task {
+            await coordinator.reconcile(requests: [newerRequest], hideSensitiveLockScreenDetails: false, badgeCount: 1)
+        }
+        while await coordinator.currentGeneration == genBeforeSecond {
+            await Task.yield()
+        }
+        await backend.resumeNextPendingLookup()
+
+        await firstReconcile.value
+        await secondReconcile.value
+
+        let finalPending = await backend.pendingIds
+        let finalBadge = await backend.lastBadgeCount
+        #expect(finalPending == ["niku-newer-2"])
+        #expect(finalBadge == 1)
+    }
+
+    @Test("23. Multi-day bounded morning summary horizon skips empty days and prioritizes deadlines over class reminders")
+    func test23MultiDayMorningSummaryHorizonAndPriorityCap() {
+        let cal = makeCalendar()
+        let now = makeDate(day: 10, hour: 7, minute: 0, calendar: cal)
+        var settings = NotificationSettings.default
+        settings.deadlineRemindersEnabled = false
+
+        // Task due on day 12 at 18:00 (within 7d on day 10, 11, 12; overdue on day 13..23)
+        // Wait: to test skipping empty days, place a task ONLY on day 20 (so days 10..12 have 0 items in next-7d window,
+        // days 13..20 have 1 item, and days 21..23 have 1 overdue item!).
+        let dueDay20 = makeDate(day: 20, hour: 18, calendar: cal)
+        let state = NikuPersistedState(notificationSettings: settings)
+        let planned = ReminderEngine.planNotifications(
+            tasks: [makeTask(id: "far-task", dueDate: dueDay20)],
+            persistedState: state,
+            now: now,
+            calendar: cal
+        )
+
+        // Day 10: 7-day cutoff is < day 18 -> 0 items (skipped)
+        // Day 11: 7-day cutoff is < day 19 -> 0 items (skipped)
+        // Day 12: 7-day cutoff is < day 20 -> 0 items (skipped)
+        // Day 13..23: 11 days have the task in next-7d / dueToday / overdue!
+        #expect(planned.count == 11)
+        #expect(cal.component(.day, from: planned[0].fireDate) == 13)
+        #expect(cal.component(.day, from: planned.last!.fireDate) == 23)
+
+        // Priority cap test: 65 class reminders + 5 deadline reminders + morning summaries -> deadlines & summaries are never starved
+        var capSettings = NotificationSettings.default
+        capSettings.deadlineRemindersEnabled = true
+        capSettings.morningSummaryEnabled = true
+        capSettings.classRemindersEnabled = true
+        capSettings.classReminderOffsetMinutes = 15
+        capSettings.groupSimultaneousReminders = false
+
+        let deadlineTasks = (1...5).map { idx in
+            makeTask(id: "dl-\(idx)", type: .assignment, dueDate: makeDate(day: 11 + idx, hour: 15, calendar: cal))
+        }
+        let classSessions = (1...65).map { idx in
+            ClassSession(
+                id: "cls-\(idx)",
+                courseId: "cs4120",
+                courseCode: "CS 4120",
+                courseTitle: "Mobile Dev",
+                sessionType: "Lecture",
+                instructorName: "Dr. Vance",
+                location: "Room 101",
+                startTime: now.addingTimeInterval(TimeInterval(idx * 3600)),
+                endTime: now.addingTimeInterval(TimeInterval(idx * 3600 + 3000)),
+                notes: ""
+            )
+        }
+        let cappedPlan = ReminderEngine.planNotifications(
+            tasks: deadlineTasks,
+            classSessions: classSessions,
+            persistedState: NikuPersistedState(notificationSettings: capSettings),
+            now: now,
+            calendar: cal
+        )
+        #expect(cappedPlan.count == ReminderEngine.maxPendingRequests)
+        let plannedDeadlineCount = cappedPlan.filter {
+            if case .deadlineReminder = $0.kind { return true }
+            return false
+        }.count
+        #expect(plannedDeadlineCount == 5)
+    }
+
+    @Test("24. Snooze revalidation prunes stale snoozes on deadline move earlier, completion, removal, mute, and disable")
+    func test24SnoozeRevalidationAndPruning() {
+        let cal = makeCalendar()
+        let now = makeDate(day: 10, hour: 12, minute: 0, calendar: cal)
+        let store = NikuStore(persistence: InMemoryPersistenceBackend(), referenceDate: now, calendar: cal)
+
+        // Create a personal task due tomorrow at 18:00
+        let dueTomorrow = makeDate(day: 11, hour: 18, minute: 0, calendar: cal)
+        let personal = store.addPersonalTask(title: "Study", description: nil, dueDate: dueTomorrow)!
+
+        // 1. Snooze 30m -> valid, persisted
+        let res1 = store.snoozeTaskReminder(taskId: personal.id, durationMinutes: 30, now: now)
+        if case .scheduled = res1 {} else { Issue.record("Expected snooze to succeed") }
+        #expect(store.persistedState.snoozedReminders.count == 1)
+
+        // Move personal task deadline earlier to 12:15 (before snooze fireAt 12:30) -> snooze MUST be pruned
+        store.updatePersonalTask(id: personal.id, title: "Study", description: nil, dueDate: now.addingTimeInterval(15 * 60))
+        #expect(store.persistedState.snoozedReminders.isEmpty)
+
+        // 2. Restore deadline to tomorrow, snooze again, then complete task -> pruned
+        store.updatePersonalTask(id: personal.id, title: "Study", description: nil, dueDate: dueTomorrow)
+        _ = store.snoozeTaskReminder(taskId: personal.id, durationMinutes: 30, now: now)
+        #expect(store.persistedState.snoozedReminders.count == 1)
+        store.toggleManualCompletion(itemId: personal.id)
+        #expect(store.persistedState.snoozedReminders.isEmpty)
+
+        // 3. Uncomplete, snooze again, then delete personal task -> pruned
+        store.toggleManualCompletion(itemId: personal.id)
+        _ = store.snoozeTaskReminder(taskId: personal.id, durationMinutes: 30, now: now)
+        #expect(store.persistedState.snoozedReminders.count == 1)
+        store.deletePersonalTask(id: personal.id)
+        #expect(store.persistedState.snoozedReminders.isEmpty)
+
+        // 4. Course activity snooze: course mute, task mute, deadline reminders OFF, and dueDate shift earlier
+        let courseTask = store.allPlannerTasks(includeArchivedTerms: false).first {
+            !$0.isCompletedForPlanner && !$0.isPersonal && $0.dueDate > now.addingTimeInterval(4 * 3600)
+        }!
+        _ = store.snoozeTaskReminder(taskId: courseTask.id, durationMinutes: 30, now: now)
+        #expect(store.persistedState.snoozedReminders.count == 1)
+
+        // Task mute -> pruned
+        store.updateTaskReminderOverride(taskId: courseTask.id) { $0.isMuted = true }
+        #expect(store.persistedState.snoozedReminders.isEmpty)
+        store.clearTaskReminderOverride(taskId: courseTask.id)
+
+        // Course mute -> pruned
+        if let cid = courseTask.courseId {
+            _ = store.snoozeTaskReminder(taskId: courseTask.id, durationMinutes: 30, now: now)
+            #expect(store.persistedState.snoozedReminders.count == 1)
+            store.updateCourseNotificationPreference(courseId: cid) { $0.isMuted = true }
+            #expect(store.persistedState.snoozedReminders.isEmpty)
+            store.updateCourseNotificationPreference(courseId: cid) { $0.isMuted = false }
+        }
+
+        // Settings deadlineRemindersEnabled = false -> pruned
+        _ = store.snoozeTaskReminder(taskId: courseTask.id, durationMinutes: 30, now: now)
+        #expect(store.persistedState.snoozedReminders.count == 1)
+        store.updateNotificationSettings { $0.deadlineRemindersEnabled = false }
+        #expect(store.persistedState.snoozedReminders.isEmpty)
+        store.updateNotificationSettings { $0.deadlineRemindersEnabled = true }
+
+        // simulateDueDateChange earlier than snooze fireAt -> pruned
+        _ = store.snoozeTaskReminder(taskId: courseTask.id, durationMinutes: 30, now: now)
+        #expect(store.persistedState.snoozedReminders.count == 1)
+        store.simulateDueDateChange(activityId: courseTask.id, newDueDate: now.addingTimeInterval(10 * 60))
+        #expect(store.persistedState.snoozedReminders.isEmpty)
+    }
+
+    @Test("25. Synthetic new academic update delivers local notification without replaying historical catalog & syncs badge")
+    func test25SyntheticAcademicUpdateDeliveryAndNonReplay() async {
+        let cal = makeCalendar()
+        let now = makeDate(day: 10, hour: 14, minute: 0, calendar: cal)
+        let mockClient = MockNotificationCenterClient()
+        let baseRepo = DemoAcademicRepository(calendar: cal)
+        let provider = DynamicMockDataProvider { date in
+            baseRepo.buildSnapshot(referenceDate: date)
+        }
+
+        let store = NikuStore(
+            dataProvider: provider,
+            persistence: InMemoryPersistenceBackend(),
+            referenceDate: now,
+            calendar: cal,
+            notificationClient: mockClient
+        )
+
+        // Historical catalog must be seeded into deliveredUpdateIds and NOT delivered on launch or refresh
+        #expect(store.persistedState.hasSeededDeliveredUpdates == true)
+        #expect(!store.persistedState.deliveredUpdateIds.isEmpty)
+
+        await store.refresh(at: now.addingTimeInterval(60))
+        try? await Task.sleep(for: .milliseconds(25))
+        let initialDeliveredBatches = await mockClient.deliveredUpdateBatches
+        #expect(initialDeliveredBatches.isEmpty)
+
+        // Receive a brand-new synthetic grade update via refresh
+        let newUpdate = NotificationItem(
+            id: "notif-synthetic-grade-1",
+            courseId: "cs4120",
+            contentKey: "grade:synthetic-1",
+            title: "Grade Posted: Midterm Exam (98/100)",
+            message: "Dr. Vance posted your Midterm score.",
+            category: .grade,
+            timestamp: now.addingTimeInterval(120),
+            isImportant: true,
+            defaultRead: false,
+            target: .courseGrades(courseId: "cs4120", activityId: nil)
+        )
+        let initialUnread = store.unreadNotificationsCount
+        await provider.setSnapshotBuilder { date in
+            var snap = baseRepo.buildSnapshot(referenceDate: date)
+            snap.notifications.insert(newUpdate, at: 0)
+            return snap
+        }
+
+        await store.refresh(at: now.addingTimeInterval(120))
+        try? await Task.sleep(for: .milliseconds(25))
+
+        let batchesAfterNew = await mockClient.deliveredUpdateBatches
+        #expect(batchesAfterNew.count == 1)
+        #expect(batchesAfterNew[0].map(\.updateId) == ["notif-synthetic-grade-1"])
+        #expect(store.unreadNotificationsCount == initialUnread + 1)
+        let badgeAfterNew = await mockClient.lastBadgeCount
+        #expect(badgeAfterNew == store.unreadNotificationsCount)
+        #expect(store.persistedState.deliveredUpdateIds.contains("notif-synthetic-grade-1"))
+
+        // Lock Screen privacy redaction check
+        let redacted = ReminderEngine.lockScreenContent(for: batchesAfterNew[0][0], hideSensitive: true)
+        #expect(!redacted.title.contains("98/100"))
+        #expect(!redacted.body.contains("Midterm"))
+
+        // Second refresh MUST NOT replay the same update
+        await store.refresh(at: now.addingTimeInterval(180))
+        try? await Task.sleep(for: .milliseconds(25))
+        let batchesAfterSecondRefresh = await mockClient.deliveredUpdateBatches
+        #expect(batchesAfterSecondRefresh.count == 1)
+
+        // Quiet hours suppresses immediate local delivery for a new update
+        let quietNow = makeDate(day: 10, hour: 23, minute: 0, calendar: cal)
+        let quietUpdate = NotificationItem(
+            id: "notif-synthetic-quiet-1",
+            courseId: "cs4120",
+            contentKey: "ann:quiet-1",
+            title: "Late Announcement",
+            message: "Quiet hours should suppress delivery.",
+            category: .announcement,
+            timestamp: quietNow,
+            isImportant: false,
+            defaultRead: false,
+            target: .courseOverview(courseId: "cs4120")
+        )
+        store.receiveSyntheticAcademicUpdate(quietUpdate, now: quietNow)
+        try? await Task.sleep(for: .milliseconds(25))
+        let batchesAfterQuiet = await mockClient.deliveredUpdateBatches
+        #expect(batchesAfterQuiet.count == 1)
+        #expect(store.persistedState.deliveredUpdateIds.contains("notif-synthetic-quiet-1"))
+
+        // Muted course / disabled grade category suppresses delivery
+        store.updateNotificationSettings { $0.updatesGradesEnabled = false }
+        let mutedCatUpdate = NotificationItem(
+            id: "notif-synthetic-grade-disabled",
+            courseId: "cs4120",
+            contentKey: "grade:disabled-1",
+            title: "Grade Disabled",
+            message: "Should not deliver when grades disabled.",
+            category: .grade,
+            timestamp: now.addingTimeInterval(240),
+            isImportant: true,
+            defaultRead: false,
+            target: .courseGrades(courseId: "cs4120", activityId: nil)
+        )
+        store.receiveSyntheticAcademicUpdate(mutedCatUpdate, now: now.addingTimeInterval(240))
+        try? await Task.sleep(for: .milliseconds(25))
+        let batchesAfterCatDisabled = await mockClient.deliveredUpdateBatches
+        #expect(batchesAfterCatDisabled.count == 1)
+
+        // Marking update read syncs badge count
+        store.markNotificationRead(id: "notif-synthetic-grade-1")
+        try? await Task.sleep(for: .milliseconds(25))
+        let badgeAfterRead = await mockClient.lastBadgeCount
+        #expect(badgeAfterRead == store.unreadNotificationsCount)
     }
 }

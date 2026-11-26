@@ -397,6 +397,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var courseNotificationPreferences: [String: CourseNotificationPreference]
     public var snoozedReminders: [SnoozedReminderRecord]
     public var hapticsEnabled: Bool
+    public var deliveredUpdateIds: Set<String>
+    public var hasSeededDeliveredUpdates: Bool
 
     public init(
         plannerSelectedSegment: PlannerSegment = .toDo,
@@ -430,7 +432,9 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         taskReminderOverrides: [String: TaskReminderOverride] = [:],
         courseNotificationPreferences: [String: CourseNotificationPreference] = [:],
         snoozedReminders: [SnoozedReminderRecord] = [],
-        hapticsEnabled: Bool = true
+        hapticsEnabled: Bool = true,
+        deliveredUpdateIds: Set<String> = [],
+        hasSeededDeliveredUpdates: Bool = false
     ) {
         self.plannerSelectedSegment = plannerSelectedSegment
         self.toDoGrouping = toDoGrouping
@@ -464,6 +468,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.courseNotificationPreferences = courseNotificationPreferences
         self.snoozedReminders = snoozedReminders
         self.hapticsEnabled = hapticsEnabled
+        self.deliveredUpdateIds = deliveredUpdateIds
+        self.hasSeededDeliveredUpdates = hasSeededDeliveredUpdates
     }
 
     public init(from decoder: Decoder) throws {
@@ -500,6 +506,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         courseNotificationPreferences = try container.decodeIfPresent([String: CourseNotificationPreference].self, forKey: .courseNotificationPreferences) ?? [:]
         snoozedReminders = try container.decodeIfPresent([SnoozedReminderRecord].self, forKey: .snoozedReminders) ?? []
         hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        deliveredUpdateIds = try container.decodeIfPresent(Set<String>.self, forKey: .deliveredUpdateIds) ?? []
+        hasSeededDeliveredUpdates = try container.decodeIfPresent(Bool.self, forKey: .hasSeededDeliveredUpdates) ?? false
     }
 }
 

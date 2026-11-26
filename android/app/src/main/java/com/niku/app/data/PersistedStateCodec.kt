@@ -69,7 +69,9 @@ object PersistedStateCodec {
                 "taskReminderOverrides" to encodeTaskReminderOverrides(state.taskReminderOverrides),
                 "courseNotificationPreferences" to encodeCourseNotificationPreferences(state.courseNotificationPreferences),
                 "snoozedReminders" to encodeSnoozedReminders(state.snoozedReminders),
-                "hapticsEnabled" to JsonBool(state.hapticsEnabled)
+                "hapticsEnabled" to JsonBool(state.hapticsEnabled),
+                "deliveredUpdateIds" to encodeStringSet(state.deliveredUpdateIds),
+                "deliveredUpdateIdsInitialized" to JsonBool(state.deliveredUpdateIdsInitialized)
             )
         )
         return root.toJsonString()
@@ -80,6 +82,7 @@ object PersistedStateCodec {
         val showCompleted = obj.boolOrNull("showCompletedInPlanner")
             ?: obj.boolOrNull("showCompletedInTodo")
             ?: false
+        val hasDeliveredKey = obj.fields.containsKey("deliveredUpdateIds")
         return PersistedAppState(
             plannerLastSegment = enumOrDefault(obj.stringOrNull("plannerLastSegment"), PlannerSegment.TODO),
             todoGrouping = enumOrDefault(obj.stringOrNull("todoGrouping"), TodoGrouping.DUE_DATE),
@@ -114,7 +117,9 @@ object PersistedStateCodec {
             taskReminderOverrides = decodeTaskReminderOverrides(obj.objectOrNull("taskReminderOverrides")),
             courseNotificationPreferences = decodeCourseNotificationPreferences(obj.objectOrNull("courseNotificationPreferences")),
             snoozedReminders = decodeSnoozedReminders(obj.arrayOrNull("snoozedReminders")),
-            hapticsEnabled = obj.boolOrNull("hapticsEnabled") ?: true
+            hapticsEnabled = obj.boolOrNull("hapticsEnabled") ?: true,
+            deliveredUpdateIds = decodeStringSet(obj.arrayOrNull("deliveredUpdateIds")),
+            deliveredUpdateIdsInitialized = obj.boolOrNull("deliveredUpdateIdsInitialized") ?: hasDeliveredKey
         )
     }
 
