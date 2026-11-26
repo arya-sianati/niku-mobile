@@ -76,6 +76,8 @@ object NikuCacheManager {
         val kb = bytes / 1024.0
         if (kb < 1024.0) return "${kb.toInt().coerceAtLeast(1)} KB"
         val mb = kb / 1024.0
-        return String.format(java.util.Locale.US, "%.1f MB", mb)
+        if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(java.util.Locale.US, "%.2f GB", gb)
     }
 }

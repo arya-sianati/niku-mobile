@@ -108,7 +108,7 @@ fun SettingsScreen(
     var showCourseEditor by remember { mutableStateOf(false) }
     var showReminderSheet by remember { mutableStateOf(false) }
     var showNotificationsSubpage by remember { mutableStateOf(false) }
-    var showClearCacheConfirm by remember { mutableStateOf(false) }
+    var showDataStorageSubpage by remember { mutableStateOf(false) }
     var activeTimePicker by remember { mutableStateOf<ActiveTimePickerTarget?>(null) }
     val haptics = rememberNikuHaptics(state.persisted.hapticsEnabled)
     var diskCacheBytes by remember {
@@ -133,7 +133,7 @@ fun SettingsScreen(
             }
             SearchSettingsDestination.CLEAR_CACHE -> {
                 listState.animateScrollToItem(7)
-                showClearCacheConfirm = true
+                showDataStorageSubpage = true
             }
             SearchSettingsDestination.SPOTLIGHT_INDEXING -> listState.animateScrollToItem(8)
             SearchSettingsDestination.DEMO_MODE -> listState.animateScrollToItem(9)
@@ -399,30 +399,15 @@ fun SettingsScreen(
             }
         }
 
-        // 8. Downloads & Cache
+        // 8. Data & Storage
         item(key = "section-cache") {
             val totalCache = state.estimatedDemoCacheBytes(diskCacheBytes)
-            SettingsSection(title = "Downloads & Cache") {
-                SettingsValueRow(
-                    title = "Offline Sample Cache",
-                    value = NikuCacheManager.formatByteCount(totalCache)
+            SettingsSection(title = "Data & Storage") {
+                SettingsActionRow(
+                    title = "Data & Storage",
+                    subtitle = "${NikuCacheManager.formatByteCount(totalCache)} cached • Auto-download & cache limits",
+                    onClick = { showDataStorageSubpage = true }
                 )
-                SettingsDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showClearCacheConfirm = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Clear Cache",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
             }
         }
 
@@ -508,32 +493,13 @@ fun SettingsScreen(
         )
     }
 
-    if (showClearCacheConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearCacheConfirm = false },
-            title = { Text("Clear Local Cache?") },
-            text = {
-                Text("This clears cached sample document previews and temporary cache files without deleting your tasks or preferences.")
+    if (showDataStorageSubpage) {
+        DataStorageSettingsDialog(
+            state = state,
+            onCacheChanged = {
+                diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        state.clearCachedState {
-                            NikuCacheManager.clearLocalCache(context)
-                            WebViewPool.clearHttpDiskCache(context)
-                            diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
-                        }
-                        showClearCacheConfirm = false
-                    }
-                ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearCacheConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showDataStorageSubpage = false }
         )
     }
 

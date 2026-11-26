@@ -29,6 +29,54 @@ enum class NotificationFilterMode(val label: String) {
     IMPORTANT_ONLY("Important Only")
 }
 
+enum class ResourceCategory(val label: String, val dirName: String) {
+    DOCUMENTS("Documents", "documents"),
+    VIDEOS("Videos", "videos"),
+    IMAGES("Images", "images"),
+    OTHER("Other", "other")
+}
+
+enum class MaxCacheTier(val label: String, val maxBytes: Long?) {
+    GB_1("1 GB", 1L * 1024L * 1024L * 1024L),
+    GB_2("2 GB", 2L * 1024L * 1024L * 1024L),
+    GB_5("5 GB", 5L * 1024L * 1024L * 1024L),
+    GB_10("10 GB", 10L * 1024L * 1024L * 1024L),
+    UNLIMITED("Unlimited", null)
+}
+
+data class DataStorageSettings(
+    val wifiAutoDownloadEnabled: Boolean = true,
+    val mobileAutoDownloadEnabled: Boolean = false,
+    val wifiLimitsMB: Map<ResourceCategory, Int> = defaultWifiLimitsMB(),
+    val mobileLimitsMB: Map<ResourceCategory, Int> = defaultMobileLimitsMB(),
+    val maxCacheTier: MaxCacheTier = MaxCacheTier.GB_5
+) {
+    fun limitMBFor(category: ResourceCategory, onWifi: Boolean): Int {
+        val map = if (onWifi) wifiLimitsMB else mobileLimitsMB
+        val fallback = if (onWifi) defaultWifiLimitsMB() else defaultMobileLimitsMB()
+        return (map[category] ?: fallback[category] ?: 0).coerceAtLeast(0)
+    }
+
+    fun limitBytesFor(category: ResourceCategory, onWifi: Boolean): Long =
+        limitMBFor(category, onWifi).toLong() * 1024L * 1024L
+
+    companion object {
+        fun defaultWifiLimitsMB(): Map<ResourceCategory, Int> = mapOf(
+            ResourceCategory.DOCUMENTS to 20,
+            ResourceCategory.VIDEOS to 100,
+            ResourceCategory.IMAGES to 10,
+            ResourceCategory.OTHER to 10
+        )
+
+        fun defaultMobileLimitsMB(): Map<ResourceCategory, Int> = mapOf(
+            ResourceCategory.DOCUMENTS to 5,
+            ResourceCategory.VIDEOS to 20,
+            ResourceCategory.IMAGES to 5,
+            ResourceCategory.OTHER to 5
+        )
+    }
+}
+
 data class TaskReminderOverride(
     val isMuted: Boolean = false,
     val customOffsetsMinutes: List<Int>? = null,
@@ -123,7 +171,8 @@ data class PersistedAppState(
     val snoozedReminders: List<SnoozedReminderRecord> = emptyList(),
     val hapticsEnabled: Boolean = true,
     val deliveredUpdateIds: Set<String> = emptySet(),
-    val deliveredUpdateIdsInitialized: Boolean = false
+    val deliveredUpdateIdsInitialized: Boolean = false,
+    val dataStorageSettings: DataStorageSettings = DataStorageSettings()
 ) {
     val showCompletedInTodo: Boolean get() = showCompletedInPlanner
 }

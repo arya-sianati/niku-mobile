@@ -77,5 +77,6 @@ public enum AppRoute: Hashable, Sendable {
     case courseCustomization
     case reminderPreview
     case notificationsSettings
+    case dataAndStorage
     case settingsDestination(SettingsDestination)
 }

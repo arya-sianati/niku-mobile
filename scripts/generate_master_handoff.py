@@ -2,8 +2,8 @@
 """
 Generator for NIKU_MASTER_HANDOFF.md
 Assembles the master technical, product, and milestone handoff document
-for NIKU v0.2.4 (Siri & System Shortcuts) building on
-v0.2.3-demo, v0.2.2-demo (166a604), v0.2.1-demo (8f28c2f), and v0.1.0-demo (ec5b5ae).
+for NIKU v0.2.5 (Intelligent Downloads & Storage) building on
+v0.2.4-demo, v0.2.3-demo, v0.2.2-demo (166a604), v0.2.1-demo (8f28c2f), and v0.1.0-demo (ec5b5ae).
 """
 
 import os
@@ -16,10 +16,10 @@ def build_section_1():
 
 > **Target Audience:** Incoming Lead AI Engineer / Systems Architect & Technical Stakeholders  
 > **Workspace:** `/home/arya/projects/niku-mobile`  
-> **Active Branch:** `main` (PR #9 merged)  
-> **Milestone Tags:** `v0.2.4-demo` (current `main` milestone) · `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (preserved at `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
+> **Active Branch:** `feature/v0.2.5-intelligent-storage` (branched from `main` @ `v0.2.4-demo`)  
+> **Milestone Tags:** `v0.2.4-demo` (PR #9) · `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (preserved at `166a604`, PR #7) · `v0.2.1-demo` (preserved at `8f28c2f`, PR #6) · `v0.1.0-demo` (preserved at `1cb22b7` / `ec5b5ae`)  
 > **Current Date:** November 26, 2026  
-> **Status:** **v0.2.4-demo Siri & System Shortcuts Merged & Owner-Approved (PR #9)** (offline **UCM Demo Mode**, pending UCM IT Brightspace authorization; Siri, Apple Shortcuts, Control Center, WidgetKit `.appex`, and Google Assistant BII runtime verification deferred pending Xcode / paid Apple Developer provisioning and Play Console App Actions verification). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred, and app-wide haptics rollout preserved as future integration).
+> **Status:** **v0.2.5 Intelligent Downloads & Storage Implemented on `feature/v0.2.5-intelligent-storage` (Pending Owner Review)** (offline **UCM Demo Mode** using local sample fixtures and injectable mock transports; no live Brightspace downloads; Siri, Apple Shortcuts, Control Center, WidgetKit `.appex`, and Google Assistant BII runtime verification deferred pending Xcode / paid Apple Developer provisioning and Play Console App Actions verification). Approved post-PR #5 UI baseline preserved (with iOS `Planner` & `Updates` collapsible/frosted header refinements deferred).
 
 ---
 
@@ -140,7 +140,8 @@ def build_section_2():
 | **Advanced Reminders (`v0.2.2`)** | Morning summary (`8:00 AM`, 14-day iOS horizon / Android rolling daily summary), per-type offsets (`2h`/`24h`/`7d`), optional class reminders (off), `22:00–07:00` quiet hours & DST, `(dueAt, fireAt)` grouping, completion suppression, snooze (`15m`/`30m`/`1h` `< dueAt` + revalidation), Lock Screen privacy (`true`), per-course mute & task overrides, `View activity`/`Snooze`/`Dismiss` actions, synthetic update delivery without historical replay, dedicated Settings subpage. | **Fully Implemented (Merged PR #7)** | Physical iPhone + `Niku_Pixel8_API34` + Automated Suites | `ReminderEngine.swift` (`ReconciliationCoordinator` actor+generation serialization & `UNUserNotificationCenter` via `NotificationCenterAdapter.swift`) & `ReminderScheduler.kt` (`AlarmManager`/`NotificationManagerCompat` + `ReminderBroadcastReceiver.kt` delivery-time state validation); 25 iOS / 26 Android deterministic fake-clock tests. |
 | **Native Haptics Foundation (`v0.2.2`)** | Semantic `Selection`, `Light interaction`, `Success`, `Warning`, `Error` events gated by persistent `Haptic Feedback` toggle (`true` default). | **Fully Implemented (Merged PR #7)** | Physical iPhone + `Niku_Pixel8_API34` + Automated Suites | `HapticManager.swift` (`UIKitHapticDriver` / `NoOpHapticDriver`) & `HapticManager.kt`. Future screen integration candidates (completion toggle, pull-to-refresh, search filter, calendar day, viewer snap) deferred without modifying unrelated screens. |
 | **Home & Lock Screen Widgets (`v0.2.3`)** | 5 read-only widgets (`DailySummary`, `NextDeadline` with `+N more` Small/Medium parity, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`AppIntent` / `WidgetConfigureActivity` + Android mutable `PendingIntent` template for collection rows), local-day `Completed Today` accuracy (`manualCompletedAt`/`submittedAt` with no invented legacy dates), boundary/midnight/timezone refresh, privacy redaction (`hideGradesOnWidgets`, `hideSensitiveOnLockScreen`, `isGradeRestricted`), 7 `WidgetEmptyState` states, `niku://` deep links. | **Fully Implemented (Merged PR #8)** | Android Emulator + Automated Suites | `ios/Sources/Niku/Core/Widgets/`, `ios/Sources/NikuWidget/` (`#if canImport(WidgetKit)`), `xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/` (source complete, `arm64-apple-ios` `38.25s`, embedded `PlugIns/NikuWidget.appex`; signing/provisioning, physical install & Gallery blocked by `xtool 1.24.0` `LoadCommands` + `23M99R2PN2` lacking App Groups), Android `widgets/` (`widgetCategory="home_screen"`, `RemoteViewsService`). Android API 24–34 has no third-party phone Lock Screen widgets on AOSP/Pixel Launcher. |
-| **Siri & System Shortcuts (`v0.2.4`)** | 8 deterministic actions (`Due today`, `Due tomorrow`, `Next deadline`, `Overdue assignments`, `Open course` with disambiguation, `Search Niku`, `Add personal task` with Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, `Unread updates count`), 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions. | **Implemented (Pending Owner Review)** | Automated Tests & Native Builds | iOS `Core/SystemShortcuts/`, `Platform/SystemShortcutsAdapter.swift` (`UIApplicationShortcutItem` works under free provisioning), `Platform/NikuAppIntents.swift`, `Sources/NikuWidget/NikuControlWidgets.swift` (`Metadata.appintents` & `.appex` embedding require Xcode / paid Apple Developer provisioning); Android `shortcuts/`, `res/xml/shortcuts.xml` + `<capability>` BII bindings (live Assistant BII routing requires Play Console App Actions verification). |
+| **Siri & System Shortcuts (`v0.2.4`)** | 8 deterministic actions (`Due today`, `Due tomorrow`, `Next deadline`, `Overdue assignments`, `Open course` with disambiguation, `Search Niku`, `Add personal task` with Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, `Unread updates count`), 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions. | **Fully Implemented (Merged PR #9)** | Physical Devices & Automated Suites | iOS `Core/SystemShortcuts/`, `Platform/SystemShortcutsAdapter.swift` (`UIApplicationShortcutItem` works under free provisioning), `Platform/NikuAppIntents.swift`, `Sources/NikuWidget/NikuControlWidgets.swift` (`Metadata.appintents` & `.appex` embedding require Xcode / paid Apple Developer provisioning); Android `shortcuts/`, `res/xml/shortcuts.xml` + `<capability>` BII bindings (live Assistant BII routing requires Play Console App Actions verification). |
+| **Intelligent Downloads & Storage (`v0.2.5`)** | Telegram-style seamless resource cache (zero manual download buttons, bulk downloads, Downloads tab, or routine download notifications), `Account/Institution/Course` isolation, atomic `.tmp` -> final rename, SHA-256 & byte-size integrity checks, concurrent deduplication, bounded transient retries, unknown-size byte cap, live network-transition cancellation, true LRU eviction by `lastAccessedAt` protecting active/minimized viewers & in-flight transfers, archived-course prefetch skip, offline revocation cleanup, PDF index invalidation, `Settings -> Data & Storage` subpage, and subtle native haptics. | **Implemented (Pending Owner Review)** | Automated Tests & Native Builds | iOS `Core/Storage/` (`ResourceCacheManager`), `Platform/AppleStorageProviders.swift` (`NWPathMonitor`, `URLSessionResourceTransport`), `UI/DataStorageSettingsView.swift`; Android `data/storage/` (`IntelligentResourceCacheManager`, `AndroidStorageProviders.kt`), `ui/screens/DataStorageSettingsScreen.kt`. Uses local fixtures & injectable mock transports only; no live Brightspace downloads. |
 | **Telegram Minimized Dock** | Floating capsule above tab bar; **unlimited logical sessions** (`ViewerStackState` / `ViewerSessionManager`) with bounded rendering engines. | **Fully Implemented** | Device & Automated | Max 2 retained WebViews, eager iOS `AVPlayer` teardown, Android 4-page PDF bitmap reference cap. |
 | **Live LMS Sync (Valence)** | OAuth 2.0 PKCE authentication; multi-tier SWR sync; delta tokens; HTTP 429 backoff. | **Planned (Spec Complete)** | Architectural Docs | Full specification ready in `docs/BRIGHTSPACE_*.md`; blocked pending UCM IT authorization. |
 
@@ -258,7 +259,7 @@ def build_section_4():
 
 ```
 /home/arya/projects/niku-mobile/
-├── .git/                                # Git repository (feature/v0.2.4-system-shortcuts; main @ v0.2.3-demo; v0.2.2-demo @ 166a604; v0.2.1-demo @ 8f28c2f; v0.1.0-demo @ ec5b5ae)
+├── .git/                                # Git repository (feature/v0.2.5-intelligent-storage; main @ v0.2.4-demo; v0.2.3-demo; v0.2.2-demo @ 166a604; v0.2.1-demo @ 8f28c2f; v0.1.0-demo @ ec5b5ae)
 ├── env.sh                               # Unified environment activation script
 ├── README.md                            # Project overview, UI baseline & quickstart
 ├── NIKU_MASTER_HANDOFF.md               # Generated master specification & handoff document
@@ -331,8 +332,10 @@ def build_section_4():
 │           │                                                # BoundedPdfPageCache=4), PdfDemoGenerator.kt, VideoViewerContent.kt,
 │           │                                                # WebViewerContent.kt, WebViewPool.kt (MAX_WEB_SESSIONS=2),
 │           │                                                # DocumentViewerContent.kt
+│           │   │   ├── data/storage/                      # v0.2.5 IntelligentResourceCacheManager & AndroidStorageProviders
+│           │   │   └── ui/screens/DataStorageSettingsScreen.kt # v0.2.5 Data & Storage Settings subpage
 │           │   ├── res/xml/shortcuts.xml              # v0.2.4 4 static quick actions + BII <capability> bindings
-│           └── test/java/com/niku/app/                      # 183 JUnit tests across 15 test files:
+│           └── test/java/com/niku/app/                      # 201 JUnit tests across 16 test files:
 │               ├── AcademicDataTest.kt (5)
 │               ├── AdvancedRemindersV022Test.kt (26)        # v0.2.2 deterministic fake-clock, delivery validation, migration & haptics tests
 │               ├── CourseDetailsAndMoreTest.kt (14)
@@ -347,7 +350,8 @@ def build_section_4():
 │               ├── UpdatesAndReminderTest.kt (2)
 │               ├── ViewerSessionAndCacheTest.kt (6)
 │               ├── WidgetsV023Test.kt (21)                  # v0.2.3 snapshot, projection, privacy, empty states & deep-link tests
-│               └── SystemShortcutsV024Test.kt (15)          # v0.2.4 8 actions, confirmation/idempotency, disambiguation, privacy & forbidden guards
+│               ├── SystemShortcutsV024Test.kt (15)          # v0.2.4 8 actions, confirmation/idempotency, disambiguation, privacy & forbidden guards
+│               └── IntelligentResourceCacheTest.kt (18)     # v0.2.5 18 contract tests (LRU, protection, network cancel, PDF index, safety)
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
 │   ├── Package.swift                    # SwiftPM manifest (swift-tools-version: 6.0, iOS 17+, macOS 14+)
 │   ├── xtool.yml                        # xtool build manifest (bundleID: com.niku.app)
@@ -372,6 +376,7 @@ def build_section_4():
 │   │   │   ├── ReminderEngine.swift       # v0.2.2 pure-Foundation scheduling, quiet hours, grouping & snooze
 │   │   │   ├── HapticManager.swift        # v0.2.2 semantic haptics (UIKitHapticDriver / Linux NoOpHapticDriver)
 │   │   │   ├── SystemShortcuts/           # v0.2.4 Pure-Foundation SystemActionEngine
+│   │   │   ├── Storage/                   # v0.2.5 Pure-Foundation ResourceCacheModels & actor ResourceCacheManager
 │   │   │   ├── Widgets/                   # v0.2.3 Pure-Foundation Widget Core
 │   │   │   │   ├── WidgetSnapshot.swift   # Versioned WidgetSnapshot (v1), Codec & Builder
 │   │   │   │   ├── WidgetProjection.swift # 5-widget projections, 7 WidgetEmptyState & timeline schedule
@@ -391,7 +396,8 @@ def build_section_4():
 │   │   │   ├── SpotlightIndexer.swift   # CoreSpotlight (CSSearchableIndex) rebuild & purgeAll
 │   │   │   ├── NotificationCenterAdapter.swift # v0.2.2 UNUserNotificationCenter, categories, privacy & delegate
 │   │   │   ├── NikuAppIntents.swift     # v0.2.4 CourseAppEntity, 8 AppIntents & NikuAppShortcutsProvider
-│   │   │   └── SystemShortcutsAdapter.swift # v0.2.4 UIApplicationShortcutItem sync & QuickActionCoordinator
+│   │   │   ├── SystemShortcutsAdapter.swift # v0.2.4 UIApplicationShortcutItem sync & QuickActionCoordinator
+│   │   │   └── AppleStorageProviders.swift  # v0.2.5 NWPathMonitor & URLSessionResourceTransport (#if os(iOS))
 │   │   └── UI/
 │   │       ├── MainTabView.swift        # Native TabView host, ZStack Search overlay & deep-link handlers
 │   │       ├── NavigationRouter.swift   # Tab routing & navigation state
@@ -410,7 +416,8 @@ def build_section_4():
 │   │       ├── PlannerView.swift        # To-Do, -12...12 week strip & 2-section Calendar
 │   │       ├── AgendaSheets.swift       # New personal task & external event sheets
 │   │       ├── UpdatesView.swift        # Grouped notification center
-│   │       ├── SettingsView.swift       # Preferences, course colors, Device Search Indexing, Haptic Feedback & cache clear
+│   │       ├── SettingsView.swift       # Preferences, course colors, Device Search Indexing, Haptic Feedback & Data & Storage link
+│   │       ├── DataStorageSettingsView.swift # v0.2.5 Data & Storage subpage (stacked bar, Wi-Fi/Mobile limits, course/all clear)
 │   │       ├── NotificationsSettingsView.swift # v0.2.2 dedicated Notifications & Reminders subpage
 │   │       ├── ReminderPreviewView.swift # Reminder schedule inspection sheet
 │   │       ├── TaskDetailView.swift     # Task details, submission, manual completion & Reminder Override/Snooze
@@ -433,7 +440,8 @@ def build_section_4():
 │       ├── UniversalSearchTests.swift   # 1 @Suite, 14 @Tests (v0.2.1 Universal Search & Spotlight)
 │       ├── AdvancedRemindersTests.swift # 1 @Suite, 25 @Tests (v0.2.2 deterministic fake-clock, serialization & haptics tests)
 │       ├── WidgetTests.swift            # 1 @Suite, 18 @Tests (v0.2.3 snapshot, projection, privacy, empty states & deep links)
-│       └── SystemShortcutsTests.swift   # 1 @Suite, 15 @Tests (v0.2.4 deterministic fake-clock shortcut, intent & privacy tests)
+│       ├── SystemShortcutsTests.swift   # 1 @Suite, 15 @Tests (v0.2.4 deterministic fake-clock shortcut, intent & privacy tests)
+│       └── IntelligentStorageTests.swift # 1 @Suite, 18 @Tests (v0.2.5 18 contract tests: LRU, protection, network cancel, PDF index)
 ├── docs/                                # 16 technical specifications, audits, demo docs & screenshots/
 │   ├── NIKU_V0.2_MASTER_PRODUCT_SPEC.md # Approved v0.2.1–v0.2.6 product specification & evidence standard
 │   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
@@ -742,46 +750,51 @@ def build_section_6():
   - **Android AppWidgets (`widgets/`):** 5 `AppWidgetProvider`s (`NikuWidgetProviders.kt`) with `onAppWidgetOptionsChanged` Small/Medium/Large resizing, `RemoteViewsService` (`NikuWidgetRemoteViewsService.kt`) scrollable `ListView` collections with mutable `PendingIntent` template for collection rows, `WidgetConfigureActivity.kt` (`ACTION_APPWIDGET_CONFIGURE`, `reconfigurable`), `WidgetPrefsStore.kt` / `WidgetSyncCoordinator.kt`, `values-v31` dynamic color compat, and `widgetCategory="home_screen"` (API 24–34; standard AOSP/Pixel Launcher does not expose third-party phone Lock Screen widgets).
   - **Stage Closure (`v0.2.3-demo`, PR #8):** Merged into `main` and tagged `v0.2.3-demo`; Android widgets runtime-verified and owner-approved on `Niku_Pixel8_API34`.
 
-### Phase 7: v0.2.4 — Siri & System Shortcuts (`feature/v0.2.4-system-shortcuts`)
-- **v0.2.4 Siri & System Shortcuts (Nov 26, 2026, `feature/v0.2.4-system-shortcuts`):** Implemented cross-platform Siri, App Intents, Quick Actions, and Android App Actions BIIs per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
+### Phase 7: v0.2.4 — Siri & System Shortcuts (`v0.2.4-demo`, PR #9)
+- **v0.2.4 Siri & System Shortcuts (Nov 26, 2026, PR #9 merged into `main`):** Implemented cross-platform Siri, App Intents, Quick Actions, and Android App Actions BIIs per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
   - **Core Action Engine (`Core/SystemShortcuts/SystemActionEngine.swift` & `shortcuts/SystemActionEngine.kt`):** Deterministic, fake-clock injectable engine implementing all 8 actions (`Due today`, `Due tomorrow`, `Next deadline`, `Overdue assignments`, `Open course` with disambiguation, `Search Niku`, `Add personal task` with Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, `Unread academic updates count`), lock-screen privacy redaction (`hideSensitiveLockScreenDetails && isDeviceLocked`), `systemShortcutsEnabled` enforcement (backward-compatible persistence migration defaulting to `true`), and hard-blocked forbidden actions (`GRADE_QUERY`, `FEEDBACK_QUERY`, `COMPLETE_TASK`, `SUBMIT_ASSIGNMENT`, `PROTECTED_QUIZ_ACTION`, `LIVE_ACTIVITY`, `TIMER`).
   - **iOS Platform Adapters & Control Center (`Platform/SystemShortcutsAdapter.swift`, `Platform/NikuAppIntents.swift`, `Sources/NikuWidget/NikuControlWidgets.swift`):** Static `UIApplicationShortcutItems` (`Search`, `Planner`, `Updates`, `New Task`) + dynamic `UIApplication.shared.shortcutItems` syncing + `NikuAppDelegate` / `NikuSceneDelegate` (`QuickActionCoordinator`) working independently under free provisioning (`23M99R2PN2`); `#if canImport(AppIntents) && os(iOS)` `CourseAppEntity`, all 8 `AppIntent`s, and `NikuAppShortcutsProvider`; `@available(iOS 18.0, *)` `SearchNikuControlWidget` & `NewTaskControlWidget` (`#if canImport(WidgetKit)`). `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning.
   - **Android Static Quick Actions, BIIs & Routing (`res/xml/shortcuts.xml`, `SystemShortcutDeepLink.kt`, `AndroidManifest.xml`, `NikuStateHolder.kt`, `MainActivity.kt`):** 4 static App Icon Quick Actions (`Search`, `Planner`, `Updates`, `New Task`) so `DeviceSearchIndexing` dynamic shortcuts never clobber them, plus `<capability>` BII bindings (`actions.intent.OPEN_APP_FEATURE`, `CREATE_THING`, `GET_THING`) compiling cleanly under `compileSdk 34` (live Google Assistant BII routing requires Play Console App Actions verification). Both platforms enforce `flushPendingDrafts()` and active `requiresLockDownBrowser` / quiz guards before `niku://` navigation, and expose a Settings `System Shortcuts` toggle.
+
+### Phase 8: v0.2.5 — Intelligent Downloads & Storage (`feature/v0.2.5-intelligent-storage`)
+- **v0.2.5 Intelligent Downloads & Storage (Nov 26, 2026, `feature/v0.2.5-intelligent-storage`):** Implemented cross-platform Telegram-style seamless resource caching per `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md`:
+  - **Core Storage Engine (`Core/Storage/ResourceCacheManager.swift` & `data/storage/IntelligentResourceCacheManager.kt`):** Pure-Foundation `actor` / Kotlin coroutine engine with `CacheScopeKey` (`accountId`/`institutionId`/`courseId`), atomic `.tmp` -> final rename, SHA-256 & byte-size integrity checks, concurrent request deduplication, bounded transient retries, unknown-size byte-cap enforcement, live network-transition cancellation (`NWPathMonitor` / `ConnectivityManager`), true LRU eviction by `lastAccessedAt` protecting active/minimized viewers and in-flight transfers, archived-course prefetch skip, and offline revocation cleanup. Uses local sample fixtures & injectable mock transports only (no live Brightspace downloads).
+  - **PDF Index Invalidation, `Data & Storage` Settings & Haptics:** Syncs `PdfTextIndex` / `PdfSearchIndexCoordinator` on eviction, version replacement, course clear, Clear All, and revocation while preserving authorized metadata. Dedicated `Settings -> Data & Storage` subpage (`DataStorageSettingsView.swift` / `DataStorageSettingsScreen.kt`) with stacked category chart, Wi-Fi (`20/100/10/10 MB`) & Mobile (`5/20/5/5 MB`, off by default) limits, `1/2/5/10 GB` or `Unlimited` max cache cap (`5 GB` default), per-course & Clear All controls with protected-bytes reporting, and subtle native haptics. Zero manual download buttons, bulk downloads, Downloads tab, or routine download notifications.
 """
 
 
 def build_section_7():
     return """
-## 7. Current Verified State (`v0.2.4` on `feature/v0.2.4-system-shortcuts` + `v0.2.3-demo` / `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+## 7. Current Verified State (`v0.2.5` on `feature/v0.2.5-intelligent-storage` + `v0.2.4-demo` / `v0.2.3-demo` / `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 
 ### 7.1 Verified Git Branch, Base & Tag Status
-- **Active Branch (`v0.2.4`):** `feature/v0.2.4-system-shortcuts` (branched from `main` / `v0.2.3-demo`; pending owner review).
-- **Previous Milestones:** `v0.2.3-demo` merged via PR #8 (Android widgets owner-approved); `v0.2.2-demo` merged via PR #7 (`66c3dbd`, tagged `166a604`, owner-approved); `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
+- **Active Branch (`v0.2.5`):** `feature/v0.2.5-intelligent-storage` (branched from `main` @ `v0.2.4-demo`; pending owner review).
+- **Previous Milestones:** `v0.2.4-demo` merged via PR #9 (owner-approved); `v0.2.3-demo` merged via PR #8 (Android widgets owner-approved); `v0.2.2-demo` merged via PR #7 (`66c3dbd`, tagged `166a604`, owner-approved); `v0.2.1-demo` merged via PR #6 (`0a9d18d`, owner-approved `53f3598`, tagged on `8f28c2f`); `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa`) on `ec5b5ae` remains intact on `main`.
 
 ---
 
-### 7.2 `v0.2.4` Build & Test Verification Results (`feature/v0.2.4-system-shortcuts`)
+### 7.2 `v0.2.5` Build & Test Verification Results (`feature/v0.2.5-intelligent-storage`)
 
 All commands below were executed sequentially after the final code edits under `source env.sh`:
 
 #### 1. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
 - **Exit Code:** `0` (`x86_64-unknown-linux-gnu`)
-- **Result:** **163 tests in 19 suites passed, 0 failures** (`148` baseline across `18` suites + `15` deterministic fake-clock `v0.2.4` tests in `SystemShortcutsTests.swift`).
-- **Platform-Gated Tests & Targets (`#if os(iOS)`):** `NikuWidget` (`#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `NikuAppIntents.swift`, `SystemShortcutsAdapter.swift`, `NotificationCenterAdapter.swift`, `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests do not execute on Linux.
+- **Result:** **181 tests in 20 suites passed, 0 failures** (`5.298s`; `163` baseline across `19` suites + `18` deterministic `v0.2.5` contract tests in `IntelligentStorageTests.swift`).
+- **Platform-Gated Tests & Targets (`#if os(iOS)`):** `AppleStorageProviders.swift` (`NWPathMonitor` / `URLSessionResourceTransport`), `NikuWidget` (`#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `NikuAppIntents.swift`, `SystemShortcutsAdapter.swift`, `NotificationCenterAdapter.swift`, `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests do not execute on Linux.
 
 #### 2. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (**Build complete! (1.88s)**, `0` errors)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (`AppIcon.png`, `Info.plist`, `Niku`; no `Metadata.appintents`, expected on `xtool 1.24.0` without Xcode).
-- **Provisioning Note:** `UIApplicationShortcutItem` quick actions work independently under free provisioning (`23M99R2PN2`). `Metadata.appintents` extraction and Control Center / WidgetKit `.appex` embedding require Xcode / paid Apple Developer provisioning; `com.niku.app` free-provisioning workflow is preserved via `ios/xtool.yml`.
+- **Exit Code:** `0` (**Build complete! (28.56 secs)**, `0` errors)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**18M** bundle; `Niku` arm64 executable `18,393,832` bytes; `AppIcon.png`, `Info.plist`).
+- **Provisioning Note:** `com.niku.app` free-provisioning workflow (`23M99R2PN2`) is preserved via `ios/xtool.yml` (and `ios/xtool.widget-enabled.yml` preserved).
 
 #### 3. Android Unit Tests & Debug APK (`./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`
-- **Exit Code:** `0` (`BUILD SUCCESSFUL in 27s`, `0` failures, `0` errors, `0` skipped)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **183 Debug tests + 183 Release tests passed, 0 failures, 0 errors, 0 skipped** (`168` baseline + `15` deterministic `v0.2.4` tests in `SystemShortcutsV024Test.kt`).
-- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
-- **Assistant Note:** Static `res/xml/shortcuts.xml` + `<capability>` BII bindings compile cleanly under `compileSdk 34`; live Google Assistant BII routing requires Play Console App Actions verification.
+- **Exit Code:** `0` (`BUILD SUCCESSFUL in 30s`, `0` failures, `0` errors, `0` skipped)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **201 Debug tests + 201 Release tests passed across 16 suites, 0 failures, 0 errors, 0 skipped** (`183` baseline + `18` deterministic `v0.2.5` contract tests in `IntelligentResourceCacheTest.kt`).
+- **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
+- **Scope Note:** Uses local sample fixtures & injectable mock transports only; no live Brightspace downloads.
 
 ---
 
@@ -894,12 +907,13 @@ def build_section_11():
     return """
 ## 11. Stage Closure, Known Limitations & Next Stage Readiness
 
-### 11.1 Milestone & Baseline Summary (`v0.2.4` Pending Review on `v0.2.3-demo` / `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
+### 11.1 Milestone & Baseline Summary (`v0.2.5` Pending Review on `v0.2.4-demo` / `v0.2.3-demo` / `v0.2.2-demo` / `v0.2.1-demo` / `v0.1.0-demo` Baselines)
 - **`v0.1.0-demo` Stage Closure (Preserved on `main` @ `ec5b5ae`):** Performance phases `2B.2.1`–`2B.2.4`, Phase 3 UCM demo/authorization docs, and PR #5 UI header & 3-dot activity filter refinements remain intact under annotated tag `v0.1.0-demo` (`1cb22b7`).
 - **`v0.2.1-demo` Universal Search & Spotlight (Merged into `main` via PR #6, Approved at `53f3598`, Tagged `8f28c2f`):** Native cross-platform offline search, PDF full-text extraction/highlighting, content-first viewers, and privacy-gated device indexing (`CoreSpotlight` on iOS; `AppSearch` + `ShortcutManagerCompat` on Android), owner-verified on physical iPhone (`arya’s iPhone`, iOS `27.2.1`) and `Niku_Pixel8_API34` Android emulator.
 - **`v0.2.2-demo` Advanced Reminders & Native Haptics Foundation (Merged into `main` via PR #7, Tagged `166a604`, Owner-Approved):** Local scheduling & reconciliation (`ReminderEngine.swift` / `ReminderScheduler.kt`), platform notification adapters, `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override + Snooze, and semantic `HapticManager`, verified with **130** Linux Swift tests, **147** Android Debug/Release tests, and owner device review.
 - **`v0.2.3-demo` Home & Lock Screen Widgets (Merged into `main` via PR #8, Android Widgets Owner-Approved):** 5 read-only widgets (`DailySummary`, `NextDeadline`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`WidgetIntents.swift` / `WidgetConfigureActivity.kt` + mutable `PendingIntent` template + `widget_config_btn` bypassing Android 14 `BAL_BLOCK`), local-day `Completed Today` accuracy (`manualCompletedAt`/`submittedAt`), `+N more` Small/Medium parity, boundary/midnight/timezone refresh, privacy redaction, 7 `WidgetEmptyState` values, and `niku://` deep-link routing, verified with **148** Linux Swift tests (`18` suites, `3.338s`), `Niku.app` (**17M**, `9.45s`), **168** Android Debug/Release tests (`14` suites), `app-debug.apk` (**33M**, `16s`), and live placement/reconfiguration/row navigation on `Niku_Pixel8_API34`. Deferred: iOS WidgetKit signing/App Group provisioning, `Metadata.appintents`, and physical `.appex` deployment.
-- **`v0.2.4` Siri & System Shortcuts (`feature/v0.2.4-system-shortcuts`, Pending Owner Review):** Cross-platform `SystemActionEngine` supporting all 8 academic actions, 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), personal task Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, course disambiguation, `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions, verified with **163** Linux Swift tests (`19` suites), `xtool dev build` (`Niku.app`, `1.88s`, no `Metadata.appintents`), **183** Android Debug/Release tests (`0` failures/skipped), and `assembleDebug` (`27s`).
+- **`v0.2.4-demo` Siri & System Shortcuts (Merged into `main` via PR #9, Owner-Approved):** Cross-platform `SystemActionEngine` supporting all 8 academic actions, 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), personal task Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, course disambiguation, `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions, verified with **163** Linux Swift tests (`19` suites), `xtool dev build` (`Niku.app`), **183** Android Debug/Release tests (`0` failures/skipped), and `assembleDebug`.
+- **`v0.2.5` Intelligent Downloads & Storage (`feature/v0.2.5-intelligent-storage`, Pending Owner Review):** Cross-platform Telegram-style seamless resource cache (`ResourceCacheManager` / `IntelligentResourceCacheManager`) with `Account/Institution/Course` isolation, atomic `.tmp` -> final rename, SHA-256 & byte-size integrity checks, concurrent deduplication, bounded transient retries, unknown-size byte cap, live network-transition cancellation, true LRU eviction by `lastAccessedAt` protecting active/minimized viewers & in-flight transfers, archived-course prefetch skip, offline revocation cleanup, PDF index invalidation, `Settings -> Data & Storage` subpage, and subtle native haptics, verified with **181** Linux Swift tests (`20` suites, `5.298s`), `xtool dev build` (`Niku.app`, **18M**, `28.56s`), **201** Android Debug/Release tests (`16` suites, `0` failures/skipped), and `assembleDebug` (`app-debug.apk`, **33M**, `30s`). Uses local fixtures & injectable mock transports only; no live Brightspace downloads.
 
 ---
 
@@ -975,8 +989,8 @@ def build_section_13():
 
 ### 13.1 Repository Summary
 - **Workspace:** `/home/arya/projects/niku-mobile`
-- **Active Git Branch:** `feature/v0.2.4-system-shortcuts` (branched from `main` / `v0.2.3-demo`)
-- **Baseline Release Tags:** `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (`166a604`) · `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
+- **Active Git Branch:** `feature/v0.2.5-intelligent-storage` (branched from `main` / `v0.2.4-demo`)
+- **Baseline Release Tags:** `v0.2.4-demo` (PR #9) · `v0.2.3-demo` (PR #8) · `v0.2.2-demo` (`166a604`) · `v0.2.1-demo` (`8f28c2f`) · `v0.1.0-demo` (`1cb22b7a1da28bd2b05aa7e0cce1313e5496b8aa` on `ec5b5ae`)
 - **Package / Application ID:** `com.niku.app`
 
 ### 13.2 Key File & Artifact Locations
@@ -991,7 +1005,7 @@ def build_section_13():
 - **iOS Store, Search & Reminders:** [`NikuStore.swift`](ios/Sources/Niku/Core/NikuStore.swift), [`SearchEngine.swift`](ios/Sources/Niku/Core/Search/SearchEngine.swift), [`SpotlightIndexer.swift`](ios/Sources/Niku/Platform/SpotlightIndexer.swift), [`ReminderEngine.swift`](ios/Sources/Niku/Core/ReminderEngine.swift), [`HapticManager.swift`](ios/Sources/Niku/Core/HapticManager.swift), [`NotificationCenterAdapter.swift`](ios/Sources/Niku/Platform/NotificationCenterAdapter.swift), [`NotificationsSettingsView.swift`](ios/Sources/Niku/UI/NotificationsSettingsView.swift)
 - **iOS Viewer Stack & Presenter:** [`ViewerManager.swift`](ios/Sources/Niku/Core/ViewerManager.swift), [`UnifiedViewerPresenter.swift`](ios/Sources/Niku/UI/Viewers/UnifiedViewerPresenter.swift)
 - **Android Debug APK:** `android/app/build/outputs/apk/debug/app-debug.apk` (`33M`)
-- **iOS App Bundle:** `ios/xtool/Niku.app` (`17M` bundle; Mach-O arm64 binary `16M`)
+- **iOS App Bundle:** `ios/xtool/Niku.app` (`18M` bundle; Mach-O arm64 binary `18,393,832` bytes)
 
 ### 13.3 Compact Technical Glossary
 - **Valence API:** D2L Brightspace's RESTful web API for learning management data exchange.
@@ -1011,16 +1025,16 @@ def build_section_14():
 | Document Domain | Coverage Level | Evidence & Verification Source |
 | :--- | :---: | :--- |
 | **Project Identity & Governance** | **Verified** | `InstitutionConfig.swift`, `InstitutionConfig.kt`, `README.md`, UCM docs |
-| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, `v0.2.2` Advanced Reminders & Native Haptics, `v0.2.3` Home & Lock Screen Widgets, and `v0.2.4` Siri & System Shortcuts |
-| **UI Baseline & PR #5 + v0.2.1–v0.2.4 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `TaskDetail`, `NikuWidgets` / `NikuWidgetProviders` + `WidgetConfigureActivity`, `SystemShortcutsAdapter` / `NikuAppIntents` / `res/xml/shortcuts.xml` |
-| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `WidgetSnapshot` / `WidgetProjection` / `WidgetSyncCoordinator`, `SystemActionEngine` |
+| **Product Specifications** | **Verified** | Audited across all 5 tabs, 3-dot menus, viewers, `v0.1.0-demo` UI, `v0.2.1` Search & Spotlight, `v0.2.2` Advanced Reminders & Native Haptics, `v0.2.3` Home & Lock Screen Widgets, `v0.2.4` Siri & System Shortcuts, and `v0.2.5` Intelligent Downloads & Storage |
+| **UI Baseline & PR #5 + v0.2.1–v0.2.5 Deltas** | **Verified** | `HomeView`/`HomeScreen`, `CoursesListView`/`CoursesScreen`, `SearchOverlayView`/`SearchScreen`, `NotificationsSettingsView`/`NotificationsSettingsScreen`, `DataStorageSettingsView`/`DataStorageSettingsScreen`, `TaskDetail`, `NikuWidgets` / `NikuWidgetProviders` + `WidgetConfigureActivity`, `SystemShortcutsAdapter` / `NikuAppIntents` / `res/xml/shortcuts.xml` |
+| **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `WidgetSnapshot` / `WidgetProjection` / `WidgetSyncCoordinator`, `SystemActionEngine`, `ResourceCacheManager` / `IntelligentResourceCacheManager` |
 | **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
-| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), `166a604` (`v0.2.2-demo`), `v0.2.3-demo`, and `feature/v0.2.4-system-shortcuts` |
-| **Current Build & Test State** | **Verified** | iOS `163/19` suites (`swift test`) + `xtool dev build` (`Niku.app`, `1.88s`, no `Metadata.appintents`); Android `183` tests (`testDebugUnitTest` & `testReleaseUnitTest`, `0` failures/skipped), `assembleDebug` (`27s`) |
-| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, iOS `23M99R2PN2` free-provisioning `.appex`/App Group/`Metadata.appintents` limits, Android `widgetCategory="home_screen"` & Play Console App Actions verification, and `#if os(iOS)` Linux execution caveats explicitly noted |
+| **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), `166a604` (`v0.2.2-demo`), `v0.2.3-demo`, `v0.2.4-demo`, and `feature/v0.2.5-intelligent-storage` |
+| **Current Build & Test State** | **Verified** | iOS `181/20` suites (`swift test`, `5.298s`) + `xtool dev build` (`Niku.app`, `18M`, `28.56s`); Android `201/16` suites (`testDebugUnitTest` & `testReleaseUnitTest`, `0` failures/skipped), `assembleDebug` (`33M`, `30s`) |
+| **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, `v0.2.5` local fixtures & mock transports only (no live Brightspace downloads), iOS `23M99R2PN2` free-provisioning `.appex`/App Group/`Metadata.appintents` limits, Android `widgetCategory="home_screen"` & Play Console App Actions verification, and `#if os(iOS)` Linux execution caveats explicitly noted |
 
 ---
-**END OF MASTER HANDOFF SPECIFICATION — `v0.2.4` SIRI & SYSTEM SHORTCUTS (`v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**
+**END OF MASTER HANDOFF SPECIFICATION — `v0.2.5` INTELLIGENT DOWNLOADS & STORAGE (`v0.2.4-demo`, `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` BASELINES PRESERVED)**
 """
 
 

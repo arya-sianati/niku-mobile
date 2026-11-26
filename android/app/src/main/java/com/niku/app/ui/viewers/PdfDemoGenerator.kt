@@ -9,12 +9,17 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.niku.app.data.AcademicSnapshot
+import com.niku.app.data.storage.CacheScopeKey
+import com.niku.app.data.storage.IntelligentResourceCacheManager
+import com.niku.app.data.storage.ResourceTransferRequest
 import com.niku.app.model.ContentType
 import com.niku.app.model.CourseColorToken
+import com.niku.app.model.ResourceCategory
 import com.niku.app.model.ViewerItem
 import com.niku.app.model.ViewerKind
 import com.niku.app.search.PdfBoxTextExtractor
 import com.niku.app.search.PdfSearchIndexCoordinator
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileOutputStream
 
@@ -44,7 +49,8 @@ object PdfDemoGenerator {
         context: Context,
         snapshot: AcademicSnapshot,
         cacheClearedAtMillis: Long?,
-        pdfIndexCoordinator: PdfSearchIndexCoordinator
+        pdfIndexCoordinator: PdfSearchIndexCoordinator,
+        resourceCacheManager: IntelligentResourceCacheManager? = null
     ) {
         if (cacheClearedAtMillis != null) {
             pdfIndexCoordinator.purgeAllBodies()
@@ -52,10 +58,12 @@ object PdfDemoGenerator {
         }
         val extractor = PdfBoxTextExtractor(context)
         val courseMap = snapshot.courses.associateBy { it.id }
+        val archivedTermIds = snapshot.terms.filter { it.isArchived }.mapTo(hashSetOf()) { it.id }
         val existingFiles = linkedMapOf<String, File>()
 
         for (mod in snapshot.modules) {
             val course = courseMap[mod.courseId]
+            if (course != null && course.termId in archivedTermIds) continue
             val prefix = course?.code ?: "UCM"
             val token = course?.defaultColorToken ?: CourseColorToken.COBALT
             for (item in mod.items) {
@@ -72,6 +80,23 @@ object PdfDemoGenerator {
                 )
                 val file = ensureDemoPdfFile(context, viewerItem)
                 existingFiles[viewerItem.id] = file
+                if (resourceCacheManager != null) {
+                    runCatching {
+                        runBlocking {
+                            resourceCacheManager.registerExistingFile(
+                                request = ResourceTransferRequest(
+                                    resourceId = viewerItem.id,
+                                    scope = CacheScopeKey(courseId = mod.courseId),
+                                    category = ResourceCategory.DOCUMENTS,
+                                    versionToken = "v2",
+                                    fileExtension = "pdf",
+                                    isPdf = true
+                                ),
+                                sourceFile = file
+                            )
+                        }
+                    }
+                }
             }
         }
 

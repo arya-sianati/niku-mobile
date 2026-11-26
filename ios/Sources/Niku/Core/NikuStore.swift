@@ -62,6 +62,10 @@ public final class NikuStore {
         }
     }
     public private(set) var diskCacheBytes: Int64 = 0
+    public private(set) var storageBreakdown: StorageBreakdown = .empty
+    public private(set) var courseStorageUsages: [CourseStorageUsage] = []
+    public private(set) var effectiveMaxCacheBytes: Int64 = 5 * 1_024 * 1_024 * 1_024
+    public private(set) var lastClearResult: ClearCacheResult? = nil
 
     // MARK: - Algorithmic Optimization & Query Memoization (Phase 2B.2.3)
     public private(set) var taskDataVersion: UInt64 = 0
@@ -127,12 +131,17 @@ public final class NikuStore {
     public private(set) var lastPlannedNotifications: [PlannedNotificationRequest] = []
     public private(set) var latestWidgetSnapshot: WidgetSnapshot?
     public let diskCacheDirectoryURL: URL
+    public let resourceCacheManager: ResourceCacheManager
     public var calendar: Calendar
 
     public init(
         dataProvider: any AcademicDataProvider = DemoAcademicRepository(),
         persistence: any PersistenceBackend = ApplicationSupportPersistenceBackend(),
         diskCacheDirectoryURL: URL = DiskCacheManager.defaultViewerCacheDirectoryURL(),
+        resourceCacheDirectoryURL: URL? = nil,
+        resourceTransport: (any ResourceTransport)? = nil,
+        networkMonitor: (any NetworkMonitor)? = nil,
+        diskSpaceProvider: (any DiskSpaceProvider)? = nil,
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
         preloadedSnapshot: AcademicSnapshot? = nil,
@@ -164,6 +173,39 @@ public final class NikuStore {
         self.calendar = calendar
         let pdfIndexURL = (persistence is InMemoryPersistenceBackend) ? nil : PdfTextIndex.defaultIndexFileURL()
         self.searchEngine = SearchEngine(pdfIndex: PdfTextIndex(storageFileURL: pdfIndexURL))
+
+        let resolvedResourceCacheURL: URL
+        if let resourceCacheDirectoryURL {
+            resolvedResourceCacheURL = resourceCacheDirectoryURL
+        } else if persistence is InMemoryPersistenceBackend {
+            resolvedResourceCacheURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("NikuResourceCache-\(UUID().uuidString)", isDirectory: true)
+        } else {
+            resolvedResourceCacheURL = ResourceCacheManager.defaultCacheRootURL()
+        }
+        let resolvedMonitor: any NetworkMonitor
+        if let networkMonitor {
+            resolvedMonitor = networkMonitor
+        } else {
+            #if canImport(Network) && os(iOS)
+            resolvedMonitor = AppleNetworkMonitor()
+            #else
+            resolvedMonitor = StaticNetworkMonitor(initialStatus: .wifi)
+            #endif
+        }
+        #if os(iOS)
+        let resolvedTransport = resourceTransport ?? URLSessionResourceTransport()
+        #else
+        let resolvedTransport = resourceTransport ?? OfflineFallbackResourceTransport()
+        #endif
+        let resolvedDiskSpace = diskSpaceProvider ?? SystemDiskSpaceProvider()
+        self.resourceCacheManager = ResourceCacheManager(
+            cacheRootURL: resolvedResourceCacheURL,
+            settings: .default,
+            transport: resolvedTransport,
+            networkMonitor: resolvedMonitor,
+            diskSpaceProvider: resolvedDiskSpace
+        )
 
         // Fresh-launch reset rules:
         // 1. Calendar selected date ALWAYS resets to Today on fresh launch.
@@ -228,6 +270,29 @@ public final class NikuStore {
         self.lastPlannedNotifications = computePlannedNotifications(now: referenceDate)
         self.syncWidgetSnapshot(reloadTimelines: false)
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
+
+        let capturedSettings = self.persistedState.dataStorageSettings
+        let cacheManager = self.resourceCacheManager
+        Task { [weak self] in
+            await cacheManager.setCallbacks(
+                onPdfInvalidated: { [weak self] contentItemId in
+                    Task { @MainActor [weak self] in
+                        self?.searchEngine.pdfIndex.removeEntry(contentItemId: contentItemId)
+                        if self?.searchSession.isActive == true {
+                            self?.performSearch()
+                        }
+                    }
+                },
+                onCacheChanged: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        await self?.refreshStorageMetrics()
+                    }
+                }
+            )
+            await cacheManager.updateSettings(capturedSettings)
+            await cacheManager.startNetworkObservation()
+            await self?.refreshStorageMetrics()
+        }
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
         self.searchSession = SearchSessionState(
             isActive: false,
@@ -1592,18 +1657,87 @@ public final class NikuStore {
     }
 
     public var totalCacheBytes: Int64 {
-        persistedState.simulatedCacheBytes + diskCacheBytes
+        persistedState.simulatedCacheBytes + diskCacheBytes + storageBreakdown.totalBytes
     }
 
     public var formattedCacheSize: String {
+        Self.formatByteCount(totalCacheBytes)
+    }
+
+    public static func formatByteCount(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useKB, .useMB, .useGB]
         formatter.countStyle = .file
-        return formatter.string(fromByteCount: totalCacheBytes)
+        return formatter.string(fromByteCount: max(0, bytes))
     }
 
     public func refreshDiskCacheSize() {
         diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
+    }
+
+    public func refreshStorageMetrics() async {
+        refreshDiskCacheSize()
+        storageBreakdown = await resourceCacheManager.storageBreakdown()
+        courseStorageUsages = await resourceCacheManager.courseUsages()
+        effectiveMaxCacheBytes = await resourceCacheManager.effectiveMaxCacheBytes()
+    }
+
+    public func scopeKey(forCourseId courseId: String) -> CacheScopeKey {
+        CacheScopeKey(
+            accountId: config.studentProfile.id,
+            institutionId: config.institutionId,
+            courseId: courseId
+        )
+    }
+
+    public func isCourseArchived(_ courseId: String) -> Bool {
+        guard let termId = course(id: courseId)?.termId,
+              let term = snapshot.terms.first(where: { $0.id == termId }) else {
+            return false
+        }
+        return !term.isCurrent
+    }
+
+    public func syncProtectedViewerResourceIds(_ ids: Set<String>) {
+        Task {
+            await resourceCacheManager.updateProtectedResourceIds(ids)
+        }
+    }
+
+    public func updateDataStorageSettings(_ newSettings: DataStorageSettings) {
+        persistedState.dataStorageSettings = newSettings
+        persist()
+        triggerHaptic(.selection)
+        Task {
+            await resourceCacheManager.updateSettings(newSettings)
+            await refreshStorageMetrics()
+        }
+    }
+
+    @discardableResult
+    public func clearCourseCache(courseId: String) async -> ClearCacheResult {
+        let result = await resourceCacheManager.clearCourse(courseId: courseId)
+        lastClearResult = result
+        await refreshStorageMetrics()
+        triggerHaptic(result.protectedCount > 0 ? .warning : .success)
+        return result
+    }
+
+    @discardableResult
+    public func clearAllIntelligentCache() async -> ClearCacheResult {
+        let result = await resourceCacheManager.clearAll()
+        persistedState.simulatedCacheBytes = 0
+        persistedState.cacheClearedAt = referenceDate
+        DiskCacheManager.clearDirectory(at: diskCacheDirectoryURL)
+        diskCacheBytes = 0
+        if result.protectedCount == 0 {
+            searchEngine.pdfIndex.clear()
+        }
+        lastClearResult = result
+        persist()
+        await refreshStorageMetrics()
+        triggerHaptic(result.protectedCount > 0 ? .warning : .success)
+        return result
     }
 
     // MARK: - Mutations (Persisted vs Session-Only)
@@ -2260,9 +2394,21 @@ public final class NikuStore {
                         into: searchEngine.pdfIndex
                     )
                     #endif
+                    let req = ResourceRequest(
+                        resourceId: resource.id,
+                        contentItemId: item.id,
+                        scope: scopeKey(forCourseId: item.courseId),
+                        category: .documents,
+                        fileExtension: "pdf",
+                        versionToken: "v2",
+                        isPdf: true,
+                        isCourseArchived: isCourseArchived(item.courseId),
+                        urlString: item.urlString
+                    )
+                    await resourceCacheManager.registerLocalFile(request: req, fileURL: fileURL)
                 }
             }
-            refreshDiskCacheSize()
+            await refreshStorageMetrics()
         } else {
             // Ensure disk-reconciled index drops anything cleared on disk
             reconcilePdfIndexWithDisk()
@@ -2284,6 +2430,21 @@ public final class NikuStore {
             into: searchEngine.pdfIndex
         )
         #endif
+        let resolvedCourseId = courseId ?? "general"
+        let req = ResourceRequest(
+            resourceId: "content:\(contentItemId)",
+            contentItemId: contentItemId,
+            scope: scopeKey(forCourseId: resolvedCourseId),
+            category: .documents,
+            fileExtension: "pdf",
+            versionToken: "v2",
+            isPdf: true,
+            isCourseArchived: isCourseArchived(resolvedCourseId)
+        )
+        Task {
+            await resourceCacheManager.registerLocalFile(request: req, fileURL: fileURL)
+            await refreshStorageMetrics()
+        }
         refreshDiskCacheSize()
         if searchSession.isActive {
             performSearch()

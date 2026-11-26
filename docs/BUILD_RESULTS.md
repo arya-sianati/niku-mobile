@@ -4,7 +4,27 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Milestone (`v0.2.4` — Siri & System Shortcuts on `feature/v0.2.4-system-shortcuts`, Pending Owner Review)
+## 1. Current Milestone (`v0.2.5` — Intelligent Downloads & Storage on `feature/v0.2.5-intelligent-storage`, Pending Owner Review)
+
+- **Branch & Base:** `feature/v0.2.5-intelligent-storage` branched from `main` (`v0.2.4-demo`). Implementation complete across iOS and Android; **pending owner review**.
+- **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk` (`ios/xtool.yml` and `ios/xtool.widget-enabled.yml` preserved). Zero live Brightspace API calls; local sample fixtures & injectable mock transports (`ResourceTransport` / `NetworkMonitor` / `DiskSpaceProvider`), true LRU eviction by `lastAccessedAt`, active/minimized/in-flight protection, PDF full-text index invalidation/reindexing, `Data & Storage` Settings subpage, and subtle native haptics. No download buttons, download-all, bulk downloads, Downloads tab, or routine download notifications.
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `5.298s` (`x86_64-unknown-linux-gnu`, `0` failures) | **181 tests in 20 suites passed** (`163` baseline + `18` deterministic `v0.2.5` cases in `IntelligentStorageTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (28.56 secs)** (`0` errors) | `ios/xtool/Niku.app` (**18M** bundle; `Niku` arm64 executable `18,393,832` bytes) |
+| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 30s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **201 tests in 16 suites passed, 0 failures, 0 errors, 0 skipped**; `testReleaseUnitTest`: **201 tests in 16 suites passed, 0 failures, 0 errors, 0 skipped** (`183` baseline + `18` `IntelligentResourceCacheTest` cases)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+
+### Remaining Limitations (`v0.2.5`)
+
+1. **Local Fixtures & Injectable Mock Transports Only:** No live Brightspace downloads or background LMS fetch are executed until UCM IT Brightspace OAuth 2.0 / Valence API authorization is approved.
+2. **Owner UI & Device Runtime Review Pending:** Automated contract tests and native builds pass on both platforms; interactive device runtime testing of `Data & Storage` Settings, live `NWPathMonitor` / `ConnectivityManager` transitions, and viewer cache protection remains pending owner review.
+
+---
+
+## 2. Previous Milestone (`v0.2.4-demo` — Siri & System Shortcuts on `main`, PR #9)
 
 - **Branch & Base:** `feature/v0.2.4-system-shortcuts` branched from `main` (`v0.2.3-demo`). Implementation complete across iOS and Android; **pending owner review**.
 - **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; deterministic `SystemActionEngine`, `niku://` deep-link routing, static/dynamic quick actions, `AppIntent`s / Control Center widgets (`#if canImport(...)`), Android `res/xml/shortcuts.xml` + `<capability>` BII bindings, lock-screen privacy redaction, and `systemShortcutsEnabled` persistence migration only.

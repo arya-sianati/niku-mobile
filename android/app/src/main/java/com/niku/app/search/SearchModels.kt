@@ -76,9 +76,9 @@ enum class SearchSettingsDestination(
     ),
     CLEAR_CACHE(
         id = "clear-cache",
-        title = "Clear Local Cache",
-        subtitle = "Clear cached sample PDFs and offline document previews",
-        keywords = "clear cache storage offline pdf downloads disk space"
+        title = "Data & Storage",
+        subtitle = "Cache breakdown, automatic downloads, per-course & clear storage",
+        keywords = "clear cache storage offline pdf downloads disk space wifi mobile data"
     ),
     SPOTLIGHT_INDEXING(
         id = "spotlight-indexing",
