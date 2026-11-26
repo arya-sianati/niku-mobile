@@ -1,6 +1,6 @@
 # Niku Demo Verification Checklist
 
-Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.3` Home & Lock Screen Widgets on `feature/v0.2.3-widgets`, building on `v0.2.2-demo`, `v0.2.1-demo`, and `v0.1.0-demo` on `main`).
+Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.4` Siri & System Shortcuts on `feature/v0.2.4-system-shortcuts`, building on `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo`, and `v0.1.0-demo` on `main`).
 
 ---
 
@@ -167,7 +167,34 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 11. Verification Status (`v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+## 11. Siri & System Shortcuts (`v0.2.4`)
+
+- [ ] **All 8 Academic Actions (`SystemActionEngine`):** Verify deterministic behavior using local academic data and completion rules:
+  1. **Due today** (`DUE_TODAY`)
+  2. **Due tomorrow** (`DUE_TOMORROW`)
+  3. **Next deadline** (`NEXT_DEADLINE`)
+  4. **Overdue assignments** (`OVERDUE_ASSIGNMENTS`)
+  5. **Open course** (`OPEN_COURSE` by name/code, routing to `niku://course/<id>`)
+  6. **Search Niku** (`SEARCH_NIKU`, routing to `niku://search` or `niku://search?q=...`)
+  7. **Add personal task** (`ADD_PERSONAL_TASK`, routing to `niku://new-task` or executing with confirmation)
+  8. **Unread academic updates count** (`UNREAD_UPDATES_COUNT`)
+- [ ] **4 App Icon Quick Actions (`Search`, `Planner`, `Updates`, `New Task`):** Long-press the Niku app icon on iOS (`UIApplicationShortcutItems` in `Info.plist` + `SystemShortcutsAdapter.swift`) and Android (`res/xml/shortcuts.xml` static shortcuts) to verify all 4 quick actions launch cleanly in both cold and warm states, call `flushPendingDrafts()`, and are blocked during an active `requiresLockDownBrowser` / quiz session.
+- [ ] **Personal Task Confirmation & Idempotency:** Trigger **Add personal task** via shortcut/intent; verify default due date is **Tomorrow at 5:00 PM**, explicit confirmation is required (`requestConfirmation` on iOS / `CREATE_THING` confirmation on Android), cancelling creates no task, and repeating the same idempotency token within the bounded 64-token cache does not create duplicate tasks.
+- [ ] **Course Disambiguation:** Query **Open course** with an ambiguous partial name/code (e.g., `CS` matching `CS 4120`, `CS 4300`, `CS 3500`); verify disambiguation options are returned (`requestDisambiguation` on iOS) rather than guessing or hallucinating a course.
+- [ ] **Settings `System Shortcuts` Toggle:** Open **Settings -> Siri & System Shortcuts** (iOS) / **Settings -> Privacy & Security -> System Shortcuts** (Android), confirm it defaults to `true` (with backward-compatible persistence migration), and verify disabling it blocks all shortcut/deep-link/intent handlers cleanly and clears dynamic shortcut entries while clearly distinguishing OS-managed controls.
+- [ ] **Privacy & Hard-Blocked Forbidden Actions:**
+  - Verify lock-screen privacy redaction (`hideSensitiveLockScreenDetails && isDeviceLocked`) redacts sensitive titles/details.
+  - Confirm hard-blocked forbidden actions (`GRADE_QUERY`/`gradeQuery`, `FEEDBACK_QUERY`/`feedbackQuery`, `COMPLETE_TASK`/`completeTask`, `SUBMIT_ASSIGNMENT`/`submitAssignment`, `PROTECTED_QUIZ_ACTION`/`quizAction`, `LIVE_ACTIVITY`, `TIMER`) are rejected and never executed.
+- [ ] **Toolchain & Assistant Limitations (`v0.2.4`):**
+  - **iOS:** `UIApplicationShortcutItem` quick actions work independently under free provisioning (`23M99R2PN2`); `NikuAppIntents.swift` and `NikuControlWidgets.swift` compile cleanly (`#if canImport(AppIntents)` / `#if canImport(WidgetKit)`), while Siri/Shortcuts `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning.
+  - **Android:** Static `res/xml/shortcuts.xml` + `<capability>` BII bindings (`OPEN_APP_FEATURE`, `CREATE_THING`, `GET_THING`) compile cleanly under `compileSdk 34`, while live Google Assistant BII routing requires Play Console App Actions verification.
+- [ ] **Automated Verification (`v0.2.4`):**
+  - [x] **iOS Tests & Build:** `source env.sh && cd ios && swift test` (**163 tests in 19 suites passed**, including `15` deterministic tests in `SystemShortcutsTests.swift`) and `source env.sh && cd ios && xtool dev build` (**Build complete! 1.88s**, `ios/xtool/Niku.app`, no `Metadata.appintents`).
+  - [x] **Android Tests & Build:** `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` (**183 tests passed** in Debug & Release, `0` failures/skipped, including `15` tests in `SystemShortcutsV024Test.kt`; `BUILD SUCCESSFUL in 27s`).
+
+---
+
+## 12. Verification Status (`v0.2.4` on `feature/v0.2.4-system-shortcuts` + `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
 
 - [x] **Android Test Suite & Runtime Verification (`v0.2.3-demo`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **168** Debug + **168** Release unit tests across **14** suites (`0` failures, `0` skipped), including `WidgetsV023Test` (`21` tests), `AdvancedRemindersV022Test` (`26` tests), and `UniversalSearchTest` (`15` tests). Runtime-verified on `Niku_Pixel8_API34` (`DailySummaryWidgetProvider` + `UpdatesWidgetProvider` placed on Home Screen, `WidgetConfigureActivity` reconfiguration via `⚙`, individual collection row navigation into `CS 4120 Overview`, and owner-approved).
 - [x] **Android Native Build (`v0.2.3-demo`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**, `16s`).
@@ -185,7 +212,7 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 12. UCM Institutional Demonstration & Authorization Verification Gate
+## 13. UCM Institutional Demonstration & Authorization Verification Gate
 
 - [ ] **Zero Live LMS Calls:** Verify zero outbound network requests to `ucmo.brightspace.com` are initiated during demo presentation.
 - [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`demo-jordan-patel` / `UCM-DEMO-4092`, B.S. Computer Science & Mathematics) across Settings, Home header, and discussion replies.

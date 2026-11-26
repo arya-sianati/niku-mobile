@@ -115,6 +115,7 @@ data class PersistedAppState(
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val cacheClearedAtMillis: Long? = null,
     val spotlightIndexingEnabled: Boolean = true,
+    val systemShortcutsEnabled: Boolean = true,
     val recentSearchQueries: List<RecentSearchEntry> = emptyList(),
     val recentlyOpenedItems: List<RecentlyOpenedEntry> = emptyList(),
     val taskReminderOverrides: Map<String, TaskReminderOverride> = emptyMap(),

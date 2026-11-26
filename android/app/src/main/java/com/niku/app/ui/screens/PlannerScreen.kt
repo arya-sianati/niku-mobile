@@ -110,8 +110,6 @@ fun PlannerScreen(
     state: NikuStateHolder,
     modifier: Modifier = Modifier
 ) {
-    var showAddTaskSheet by remember { mutableStateOf(false) }
-
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize()
@@ -196,7 +194,7 @@ fun PlannerScreen(
                                 },
                                 onClick = {
                                     showMenu = false
-                                    showAddTaskSheet = true
+                                    state.openAddPersonalTaskSheet()
                                 }
                             )
                         }
@@ -237,10 +235,10 @@ fun PlannerScreen(
         }
     }
 
-    if (showAddTaskSheet) {
+    if (state.showAddPersonalTaskSheet) {
         QuickPersonalTaskSheet(
             state = state,
-            onDismiss = { showAddTaskSheet = false }
+            onDismiss = { state.dismissAddPersonalTaskSheet() }
         )
     }
 }

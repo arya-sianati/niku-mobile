@@ -23,6 +23,7 @@ import com.niku.app.data.SharedPreferencesPersistenceStore
 import com.niku.app.model.AppearanceMode
 import com.niku.app.platform.ReminderNotificationManager
 import com.niku.app.search.NikuAppSearchManager
+import com.niku.app.shortcuts.SystemShortcutDeepLink
 import com.niku.app.state.NikuStateHolder
 import com.niku.app.ui.NikuApp
 import com.niku.app.ui.theme.isReducedMotionEnabled
@@ -194,9 +195,17 @@ class MainActivity : ComponentActivity() {
         }
         val widgetUri = intent.getStringExtra(NikuWidgetRemoteViewsService.EXTRA_FILL_IN_URI)
             ?: intent.getStringExtra(BaseNikuWidgetProvider.EXTRA_WIDGET_ROUTE)
-            ?: intent.dataString?.takeIf { it.startsWith("niku://") && !it.startsWith("niku://search/") }
         if (!widgetUri.isNullOrBlank()) {
             viewModel.state.handleWidgetDeepLinkUri(widgetUri)
+            return
+        }
+        val dataUri = intent.dataString
+        if (!dataUri.isNullOrBlank()) {
+            if (SystemShortcutDeepLink.parse(dataUri) != null) {
+                viewModel.state.handleSystemShortcutUri(dataUri)
+            } else if (dataUri.startsWith("niku://") && !dataUri.startsWith("niku://search/")) {
+                viewModel.state.handleWidgetDeepLinkUri(dataUri)
+            }
         }
     }
 

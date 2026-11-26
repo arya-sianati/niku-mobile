@@ -1,6 +1,6 @@
 # Niku v0.2 — Master Product Specification
 
-**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved, merged via PR #6, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) completed, owner-approved, merged via PR #7, and tagged `v0.2.2-demo` (`166a604`). `v0.2.3` (Home & Lock Screen Widgets) completed, Android widgets owner-approved, merged via PR #8, and tagged `v0.2.3-demo` (with iOS WidgetKit extension signing/App Intents metadata/physical deployment deferred pending paid Apple Developer provisioning). Milestones `v0.2.4`–`v0.2.6` are approved product scope (implementation not started).  
+**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved, merged via PR #6, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) completed, owner-approved, merged via PR #7, and tagged `v0.2.2-demo` (`166a604`). `v0.2.3` (Home & Lock Screen Widgets) completed, Android widgets owner-approved, merged via PR #8, and tagged `v0.2.3-demo` (with iOS WidgetKit extension signing/App Intents metadata/physical deployment deferred pending paid Apple Developer provisioning). `v0.2.4` (Siri & System Shortcuts) is implemented on `feature/v0.2.4-system-shortcuts` (pending owner review). Milestones `v0.2.5`–`v0.2.6` are approved product scope (implementation not started).  
 **Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` (`8f28c2f`, PR #6), `v0.2.2-demo` (`166a604`, PR #7), and `v0.2.3-demo` (PR #8) merged into `main`.  
 **Repository:** `arya-sianati/niku-mobile`  
 **Target:** Native iOS and Android, UCM-first, offline Demo Mode.  
@@ -122,6 +122,11 @@ Read-only informational widgets; no completion actions, calendar widget, in-app 
 Acceptance: real widget gallery/install where available, all five types/sizes/configs, theme/privacy, tap routes, grouping count, empty states, snapshot updates, lockscreen host availability. Build and verify extension separately where possible.
 
 ## 5. v0.2.4 — Siri & System Shortcuts
+
+**Status:** Implemented on `feature/v0.2.4-system-shortcuts` (**pending owner review**; `163` Linux `swift test` cases / `183` Android unit tests passing).
+- **Platform Capabilities & Toolchain Limits (`v0.2.4`):**
+  - **iOS:** `UIApplicationShortcutItem` app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`) work independently under free provisioning (`23M99R2PN2`) via `Platform/SystemShortcutsAdapter.swift`, `Info.plist`, and `NikuAppDelegate` / `NikuSceneDelegate`. `Platform/NikuAppIntents.swift` (`#if canImport(AppIntents) && os(iOS)`, `CourseAppEntity`, all 8 `AppIntent`s, `NikuAppShortcutsProvider`) and `Sources/NikuWidget/NikuControlWidgets.swift` (`#if canImport(WidgetKit)`, `@available(iOS 18.0, *)` `SearchNikuControlWidget` & `NewTaskControlWidget`) compile cleanly, while Siri/Shortcuts `Metadata.appintents` extraction and Control Center `.appex` embedding require Xcode / paid Apple Developer provisioning.
+  - **Android:** Static `res/xml/shortcuts.xml` (4 static App Icon Quick Actions) + `<capability>` BII bindings (`actions.intent.OPEN_APP_FEATURE`, `CREATE_THING`, `GET_THING`) compile cleanly under `compileSdk 34` / `minSdk 24` / `targetSdk 34`, while live Google Assistant BII routing requires Play Console App Actions verification.
 
 No independent voice assistant. Use native App Intents/Shortcuts/Siri and Android native app shortcuts/voice integrations where supported. Reuse approved search, planning, summary and navigation contracts.
 

@@ -1,3 +1,11 @@
 <resources>
     <string name="app_name">Niku</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search Niku</string>
+    <string name="shortcut_planner_short">Planner</string>
+    <string name="shortcut_planner_long">Open Planner</string>
+    <string name="shortcut_updates_short">Updates</string>
+    <string name="shortcut_updates_long">Academic Updates</string>
+    <string name="shortcut_new_task_short">New Task</string>
+    <string name="shortcut_new_task_long">Add Personal Task</string>
 </resources>

@@ -107,6 +107,8 @@ public enum SpotlightAllowlist {
             "niku://planner",
             "niku://updates",
             "niku://courses",
+            "niku://search",
+            "niku://new-task",
             "niku://course/",
             "niku://task/",
             "niku://personal/",
@@ -124,6 +126,8 @@ public enum DeepLinkValidator {
     public enum Resolution: Equatable, Sendable {
         case tab(AppTab)
         case route(tab: AppTab, route: AppRoute)
+        case search(query: String?)
+        case newTask
         case gatedPostFirst(courseId: String, topicId: String)
         case unavailable(title: String, message: String)
     }
@@ -136,6 +140,18 @@ public enum DeepLinkValidator {
         topicsByCourseId: [String: [DiscussionTopic]],
         hasUserPostedInTopic: (String) -> Bool
     ) -> Resolution {
+        if identifierOrURL.hasPrefix("niku://search") {
+            if let comps = URLComponents(string: identifierOrURL) {
+                let rawQuery = comps.queryItems?.first(where: { $0.name == "q" })?.value
+                let trimmed = rawQuery?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .search(query: (trimmed?.isEmpty == false) ? trimmed : nil)
+            }
+            return .search(query: nil)
+        }
+        if identifierOrURL == "niku://new-task" || identifierOrURL.hasPrefix("niku://new-task?") {
+            return .newTask
+        }
+
         let normalized = normalizeToUniqueId(identifierOrURL)
         guard let normalized else {
             return .unavailable(

@@ -173,6 +173,13 @@ public struct MainTabView: View {
                 restoreDiscussionDraft(draft)
             }
             viewerManager.syncDiscussionDrafts(from: store)
+            syncLockDownGuard()
+        }
+        .onChange(of: viewerManager.stack.activeSession?.id) { _, _ in
+            syncLockDownGuard()
+        }
+        .onChange(of: viewerManager.stack.activeSession?.state.hasActiveQuizOrForm) { _, _ in
+            syncLockDownGuard()
         }
         .onChange(of: store.persistedState.discussionDrafts) { _, _ in
             viewerManager.syncDiscussionDrafts(from: store)
@@ -196,6 +203,23 @@ public struct MainTabView: View {
         }
         #if os(iOS)
         .onAppear {
+            store.onSyncSystemShortcuts = { enabled in
+                QuickActionCoordinator.syncDynamicShortcuts(enabled: enabled)
+            }
+            QuickActionCoordinator.syncDynamicShortcuts(enabled: store.persistedState.systemShortcutsEnabled)
+            QuickActionCoordinator.shared.onDeepLink = { deepLink in
+                handleIncomingDeepLink(deepLink, fromSystemShortcut: true)
+            }
+            #if canImport(AppIntents)
+            NikuAppIntentsBridge.shared.store = store
+            NikuAppIntentsBridge.shared.onOpenDeepLink = { deepLink in
+                handleIncomingDeepLink(deepLink, fromSystemShortcut: true)
+            }
+            #endif
+            if let pending = store.pendingSystemShortcutURL {
+                store.pendingSystemShortcutURL = nil
+                handleIncomingDeepLink(pending, fromSystemShortcut: true)
+            }
             #if canImport(UserNotifications)
             let adapter = UNUserNotificationCenterAdapter(
                 onOpenDeepLink: { deepLink in
@@ -239,12 +263,29 @@ public struct MainTabView: View {
         }
     }
 
-    private func handleIncomingDeepLink(_ identifierOrURL: String) {
+    private func handleIncomingDeepLink(_ identifierOrURL: String, fromSystemShortcut: Bool = false) {
+        store.flushPendingDrafts()
+        let isSystemShortcutRoute = fromSystemShortcut ||
+            identifierOrURL.hasPrefix("niku://search") ||
+            identifierOrURL.hasPrefix("niku://new-task")
+        if store.hasActiveLockDownOrQuiz && !isSystemShortcutRoute {
+            deepLinkUnavailableAlert = ("Assessment Active", SystemActionEngine.lockDownBlockedMessage)
+            return
+        }
+        let resolution = isSystemShortcutRoute
+            ? store.resolveSystemShortcutDeepLink(identifierOrURL)
+            : store.resolveDeepLink(identifierOrURL)
+
+        if case .unavailable(let title, let message) = resolution {
+            deepLinkUnavailableAlert = (title, message)
+            return
+        }
+
         if store.searchSession.isActive {
             searchPath = NavigationPath()
             store.closeSearch()
         }
-        switch store.resolveDeepLink(identifierOrURL) {
+        switch resolution {
         case .tab(let tab):
             selectedTab = tab
             switch tab {
@@ -273,6 +314,15 @@ public struct MainTabView: View {
                 settingsPath = NavigationPath()
                 settingsPath.append(route)
             }
+        case .search(let query):
+            store.openSearch(from: selectedTab)
+            if let query {
+                store.updateSearchQuery(query)
+            }
+        case .newTask:
+            selectedTab = .planner
+            plannerPath = NavigationPath()
+            store.pendingNewPersonalTaskSheet = true
         case .gatedPostFirst(let courseId, let topicId):
             selectedTab = .courses
             coursesPath = NavigationPath()
@@ -281,6 +331,16 @@ public struct MainTabView: View {
             deepLinkUnavailableAlert = (title, message)
         }
     }
+
+    #if os(iOS)
+    private func syncLockDownGuard() {
+        if let active = viewerManager.stack.activeSession {
+            store.hasActiveLockDownOrQuiz = active.resource.requiresLockDownBrowser || active.state.hasActiveQuizOrForm
+        } else {
+            store.hasActiveLockDownOrQuiz = false
+        }
+    }
+    #endif
 
     #if os(iOS)
     private func restoreDiscussionDraft(_ draft: DiscussionDraftItem) {

@@ -705,6 +705,10 @@ public struct NikuWidgetBundle: WidgetBundle {
         UpcomingDeadlinesWidget()
         IndividualCourseWidget()
         UpdatesWidget()
+        if #available(iOS 18.0, *) {
+            SearchNikuControlWidget()
+            NewTaskControlWidget()
+        }
     }
 }
 #endif

@@ -70,6 +70,9 @@ import com.niku.app.search.RecentlyOpenedEntry
 import com.niku.app.search.SearchCategory
 import com.niku.app.search.SearchCompletionFilter
 import com.niku.app.search.SearchDeepLinkValidator
+import com.niku.app.shortcuts.SystemActionEngine
+import com.niku.app.shortcuts.SystemShortcutDeepLink
+import com.niku.app.shortcuts.SystemShortcutRoute
 import com.niku.app.search.SearchOrigin
 import com.niku.app.search.SearchResult
 import com.niku.app.search.SearchRouteTarget
@@ -304,6 +307,9 @@ class NikuStateHolder(
         private set
 
     var activeSettingsDestination by mutableStateOf<SearchSettingsDestination?>(null)
+        private set
+
+    var showAddPersonalTaskSheet by mutableStateOf(false)
         private set
 
     var spotlightSyncVersion by mutableStateOf(0L)
@@ -2460,6 +2466,73 @@ class NikuStateHolder(
 
     fun setSpotlightIndexingEnabled(enabled: Boolean) {
         updatePersisted { copy(spotlightIndexingEnabled = enabled) }
+    }
+
+    fun setSystemShortcutsEnabled(enabled: Boolean) {
+        updatePersisted { copy(systemShortcutsEnabled = enabled) }
+    }
+
+    fun openAddPersonalTaskSheet() {
+        showAddPersonalTaskSheet = true
+    }
+
+    fun dismissAddPersonalTaskSheet() {
+        showAddPersonalTaskSheet = false
+    }
+
+    fun handleSystemShortcutUri(uri: String): Boolean {
+        if (!persisted.systemShortcutsEnabled) {
+            statusBannerMessage = "System Shortcuts are disabled in Settings."
+            return false
+        }
+        if (viewerManager.activeViewer?.requiresLockDownBrowser == true) {
+            statusBannerMessage = "Finish or close the active protected session before opening shortcuts."
+            return false
+        }
+        val route = SystemShortcutDeepLink.parse(uri) ?: return false
+        flushPendingDrafts()
+        activeExternalEvent = null
+        activeSettingsDestination = null
+        showAddPersonalTaskSheet = false
+        when (route) {
+            is SystemShortcutRoute.Search -> {
+                activeTaskId = null
+                selectedCourseId = null
+                openSearch(SearchOrigin.HOME)
+                if (!route.query.isNullOrBlank()) {
+                    updateSearchQuery(route.query)
+                }
+            }
+            SystemShortcutRoute.Planner -> {
+                activeTaskId = null
+                selectedCourseId = null
+                searchSession = searchSession.copy(isOpen = false)
+                selectedTab = AppTab.PLANNER
+            }
+            SystemShortcutRoute.Updates -> {
+                activeTaskId = null
+                selectedCourseId = null
+                searchSession = searchSession.copy(isOpen = false)
+                selectedTab = AppTab.UPDATES
+            }
+            SystemShortcutRoute.NewTask -> {
+                activeTaskId = null
+                selectedCourseId = null
+                searchSession = searchSession.copy(isOpen = false)
+                selectedTab = AppTab.PLANNER
+                showAddPersonalTaskSheet = true
+            }
+            is SystemShortcutRoute.Course -> {
+                if (courseById(route.courseId) != null) {
+                    searchSession = searchSession.copy(isOpen = false)
+                    openCourse(route.courseId, CourseSection.OVERVIEW)
+                } else {
+                    statusBannerMessage = "This course is no longer available."
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     fun onPdfFileCached(documentId: String, file: File, extractor: PdfTextExtractor) {
