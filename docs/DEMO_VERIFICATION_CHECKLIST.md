@@ -1,6 +1,6 @@
 # Niku Demo Verification Checklist
 
-Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.2` Advanced Reminders & Native Haptics on `feature/v0.2.2-advanced-reminders`, building on `v0.2.1-demo` and `v0.1.0-demo` on `main`).
+Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.3` Home & Lock Screen Widgets on `feature/v0.2.3-widgets`, building on `v0.2.2-demo`, `v0.2.1-demo`, and `v0.1.0-demo` on `main`).
 
 ---
 
@@ -140,13 +140,40 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 10. Verification Status (`v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+## 10. Home & Lock Screen Widgets (`v0.2.3`)
 
-- [x] **Android Test Suite (`v0.2.2-demo`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **147** Debug + **147** Release unit tests across **13** suites (`0` failures, `0` skipped), including `AdvancedRemindersV022Test` (`26` tests) and `UniversalSearchTest` (`15` tests).
-- [x] **Android Native Build (`v0.2.2-demo`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**), and verified owner interactive review on `Niku_Pixel8_API34` (API 34).
-- [x] **iOS Test Suite (`v0.2.2-demo`, Linux):** Verified `cd ios && swift test` runs **130** unit tests across **17** suites (`91` baseline + `14` in `UniversalSearchTests.swift` + `25` in `AdvancedRemindersTests.swift`) with `0` failures on Linux host.
-- [x] **iOS Native Build & Physical iPhone (`v0.2.2-demo`):** Verified `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**16M** Mach-O `Niku` executable / **17M** bundle, `23.17 secs`) targeting `iPhoneOS27.2.sdk` with `0` errors, deployed via `xtool dev --usb` (`292a94b`), and owner-approved on `arya’s iPhone` (iOS `27.2.1`).
-- [x] **Prior Milestone Preservation:** `v0.2.1-demo` (`8f28c2f`, `121` Android / `105` Linux Swift tests) and `v0.1.0-demo` (`1cb22b7` / `ec5b5ae`, `106` Android / `91` Linux Swift tests) remain intact.
+- [ ] **All 5 Widget Types & Sizes:** Verify all 5 read-only widgets (`DailySummary`, `NextDeadline`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`):
+  - **Daily Summary:** Small & Medium (Overdue, Due Today, Due This Week, Completed Today counts).
+  - **Next Deadline:** Small & Medium (nearest unfinished activity + `exactSameDueCount` `+N more` indicator, course, urgency countdown/date).
+  - **Upcoming Deadlines:** Small, Medium & Large (ordered upcoming activities, course, due date/time; scrollable `ListView` via `RemoteViewsService` on Android).
+  - **Individual Course:** Small, Medium & Large (selected course, published overall grade if permitted/available, upcoming course deadlines).
+  - **Updates:** Small, Medium & Large (unread count + recent academic updates).
+  - **iOS Lock Screen Families:** `.accessoryCircular`, `.accessoryRectangular`, and `.accessoryInline` definitions in `ios/Sources/NikuWidget/NikuWidgets.swift`.
+- [ ] **Native Configuration:**
+  - **Android (`WidgetConfigureActivity`):** Add/reconfigure any widget (`ACTION_APPWIDGET_CONFIGURE`, `reconfigurable`) to verify course selection (required for `IndividualCourse`, optional scope on other types), `includeCompleted` toggle, and `unreadOnly` toggle persist per `appWidgetId` and clean up on `onDeleted`.
+  - **iOS (`WidgetIntents.swift`):** `DailySummaryWidgetIntent`, `NextDeadlineWidgetIntent`, `UpcomingDeadlinesWidgetIntent`, `IndividualCourseWidgetIntent`, and `UpdatesWidgetIntent` `AppIntent` parameter definitions.
+- [ ] **Privacy Redaction (`hideGradesOnWidgets`, `hideSensitiveOnLockScreen`, `isGradeRestricted`):**
+  - Verify `IndividualCourse` hides published grade when `hideGradesOnWidgets = true` or `classStatsPermitted` / grade access is restricted (`isGradeRestricted`).
+  - Verify Lock Screen projections redact sensitive activity titles and grade values when `hideSensitiveOnLockScreen = true`.
+- [ ] **All 7 Empty / Unavailable / Stale States:** Verify `WidgetEmptyState` handling across `allCaughtUp`, `noCourses`, `noSelectedCourse`, `selectedCourseUnavailable`, `noPublishedGrade`, `gradeRestricted`, and `noUpdates` / `snapshotStale` without crashing or showing fabricated data.
+- [ ] **Read-Only Behavior, Reliability & Deep-Link Routing:** Confirm widgets expose zero completion/submission/mark-read actions; `Completed Today` reflects local-day `manualCompletedAt`/`submittedAt` timestamps (with no invented legacy dates); `Next Deadline` `+N more` matches across Small and Medium; boundary/midnight/timezone transitions refresh widgets; and tapping a widget or collection row (via Android mutable `PendingIntent` template) routes via `niku://planner`, `niku://updates`, `niku://courses`, `niku://course/<id>`, `niku://task/<id>`, or `niku://personal/<id>` into `MainActivity` / `MainTabView` (with `CFBundleURLTypes` declared in `ios/Info.plist`).
+- [ ] **Android AppWidget Registration, Resizing & Placement:** Place and resize widgets across Small/Medium/Large bounds on an Android launcher (`Niku_Pixel8_API34`), verifying `onAppWidgetOptionsChanged` layout adaptation and `widgetCategory="home_screen"` (standard AOSP/Pixel Launcher on API 24–34 does not support third-party phone Lock Screen widgets).
+- [ ] **iOS WidgetKit Extension 6-Stage Build-Readiness (`xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/`):**
+  - Source implementation (**Complete**), native extension compilation (**Verified** `arm64-apple-ios` `38.25s`), and extension embedding (**Verified** in `PlugIns/NikuWidget.appex`, `xtool 1.24.0` `stub.c` / no `Metadata.appintents`).
+  - Signing/provisioning (**Blocked** by `xtool 1.24.0` `LoadCommands` entitlement error + `23M99R2PN2` Free Provisioning lacking App Groups), plus physical installation & Gallery availability (**Blocked** for `.appex`; `ios/xtool.yml` preserves `com.niku.app` free-provisioning workflow).
+- [ ] **Automated Verification (`v0.2.3`):**
+  - [x] **iOS Tests & Build:** `source env.sh && cd ios && swift test` (**148 tests in 18 suites passed**, including `18` deterministic tests in `WidgetTests.swift`) and `source env.sh && cd ios && xtool dev build` (**Build complete! 9.45 secs**, `ios/xtool/Niku.app` **17M**).
+  - [x] **Android Tests & Build:** `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` (**168 tests in 14 suites** in Debug & Release, `0` failures, `0` skipped, including `21` tests in `WidgetsV023Test.kt`; `app-debug.apk` **33M**, `16s`).
+
+---
+
+## 11. Verification Status (`v0.2.3` on `feature/v0.2.3-widgets`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+
+- [x] **Android Test Suite (`v0.2.3`):** Verified `cd android && ./gradlew testDebugUnitTest testReleaseUnitTest --console=plain` passes **168** Debug + **168** Release unit tests across **14** suites (`0` failures, `0` skipped), including `WidgetsV023Test` (`21` tests), `AdvancedRemindersV022Test` (`26` tests), and `UniversalSearchTest` (`15` tests).
+- [x] **Android Native Build (`v0.2.3`):** Verified `cd android && ./gradlew assembleDebug --console=plain` succeeds cleanly producing `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**, `16s`).
+- [x] **iOS Test Suite (`v0.2.3`, Linux):** Verified `cd ios && swift test` runs **148** unit tests across **18** suites (`91` baseline + `14` in `UniversalSearchTests.swift` + `25` in `AdvancedRemindersTests.swift` + `18` in `WidgetTests.swift`) with `0` failures on Linux host.
+- [x] **iOS Native Build (`v0.2.3`):** Verified `cd ios && xtool dev build` compiles and packages `ios/xtool/Niku.app` (**17M** bundle, `9.45s`) targeting `iPhoneOS27.2.sdk` with `0` errors.
+- [x] **Prior Milestone Preservation:** `v0.2.2-demo` (`166a604`, PR #7, `147` Android / `130` Linux Swift tests), `v0.2.1-demo` (`8f28c2f`, PR #6, `121` Android / `105` Linux Swift tests), and `v0.1.0-demo` (`1cb22b7` / `ec5b5ae`, `106` Android / `91` Linux Swift tests) remain intact.
 - [ ] **Known Limitations & Deferred Technical Debt:**
   - [ ] Pending UCM IT / Brightspace OAuth 2.0 & Valence API authorization and sandbox tenant access (live push notifications and remote completion sync await authorization).
   - [ ] OS notification delivery limitations: iOS 60-request pending cap & 14-day morning summary horizon; Android `AlarmManager.setAndAllowWhileIdle` Doze/OEM battery optimization constraints; launcher-dependent Android notification badge dots.
@@ -158,7 +185,7 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 11. UCM Institutional Demonstration & Authorization Verification Gate
+## 12. UCM Institutional Demonstration & Authorization Verification Gate
 
 - [ ] **Zero Live LMS Calls:** Verify zero outbound network requests to `ucmo.brightspace.com` are initiated during demo presentation.
 - [ ] **Synthetic Persona Integrity:** Verify student profile renders as **Jordan Patel** (`demo-jordan-patel` / `UCM-DEMO-4092`, B.S. Computer Science & Mathematics) across Settings, Home header, and discussion replies.

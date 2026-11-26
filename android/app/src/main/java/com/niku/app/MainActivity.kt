@@ -28,6 +28,9 @@ import com.niku.app.ui.NikuApp
 import com.niku.app.ui.theme.isReducedMotionEnabled
 import com.niku.app.ui.viewers.PdfDemoGenerator
 import com.niku.app.ui.viewers.WebViewPool
+import com.niku.app.widgets.BaseNikuWidgetProvider
+import com.niku.app.widgets.NikuWidgetRemoteViewsService
+import com.niku.app.widgets.WidgetSyncCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +67,16 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
                     settings = state.persisted.notificationSettings
                 )
             }
+        },
+        onWidgetSyncRequested = { snap, pers, now, tz ->
+            WidgetSyncCoordinator.syncAndRefreshAll(
+                context = application,
+                snapshot = snap,
+                persisted = pers,
+                nowMillis = now,
+                timeZone = tz,
+                isTaskCompleted = state::isTaskFinishedInPlanner
+            )
         }
     )
 
@@ -73,6 +86,14 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
             context = application,
             schedule = state.reconcileReminders(),
             settings = state.persisted.notificationSettings
+        )
+        WidgetSyncCoordinator.syncAndRefreshAll(
+            context = application,
+            snapshot = state.snapshot,
+            persisted = state.persisted,
+            nowMillis = state.nowMillis(),
+            timeZone = state.timeZone,
+            isTaskCompleted = state::isTaskFinishedInPlanner
         )
     }
 
@@ -170,6 +191,12 @@ class MainActivity : ComponentActivity() {
         val notifRoute = intent.getStringExtra(ReminderNotificationManager.EXTRA_NOTIFICATION_ROUTE)
         if (!notifRoute.isNullOrBlank()) {
             viewModel.state.handleNotificationDeepLinkRoute(notifRoute)
+        }
+        val widgetUri = intent.getStringExtra(NikuWidgetRemoteViewsService.EXTRA_FILL_IN_URI)
+            ?: intent.getStringExtra(BaseNikuWidgetProvider.EXTRA_WIDGET_ROUTE)
+            ?: intent.dataString?.takeIf { it.startsWith("niku://") && !it.startsWith("niku://search/") }
+        if (!widgetUri.isNullOrBlank()) {
+            viewModel.state.handleWidgetDeepLinkUri(widgetUri)
         }
     }
 

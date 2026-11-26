@@ -13,10 +13,18 @@ let package = Package(
             name: "Niku",
             targets: ["Niku"]
         ),
+        .library(
+            name: "NikuWidget",
+            targets: ["NikuWidget"]
+        ),
     ],
     targets: [
         .target(
             name: "Niku"
+        ),
+        .target(
+            name: "NikuWidget",
+            dependencies: ["Niku"]
         ),
         .testTarget(
             name: "NikuTests",

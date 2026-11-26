@@ -1,7 +1,7 @@
 # Niku v0.2 — Master Product Specification
 
-**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved at `53f3598`, merged via PR #6 into `main`, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) is implemented on `feature/v0.2.2-advanced-reminders`, pending owner UI review. Milestones `v0.2.3`–`v0.2.6` are approved product scope (implementation not started).  
-**Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` merged into `main` from PR #6 (`53f359892da849b9904551381503bac563e5e2f1`).  
+**Status:** `v0.2.1` (Universal Search & Spotlight) completed, owner-approved, merged via PR #6, and tagged `v0.2.1-demo` (`8f28c2f`). `v0.2.2` (Advanced Reminders & Native Haptics Foundation) completed, owner-approved, merged via PR #7, and tagged `v0.2.2-demo` (`166a604`). `v0.2.3` (Home & Lock Screen Widgets) is implemented on `feature/v0.2.3-widgets`, pending owner review. Milestones `v0.2.4`–`v0.2.6` are approved product scope (implementation not started).  
+**Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` (`8f28c2f`, PR #6) and `v0.2.2-demo` (`166a604`, PR #7) merged into `main`.  
 **Repository:** `arya-sianati/niku-mobile`  
 **Target:** Native iOS and Android, UCM-first, offline Demo Mode.  
 **Purpose:** Durable source of truth for six approved independent development milestones. Save this file as `docs/NIKU_V0.2_MASTER_PRODUCT_SPEC.md` in the repository.
@@ -93,6 +93,17 @@ Acceptance: fake-clock tests for completion, quiet hours, DST, past deadlines, e
 - **Future Integration Candidates (deferred without modifying unrelated existing screens in `v0.2.2`):** Task completion toggle feedback, pull-to-refresh threshold feedback, search filter selection, calendar day selection, and viewer gesture snap.
 
 ## 4. v0.2.3 — Home & Lock Screen Widgets
+
+**Status:** Implemented on `feature/v0.2.3-widgets`, pending owner review (`147` Linux `swift test` cases / `167` Android unit tests passing).
+- **6-Stage iOS WidgetKit Extension Build-Readiness (`xtool.widget-enabled.yml` + `NikuWidget-Info.plist` + `Entitlements/`):**
+  1. **Source implementation (Complete):** `ios/Sources/Niku/Core/Widgets/` (`WidgetSnapshot`, `WidgetProjection`, `WidgetSnapshotStore`), `ios/Sources/NikuWidget/` (`NikuWidgetBundle`, `WidgetIntents`, `#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `CFBundleURLTypes` (`niku://`) in `ios/Info.plist`, `ios/xtool.widget-enabled.yml`, `ios/NikuWidget-Info.plist`, and `ios/Entitlements/`.
+  2. **Native extension compilation (Verified):** `arm64-apple-ios` compilation verified (`38.25s`).
+  3. **Extension embedding (Verified):** Embedded in `PlugIns/NikuWidget.appex` (`xtool 1.24.0` `stub.c` / no `Metadata.appintents`).
+  4. **Signing/provisioning (Blocked):** Blocked by `xtool 1.24.0` `LoadCommands` entitlement error + `23M99R2PN2` (`Xcode Free Provisioning Program (iOS)`) lacking `com.apple.security.application-groups`.
+  5. **Physical installation (Blocked for `.appex`):** `.appex` installation blocked without paid Apple Developer signing; `ios/xtool.yml` keeps `product: Niku` so `com.niku.app` free-provisioning deployment remains preserved.
+  6. **Gallery availability (Blocked for `.appex`):** Awaits paid Apple Developer account and App Group provisioning.
+- **Reliability & Parity Fixes (`v0.2.3`):** Android mutable `PendingIntent` template for collection rows, `Completed Today` local-day timestamp accuracy (`manualCompletedAt` / `submittedAt` with no invented legacy dates), `Next Deadline` `+N more` Small/Medium parity, and boundary/midnight/timezone widget refresh.
+- **Android API 24–34 Capability:** All 5 `AppWidgetProvider` widgets (`DailySummary`, `NextDeadline`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`) and `WidgetConfigureActivity` (`reconfigurable`) are implemented under `compileSdk 34`, `minSdk 24`, `targetSdk 34` with `widgetCategory="home_screen"` (zero new dependencies). Standard AOSP / Pixel Launcher on API 24–34 does not expose third-party phone Lock Screen widgets.
 
 Read-only informational widgets; no completion actions, calendar widget, in-app widget gallery, study/notes/timer features. Multiple instances configurable via system widget editor. Default all courses, select individual course where relevant (individual course widget requires a course; optional scope on other types). Tapping opens exact relevant destination; small widgets may have one destination per OS rules. Completed tasks hidden by default in deadline lists, optionally show; Daily Summary includes completed count.
 

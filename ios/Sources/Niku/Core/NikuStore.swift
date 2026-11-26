@@ -15,6 +15,7 @@ public final class NikuStore {
     private var debouncedDraftTask: Task<Void, Never>? = nil
     #if canImport(UIKit)
     private var backgroundObserver: (any NSObjectProtocol)? = nil
+    private var significantTimeChangeObserver: (any NSObjectProtocol)? = nil
     #endif
 
     /// In-session only: persists across tabs during a session, RESETS to Today on fresh launch.
@@ -111,10 +112,12 @@ public final class NikuStore {
     private let dataProvider: any AcademicDataProvider
     private let persistence: any PersistenceBackend
     private let spotlightSyncCoordinator: SpotlightSyncCoordinator?
+    private let widgetSnapshotStore: any WidgetSnapshotStoring
     private var notificationClient: (any NotificationCenterClient)?
     private var reconcileGeneration: UInt64 = 0
     public let hapticService: HapticService
     public private(set) var lastPlannedNotifications: [PlannedNotificationRequest] = []
+    public private(set) var latestWidgetSnapshot: WidgetSnapshot?
     public let diskCacheDirectoryURL: URL
     public var calendar: Calendar
 
@@ -127,7 +130,8 @@ public final class NikuStore {
         preloadedSnapshot: AcademicSnapshot? = nil,
         spotlightSyncCoordinator: SpotlightSyncCoordinator? = nil,
         notificationClient: (any NotificationCenterClient)? = nil,
-        hapticDriver: (any HapticFeedbackDriver)? = nil
+        hapticDriver: (any HapticFeedbackDriver)? = nil,
+        widgetSnapshotStore: (any WidgetSnapshotStoring)? = nil
     ) {
         self.dataProvider = dataProvider
         self.persistence = persistence
@@ -136,6 +140,13 @@ public final class NikuStore {
         #else
         self.spotlightSyncCoordinator = spotlightSyncCoordinator
         #endif
+        if let widgetSnapshotStore {
+            self.widgetSnapshotStore = widgetSnapshotStore
+        } else if persistence is InMemoryPersistenceBackend {
+            self.widgetSnapshotStore = InMemoryWidgetSnapshotStore()
+        } else {
+            self.widgetSnapshotStore = WidgetSnapshotStore()
+        }
         self.notificationClient = notificationClient
         var isHapticsEnabled: () -> Bool = { true }
         self.hapticService = HapticService(driver: hapticDriver, isEnabledProvider: { isHapticsEnabled() })
@@ -207,6 +218,7 @@ public final class NikuStore {
             self?.persistedState.hapticsEnabled ?? true
         }
         self.lastPlannedNotifications = computePlannedNotifications(now: referenceDate)
+        self.syncWidgetSnapshot(reloadTimelines: false)
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
         self.searchSession = SearchSessionState(
@@ -234,6 +246,15 @@ public final class NikuStore {
                 self?.flushPendingDrafts()
             }
         }
+        self.significantTimeChangeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.significantTimeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleSignificantTimeChange()
+            }
+        }
         #endif
     }
 
@@ -248,6 +269,7 @@ public final class NikuStore {
             syncSpotlightIndexIfEnabled()
             processNewAcademicUpdates(now: newReferenceDate)
             reconcileReminders(now: newReferenceDate)
+            syncWidgetSnapshot()
         }
     }
 
@@ -588,7 +610,13 @@ public final class NikuStore {
             }
         }
         for task in all {
-            if task.isCompletedForPlanner && calendar.isDate(task.dueDate, inSameDayAs: referenceDate) {
+            guard task.isCompletedForPlanner else { continue }
+            let manualDate = task.isManuallyCompleted ? persistedState.manualCompletedAt[task.id] : nil
+            let submittedDate = task.brightspaceStatus.submittedAt
+            let completedTodayMatch = [manualDate, submittedDate].compactMap { $0 }.contains {
+                calendar.isDate($0, inSameDayAs: referenceDate)
+            }
+            if completedTodayMatch {
                 completedToday += 1
             }
         }
@@ -966,6 +994,7 @@ public final class NikuStore {
         // Phase 1.10: Auto-mark discussion task as finished in local planner when student participates
         if let matchingTask = matchingDiscussionTask(forTopicId: resolvedTopicId) {
             persistedState.manualCompletionItemIds.insert(matchingTask.id)
+            persistedState.manualCompletedAt[matchingTask.id] = referenceDate
         }
 
         persist()
@@ -1692,6 +1721,7 @@ public final class NikuStore {
     public func deletePersonalTask(id: String) {
         persistedState.personalTasks.removeAll { $0.id == id }
         persistedState.manualCompletionItemIds.remove(id)
+        persistedState.manualCompletedAt.removeValue(forKey: id)
         persist()
     }
 
@@ -1699,8 +1729,10 @@ public final class NikuStore {
     public func toggleManualCompletion(itemId: String) {
         if persistedState.manualCompletionItemIds.contains(itemId) {
             persistedState.manualCompletionItemIds.remove(itemId)
+            persistedState.manualCompletedAt.removeValue(forKey: itemId)
         } else {
             persistedState.manualCompletionItemIds.insert(itemId)
+            persistedState.manualCompletedAt[itemId] = referenceDate
         }
         persist()
     }
@@ -1790,7 +1822,7 @@ public final class NikuStore {
             activityId: taskId,
             submittedText: submissionText,
             attachmentLabel: fileSummary.isEmpty ? nil : fileSummary,
-            submittedAt: result.submittedAt
+            submittedAt: referenceDate
         )
         persistedState.taskDrafts.removeValue(forKey: taskId)
         clearPendingFiles(for: taskId)
@@ -2033,6 +2065,16 @@ public final class NikuStore {
         calendar.timeZone = timeZone
         invalidateTaskDataCaches()
         reconcileReminders()
+        syncWidgetSnapshot()
+    }
+
+    public func handleSignificantTimeChange(now: Date = Date(), newTimeZone: TimeZone = .current) {
+        referenceDate = now
+        calendar.timeZone = newTimeZone
+        calendarSelectedDate = clampedCalendarDate(calendar.startOfDay(for: now), inWeekOffset: 0)
+        invalidateTaskDataCaches()
+        reconcileReminders(now: now)
+        syncWidgetSnapshot()
     }
 
     public func clearCache() {
@@ -2296,6 +2338,22 @@ public final class NikuStore {
             performSearch()
         }
         reconcileReminders()
+        syncWidgetSnapshot()
         persistImmediate()
+    }
+
+    public func syncWidgetSnapshot(reloadTimelines: Bool = true) {
+        let widgetSnapshot = WidgetSnapshotBuilder.build(
+            snapshot: snapshot,
+            plannerTasks: allPlannerTasks(includeArchivedTerms: false),
+            persistedState: persistedState,
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+        latestWidgetSnapshot = widgetSnapshot
+        widgetSnapshotStore.saveSnapshot(widgetSnapshot)
+        if reloadTimelines {
+            WidgetTimelineReloader.reloadAllTimelines()
+        }
     }
 }

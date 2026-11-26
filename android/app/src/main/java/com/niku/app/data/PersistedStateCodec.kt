@@ -50,6 +50,7 @@ object PersistedStateCodec {
                 "courseFavoriteOverrides" to encodeBoolMap(state.courseFavoriteOverrides),
                 "personalTasks" to JsonArray(state.personalTasks.map(::encodeTask)),
                 "manualCompletedTaskIds" to encodeStringSet(state.manualCompletedTaskIds),
+                "manualCompletedAtMs" to encodeLongMap(state.manualCompletedAtMs),
                 "completedContentItemIds" to encodeStringSet(state.completedContentItemIds),
                 "completedChecklistItemIds" to encodeStringSet(state.completedChecklistItemIds),
                 "submittedSurveyResponses" to encodeStringMap(state.submittedSurveyResponses),
@@ -98,6 +99,7 @@ object PersistedStateCodec {
                 ?.mapNotNull { decodeTask(it as? JsonObject) }
                 ?: emptyList(),
             manualCompletedTaskIds = decodeStringSet(obj.arrayOrNull("manualCompletedTaskIds")),
+            manualCompletedAtMs = decodeLongMap(obj.objectOrNull("manualCompletedAtMs")),
             completedContentItemIds = decodeStringSet(obj.arrayOrNull("completedContentItemIds")),
             completedChecklistItemIds = decodeStringSet(obj.arrayOrNull("completedChecklistItemIds")),
             submittedSurveyResponses = decodeStringMap(obj.objectOrNull("submittedSurveyResponses")),
@@ -145,6 +147,19 @@ object PersistedStateCodec {
             for ((k, v) in obj.fields) {
                 val b = (v as? JsonBool)?.value
                 if (b != null) put(k, b)
+            }
+        }
+    }
+
+    private fun encodeLongMap(map: Map<String, Long>): JsonObject =
+        JsonObject(map.mapValues { JsonNumber(it.value) })
+
+    private fun decodeLongMap(obj: JsonObject?): Map<String, Long> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((k, v) in obj.fields) {
+                val l = (v as? JsonNumber)?.value?.toLong()
+                if (l != null) put(k, l)
             }
         }
     }
