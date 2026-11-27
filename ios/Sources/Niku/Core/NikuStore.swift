@@ -62,6 +62,10 @@ public final class NikuStore {
         }
     }
     public private(set) var diskCacheBytes: Int64 = 0
+    public private(set) var storageBreakdown: StorageBreakdown = .empty
+    public private(set) var courseStorageUsages: [CourseStorageUsage] = []
+    public private(set) var effectiveMaxCacheBytes: Int64 = 5 * 1_024 * 1_024 * 1_024
+    public private(set) var lastClearResult: ClearCacheResult? = nil
 
     // MARK: - Algorithmic Optimization & Query Memoization (Phase 2B.2.3)
     public private(set) var taskDataVersion: UInt64 = 0
@@ -127,12 +131,17 @@ public final class NikuStore {
     public private(set) var lastPlannedNotifications: [PlannedNotificationRequest] = []
     public private(set) var latestWidgetSnapshot: WidgetSnapshot?
     public let diskCacheDirectoryURL: URL
+    public let resourceCacheManager: ResourceCacheManager
     public var calendar: Calendar
 
     public init(
         dataProvider: any AcademicDataProvider = DemoAcademicRepository(),
         persistence: any PersistenceBackend = ApplicationSupportPersistenceBackend(),
         diskCacheDirectoryURL: URL = DiskCacheManager.defaultViewerCacheDirectoryURL(),
+        resourceCacheDirectoryURL: URL? = nil,
+        resourceTransport: (any ResourceTransport)? = nil,
+        networkMonitor: (any NetworkMonitor)? = nil,
+        diskSpaceProvider: (any DiskSpaceProvider)? = nil,
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
         preloadedSnapshot: AcademicSnapshot? = nil,
@@ -164,6 +173,39 @@ public final class NikuStore {
         self.calendar = calendar
         let pdfIndexURL = (persistence is InMemoryPersistenceBackend) ? nil : PdfTextIndex.defaultIndexFileURL()
         self.searchEngine = SearchEngine(pdfIndex: PdfTextIndex(storageFileURL: pdfIndexURL))
+
+        let resolvedResourceCacheURL: URL
+        if let resourceCacheDirectoryURL {
+            resolvedResourceCacheURL = resourceCacheDirectoryURL
+        } else if persistence is InMemoryPersistenceBackend {
+            resolvedResourceCacheURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("NikuResourceCache-\(UUID().uuidString)", isDirectory: true)
+        } else {
+            resolvedResourceCacheURL = ResourceCacheManager.defaultCacheRootURL()
+        }
+        let resolvedMonitor: any NetworkMonitor
+        if let networkMonitor {
+            resolvedMonitor = networkMonitor
+        } else {
+            #if canImport(Network) && os(iOS)
+            resolvedMonitor = AppleNetworkMonitor()
+            #else
+            resolvedMonitor = StaticNetworkMonitor(initialStatus: .wifi)
+            #endif
+        }
+        #if os(iOS)
+        let resolvedTransport = resourceTransport ?? URLSessionResourceTransport()
+        #else
+        let resolvedTransport = resourceTransport ?? OfflineFallbackResourceTransport()
+        #endif
+        let resolvedDiskSpace = diskSpaceProvider ?? SystemDiskSpaceProvider()
+        self.resourceCacheManager = ResourceCacheManager(
+            cacheRootURL: resolvedResourceCacheURL,
+            settings: .default,
+            transport: resolvedTransport,
+            networkMonitor: resolvedMonitor,
+            diskSpaceProvider: resolvedDiskSpace
+        )
 
         // Fresh-launch reset rules:
         // 1. Calendar selected date ALWAYS resets to Today on fresh launch.
@@ -228,6 +270,29 @@ public final class NikuStore {
         self.lastPlannedNotifications = computePlannedNotifications(now: referenceDate)
         self.syncWidgetSnapshot(reloadTimelines: false)
         self.diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
+
+        let capturedSettings = self.persistedState.dataStorageSettings
+        let cacheManager = self.resourceCacheManager
+        Task { [weak self] in
+            await cacheManager.setCallbacks(
+                onPdfInvalidated: { [weak self] contentItemId in
+                    Task { @MainActor [weak self] in
+                        self?.searchEngine.pdfIndex.removeEntry(contentItemId: contentItemId)
+                        if self?.searchSession.isActive == true {
+                            self?.performSearch()
+                        }
+                    }
+                },
+                onCacheChanged: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        await self?.refreshStorageMetrics()
+                    }
+                }
+            )
+            await cacheManager.updateSettings(capturedSettings)
+            await cacheManager.startNetworkObservation()
+            await self?.refreshStorageMetrics()
+        }
         self.calendarSelectedDate = self.clampedCalendarDate(self.calendarSelectedDate, inWeekOffset: 0)
         self.searchSession = SearchSessionState(
             isActive: false,
@@ -1592,18 +1657,124 @@ public final class NikuStore {
     }
 
     public var totalCacheBytes: Int64 {
-        persistedState.simulatedCacheBytes + diskCacheBytes
+        persistedState.simulatedCacheBytes + diskCacheBytes + storageBreakdown.totalBytes
     }
 
     public var formattedCacheSize: String {
+        Self.formatByteCount(totalCacheBytes)
+    }
+
+    public static func formatByteCount(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useKB, .useMB, .useGB]
         formatter.countStyle = .file
-        return formatter.string(fromByteCount: totalCacheBytes)
+        return formatter.string(fromByteCount: max(0, bytes))
     }
 
     public func refreshDiskCacheSize() {
         diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
+    }
+
+    public func refreshStorageMetrics() async {
+        refreshDiskCacheSize()
+        storageBreakdown = await resourceCacheManager.storageBreakdown()
+        courseStorageUsages = await resourceCacheManager.courseUsages()
+        effectiveMaxCacheBytes = await resourceCacheManager.effectiveMaxCacheBytes()
+    }
+
+    public func scopeKey(forCourseId courseId: String) -> CacheScopeKey {
+        CacheScopeKey(
+            accountId: config.studentProfile.id,
+            institutionId: config.institutionId,
+            courseId: courseId
+        )
+    }
+
+    public func isCourseArchived(_ courseId: String) -> Bool {
+        guard let termId = course(id: courseId)?.termId,
+              let term = snapshot.terms.first(where: { $0.id == termId }) else {
+            return false
+        }
+        return !term.isCurrent
+    }
+
+    public func syncProtectedViewerResourceIds(_ ids: Set<String>) {
+        Task {
+            await resourceCacheManager.updateProtectedResourceIds(ids)
+        }
+    }
+
+    public func updateDataStorageSettings(_ newSettings: DataStorageSettings) {
+        persistedState.dataStorageSettings = newSettings
+        persist()
+        triggerHaptic(.selection)
+        Task {
+            await resourceCacheManager.updateSettings(newSettings)
+            await refreshStorageMetrics()
+        }
+    }
+
+    @discardableResult
+    public func clearCourseCache(courseId: String) async -> ClearCacheResult {
+        let result = await resourceCacheManager.clearCourse(courseId: courseId)
+        let protectedIds = await resourceCacheManager.protectedResourceIdsSnapshot()
+        let courseContentIds = Set(
+            snapshot.contentItems
+                .filter { $0.courseId == courseId }
+                .map { "content:\($0.id)" }
+        )
+        clearUnprotectedLegacyFiles(matchingResourceIds: courseContentIds, protectedIds: protectedIds)
+        lastClearResult = result
+        await refreshStorageMetrics()
+        triggerHaptic(result.protectedCount > 0 ? .warning : .success)
+        return result
+    }
+
+    @discardableResult
+    public func clearAllIntelligentCache() async -> ClearCacheResult {
+        let result = await resourceCacheManager.clearAll()
+        let protectedIds = await resourceCacheManager.protectedResourceIdsSnapshot()
+        persistedState.simulatedCacheBytes = 0
+        persistedState.cacheClearedAt = referenceDate
+        if result.protectedCount == 0 && protectedIds.isEmpty {
+            DiskCacheManager.clearDirectory(at: diskCacheDirectoryURL)
+            searchEngine.pdfIndex.clear()
+        } else {
+            clearUnprotectedLegacyFiles(matchingResourceIds: nil, protectedIds: protectedIds)
+        }
+        diskCacheBytes = DiskCacheManager.directorySizeBytes(at: diskCacheDirectoryURL)
+        lastClearResult = result
+        persist()
+        await refreshStorageMetrics()
+        triggerHaptic(result.protectedCount > 0 ? .warning : .success)
+        return result
+    }
+
+    private func clearUnprotectedLegacyFiles(matchingResourceIds: Set<String>?, protectedIds: Set<String>) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: diskCacheDirectoryURL.path),
+              let items = try? fm.contentsOfDirectory(at: diskCacheDirectoryURL, includingPropertiesForKeys: nil) else {
+            return
+        }
+        let protectedPrefixes = Set(protectedIds.map { CacheScopeKey.sanitizeSegment($0) })
+        let targetPrefixes = matchingResourceIds.map { Set($0.map { CacheScopeKey.sanitizeSegment($0) }) }
+
+        for itemURL in items {
+            let filename = itemURL.lastPathComponent
+            let isProtected = protectedPrefixes.contains { prefix in
+                filename == "\(prefix)-v2.pdf" || filename == "\(prefix).mp4" || filename.hasPrefix("\(prefix).") || filename.hasPrefix("\(prefix)-")
+            }
+            if isProtected { continue }
+
+            if let targetPrefixes {
+                let matchesCourse = targetPrefixes.contains { prefix in
+                    filename == "\(prefix)-v2.pdf" || filename == "\(prefix).mp4" || filename.hasPrefix("\(prefix).") || filename.hasPrefix("\(prefix)-")
+                }
+                if !matchesCourse { continue }
+            }
+
+            try? fm.removeItem(at: itemURL)
+        }
     }
 
     // MARK: - Mutations (Persisted vs Session-Only)
@@ -2238,7 +2409,7 @@ public final class NikuStore {
         spotlightSyncCoordinator?.rebuildIndex(from: snapshot, enabled: persistedState.spotlightIndexingEnabled)
     }
 
-    /// Seeds curated demo local PDFs into `diskCacheDirectoryURL` ONLY when called from app UI startup
+    /// Seeds curated demo local PDFs into `resourceCacheManager` ONLY when called from app UI startup
     /// (`MainTabView .task`) and ONLY when `cacheClearedAt == nil` in Demo Mode.
     /// Never called in `NikuStore.init` so unit tests measuring `diskCacheBytes` stay deterministic.
     public func seedDemoLocalPdfsIfNeeded() async {
@@ -2251,21 +2422,21 @@ public final class NikuStore {
                 let course = course(id: item.courseId)
                 let color = courseColor(for: item.courseId)
                 let resource = ViewerResource.from(contentItem: item, course: course, color: color)
-                if let fileURL = try? DemoMediaCacheService.demoPDFURL(for: resource, cacheDirectory: diskCacheDirectoryURL) {
+                if let managedURL = try? await resolveDemoPDFURL(for: resource) {
                     #if canImport(PDFKit)
                     PdfTextExtractor.extractAndIndex(
                         contentItemId: item.id,
                         courseId: item.courseId,
-                        fileURL: fileURL,
+                        fileURL: managedURL,
                         into: searchEngine.pdfIndex
                     )
                     #endif
                 }
             }
-            refreshDiskCacheSize()
+            await refreshStorageMetrics()
         } else {
             // Ensure disk-reconciled index drops anything cleared on disk
-            reconcilePdfIndexWithDisk()
+            await reconcilePdfIndexWithDisk()
         }
         #endif
 
@@ -2274,6 +2445,111 @@ public final class NikuStore {
             performSearch()
         }
     }
+
+    public func cachedResourceURL(for resource: ViewerResource, touchAccess: Bool = true) async -> URL? {
+        let resolvedCourseId = resource.courseId ?? "general"
+        return await resourceCacheManager.cachedFileURL(
+            scope: scopeKey(forCourseId: resolvedCourseId),
+            resourceId: resource.id,
+            touchAccess: touchAccess
+        )
+    }
+
+    #if os(iOS)
+    public func resolveDemoPDFURL(for resource: ViewerResource) async throws -> URL {
+        let resolvedCourseId = resource.courseId ?? "general"
+        let scope = scopeKey(forCourseId: resolvedCourseId)
+        let contentItemId = resource.id.hasPrefix("content:")
+            ? String(resource.id.dropFirst("content:".count))
+            : nil
+
+        if let existingURL = await resourceCacheManager.cachedFileURL(
+            scope: scope,
+            resourceId: resource.id,
+            touchAccess: true
+        ) {
+            if let contentItemId {
+                #if canImport(PDFKit)
+                if !searchEngine.pdfIndex.isUpToDate(contentItemId: contentItemId, fileURL: existingURL) {
+                    PdfTextExtractor.extractAndIndex(
+                        contentItemId: contentItemId,
+                        courseId: resource.courseId,
+                        fileURL: existingURL,
+                        into: searchEngine.pdfIndex
+                    )
+                }
+                #endif
+            }
+            return existingURL
+        }
+
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NikuDemoStaging-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: stagingDir) }
+
+        let tempFileURL = try DemoMediaCacheService.demoPDFURL(for: resource, cacheDirectory: stagingDir)
+        let req = ResourceRequest(
+            resourceId: resource.id,
+            contentItemId: contentItemId,
+            scope: scope,
+            category: .documents,
+            fileExtension: "pdf",
+            versionToken: "v2",
+            isPdf: true,
+            isCourseArchived: isCourseArchived(resolvedCourseId),
+            urlString: resource.urlString
+        )
+        let managedURL = try await resourceCacheManager.registerLocalFile(request: req, fileURL: tempFileURL)
+        if let contentItemId {
+            #if canImport(PDFKit)
+            PdfTextExtractor.extractAndIndex(
+                contentItemId: contentItemId,
+                courseId: resource.courseId,
+                fileURL: managedURL,
+                into: searchEngine.pdfIndex
+            )
+            #endif
+            if searchSession.isActive {
+                performSearch()
+            }
+        }
+        await refreshStorageMetrics()
+        return managedURL
+    }
+
+    public func resolveDemoVideoURL(for resource: ViewerResource) async throws -> URL {
+        let resolvedCourseId = resource.courseId ?? "general"
+        let scope = scopeKey(forCourseId: resolvedCourseId)
+
+        if let existingURL = await resourceCacheManager.cachedFileURL(
+            scope: scope,
+            resourceId: resource.id,
+            touchAccess: true
+        ) {
+            return existingURL
+        }
+
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NikuDemoStaging-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: stagingDir) }
+
+        let tempFileURL = try await DemoMediaCacheService.demoVideoURL(for: resource, cacheDirectory: stagingDir)
+        let req = ResourceRequest(
+            resourceId: resource.id,
+            contentItemId: nil,
+            scope: scope,
+            category: .videos,
+            fileExtension: "mp4",
+            versionToken: "v2",
+            isPdf: false,
+            isCourseArchived: isCourseArchived(resolvedCourseId),
+            urlString: resource.urlString
+        )
+        let managedURL = try await resourceCacheManager.registerLocalFile(request: req, fileURL: tempFileURL)
+        await refreshStorageMetrics()
+        return managedURL
+    }
+    #endif
 
     public func handlePdfCached(contentItemId: String, courseId: String?, fileURL: URL) {
         #if canImport(PDFKit) && os(iOS)
@@ -2284,17 +2560,40 @@ public final class NikuStore {
             into: searchEngine.pdfIndex
         )
         #endif
+        let resolvedCourseId = courseId ?? "general"
+        let req = ResourceRequest(
+            resourceId: "content:\(contentItemId)",
+            contentItemId: contentItemId,
+            scope: scopeKey(forCourseId: resolvedCourseId),
+            category: .documents,
+            fileExtension: "pdf",
+            versionToken: "v2",
+            isPdf: true,
+            isCourseArchived: isCourseArchived(resolvedCourseId)
+        )
+        Task {
+            _ = try? await resourceCacheManager.registerLocalFile(request: req, fileURL: fileURL)
+            await refreshStorageMetrics()
+        }
         refreshDiskCacheSize()
         if searchSession.isActive {
             performSearch()
         }
     }
 
-    public func reconcilePdfIndexWithDisk() {
+    public func reconcilePdfIndexWithDisk() async {
         #if os(iOS)
         var validURLs: [String: URL] = [:]
         for item in snapshot.contentItems where item.kind == .pdf {
             let resourceId = "content:\(item.id)"
+            if let managedURL = await resourceCacheManager.cachedFileURL(
+                scope: scopeKey(forCourseId: item.courseId),
+                resourceId: resourceId,
+                touchAccess: false
+            ) {
+                validURLs[item.id] = managedURL
+                continue
+            }
             let sanitized = resourceId.replacingOccurrences(of: ":", with: "_")
             let expected = diskCacheDirectoryURL.appendingPathComponent("\(sanitized)-v2.pdf")
             if FileManager.default.fileExists(atPath: expected.path) {

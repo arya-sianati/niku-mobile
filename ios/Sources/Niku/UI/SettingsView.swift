@@ -141,20 +141,15 @@ public struct SettingsView: View {
                 Text("Calendar selected date persists during your session and resets to Today on fresh launch.")
             }
 
-            // 8. Downloads & Cache
-            Section("Downloads & Cache") {
-                LabeledContent("Cached Offline Content", value: store.formattedCacheSize)
-
-                Button("Clear Cache", role: .destructive) {
-                    store.clearCache()
-                    cacheClearedFeedback = true
-                }
-                .disabled(store.totalCacheBytes == 0)
-
-                if cacheClearedFeedback {
-                    Text("Demo offline & viewer cache cleared.")
-                        .font(.caption)
-                        .foregroundStyle(CourseColorToken.emerald.textColor)
+            // 8. Data & Storage
+            Section("Data & Storage") {
+                NavigationLink(value: AppRoute.dataAndStorage) {
+                    LabeledContent {
+                        Text(store.formattedCacheSize)
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label("Data & Storage", systemImage: "internaldrive")
+                    }
                 }
             }
 

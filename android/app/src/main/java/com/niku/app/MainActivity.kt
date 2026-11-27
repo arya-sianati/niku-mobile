@@ -20,6 +20,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.niku.app.data.DemoAcademicRepository
 import com.niku.app.data.SharedPreferencesPersistenceStore
+import com.niku.app.data.storage.AndroidDiskSpaceProvider
+import com.niku.app.data.storage.AndroidNetworkMonitor
 import com.niku.app.model.AppearanceMode
 import com.niku.app.platform.ReminderNotificationManager
 import com.niku.app.search.NikuAppSearchManager
@@ -44,6 +46,9 @@ class NikuActivityViewModel(application: Application) : AndroidViewModel(applica
         coroutineScope = viewModelScope,
         onViewerSessionRemoved = { sessionId -> WebViewPool.releaseSession(sessionId) },
         pdfIndexStorageFile = File(application.filesDir, "search_index/pdf_text_index.json"),
+        resourceCacheRoot = File(application.cacheDir, "niku_resource_cache"),
+        networkMonitor = AndroidNetworkMonitor(application),
+        diskSpaceProvider = AndroidDiskSpaceProvider(application.cacheDir),
         onSpotlightSyncRequested = { snapshot, enabled ->
             viewModelScope.launch {
                 NikuAppSearchManager.syncDeviceSearch(
@@ -125,7 +130,8 @@ class MainActivity : ComponentActivity() {
                         context = applicationContext,
                         snapshot = viewModel.state.snapshot,
                         cacheClearedAtMillis = viewModel.state.persisted.cacheClearedAtMillis,
-                        pdfIndexCoordinator = viewModel.state.pdfSearchIndexCoordinator
+                        pdfIndexCoordinator = viewModel.state.pdfSearchIndexCoordinator,
+                        resourceCacheManager = viewModel.state.resourceCacheManager
                     )
                 }
                 viewModel.state.recomputeSearchResults()

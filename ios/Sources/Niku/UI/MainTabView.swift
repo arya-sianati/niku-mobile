@@ -510,6 +510,8 @@ private struct NikuRouteDestinationsModifier: ViewModifier {
                 ReminderPreviewView(store: store)
             case .notificationsSettings:
                 NotificationsSettingsView(store: store)
+            case .dataAndStorage:
+                DataStorageSettingsView(store: store)
             case .settingsDestination(let destination):
                 SearchSettingsDestinationView(store: store, destination: destination)
             }

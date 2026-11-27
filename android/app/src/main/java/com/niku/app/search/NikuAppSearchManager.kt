@@ -234,9 +234,10 @@ object NikuAppSearchManager {
             withContext(Dispatchers.IO + NonCancellable) {
                 val maxAllowed = ShortcutManagerCompat.getMaxShortcutCountPerActivity(appContext)
                     .coerceIn(1, 5)
-                // Reserve slots for the 4 static quick actions (Search, Planner, Updates, New Task)
-                // in res/xml/shortcuts.xml so launcher menus do not drop static system shortcuts.
-                val dynamicBudget = (maxAllowed - 4).coerceAtLeast(0)
+                // Pixel Launcher visually displays up to 4 items even when getMaxShortcutCountPerActivity
+                // reports 5, so reserve all 4 visible slots for static System Shortcuts while keeping
+                // AppSearch document indexing active.
+                val dynamicBudget = (maxAllowed - 5).coerceAtLeast(0)
                 if (dynamicBudget == 0) {
                     ShortcutManagerCompat.removeAllDynamicShortcuts(appContext)
                     return@withContext

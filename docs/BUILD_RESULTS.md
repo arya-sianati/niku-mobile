@@ -4,7 +4,28 @@ This document tracks verified build outputs, automated test runs, QA resolution 
 
 ---
 
-## 1. Current Milestone (`v0.2.4` — Siri & System Shortcuts on `feature/v0.2.4-system-shortcuts`, Pending Owner Review)
+## 1. Current Milestone (`v0.2.5` — Intelligent Downloads & Storage on `feature/v0.2.5-intelligent-storage`, QA Verified / Pending Owner Review)
+
+- **Branch & Base:** `feature/v0.2.5-intelligent-storage` branched from `main` (`v0.2.4-demo`). Implementation + comprehensive QA, security/concurrency hardening (`Findings A–D`), and Android runtime verification complete; **pending owner review** (PR #10).
+- **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk` (`ios/xtool.yml` and `ios/xtool.widget-enabled.yml` preserved). Zero live Brightspace API calls; local sample fixtures & injectable mock transports (`ResourceTransport` / `NetworkMonitor` / `DiskSpaceProvider`), true LRU eviction by `lastAccessedAt`, active/minimized/in-flight protection, monotonic revocation generations, path-traversal guards, PDF full-text index invalidation/reindexing, `Data & Storage` Settings subpage, and subtle native haptics. No download buttons, download-all, bulk downloads, Downloads tab, or routine download notifications.
+
+### Automated Verification Commands & Results (`source env.sh`)
+
+| Platform / Check | Command | Exit | Elapsed / Notes | Verified Output |
+| :--- | :--- | :---: | :--- | :--- |
+| **iOS Linux Swift Tests** | `source env.sh && cd ios && swift test` | `0` | `5.013s` (`x86_64-unknown-linux-gnu`, `0` failures) | **187 tests in 20 suites passed** (`163` baseline + `24` deterministic `v0.2.5` cases in `IntelligentStorageTests.swift`). Excludes `6` `#if os(iOS)` `ViewerManager` tests and `#if os(iOS)` platform adapters |
+| **iOS Mach-O App Build** | `source env.sh && cd ios && xtool dev build` | `0` | **Build complete! (24.42 secs)** (`0` errors) | `ios/xtool/Niku.app` (`Niku` arm64 executable) |
+| **Android Unit Tests & Debug APK** | `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` | `0` | `BUILD SUCCESSFUL in 19s` (`0` failures/errors/skipped) | `testDebugUnitTest`: **207 tests in 16 suites passed, 0 failures, 0 errors, 0 skipped**; `testReleaseUnitTest`: **207 tests in 16 suites passed, 0 failures, 0 errors, 0 skipped** (`183` baseline + `24` `IntelligentResourceCacheTest` cases)<br>APK: `android/app/build/outputs/apk/debug/app-debug.apk` (**33M**) |
+| **Android Emulator Runtime QA (`Niku_Pixel8_API34`)** | `adb` + `dumpsys` + `uiautomator` | `0` | Cold `2686 ms`, Hot `167 ms`, 5-cycle stress `0` leaks, `0` fatal `logcat` errors | Verified `Data & Storage` (`449 KB` / `75 KB` protected during Clear All Cache), 5 tabs, Dark Mode, `1.3x` font scale, Home Screen widgets (`3` active), and all `4` static Pixel Launcher shortcuts (`docs/QA_V0.2.5_REPORT.md`) |
+
+### Remaining Limitations (`v0.2.5`)
+
+1. **Local Fixtures & Injectable Mock Transports Only:** No live Brightspace downloads or background LMS fetch are executed until UCM IT Brightspace OAuth 2.0 / Valence API authorization is approved.
+2. **Physical iOS Device Runtime Review Deferred:** Automated contract tests, native `xtool dev build`, and Android emulator runtime QA (`Niku_Pixel8_API34`) pass; physical iPhone runtime testing of `Data & Storage` Settings and live `NWPathMonitor` transitions remains deferred until owner review.
+
+---
+
+## 2. Previous Milestone (`v0.2.4-demo` — Siri & System Shortcuts on `main`, PR #9)
 
 - **Branch & Base:** `feature/v0.2.4-system-shortcuts` branched from `main` (`v0.2.3-demo`). Implementation complete across iOS and Android; **pending owner review**.
 - **Toolchain & Scope:** Preserves Android `compileSdk 34`, `minSdk 24`, `targetSdk 34`, Gradle `8.9`, AGP `8.5.2`, Kotlin `2.0.21` (zero new Gradle dependencies), and SwiftPM `swift-tools-version: 6.0` / `xtool` targeting `iPhoneOS27.2.sdk`. Zero live Brightspace API calls; deterministic `SystemActionEngine`, `niku://` deep-link routing, static/dynamic quick actions, `AppIntent`s / Control Center widgets (`#if canImport(...)`), Android `res/xml/shortcuts.xml` + `<capability>` BII bindings, lock-screen privacy redaction, and `systemShortcutsEnabled` persistence migration only.

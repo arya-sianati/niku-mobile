@@ -13,7 +13,7 @@ public final class ViewerManager {
     public var showSwitcherSheet: Bool = false
 
     public let cacheDirectoryURL: URL
-    private weak var store: NikuStore?
+    private(set) weak var store: NikuStore?
 
     private var webViews: [String: WKWebView] = [:]
     private var webCoordinators: [String: RetainedWebCoordinator] = [:]
@@ -72,6 +72,12 @@ public final class ViewerManager {
         for evictedId in result.evictedSessionIds {
             destroyRetainedResources(for: evictedId)
         }
+        syncProtectedResourceIds()
+    }
+
+    private func syncProtectedResourceIds() {
+        let protected = Set(stack.sessions.filter { $0.resource.kind != .discussionDraft }.map(\.id))
+        store?.syncProtectedViewerResourceIds(protected)
     }
 
     public func openContentItem(
@@ -196,6 +202,7 @@ public final class ViewerManager {
         switch stack.requestClose(sessionId: sessionId) {
         case .closed(let evictedId):
             destroyRetainedResources(for: evictedId)
+            syncProtectedResourceIds()
         case .requiresConfirmation(let session, let message):
             closeConfirmationTarget = (session, message)
         }
@@ -207,6 +214,7 @@ public final class ViewerManager {
         let sessionId = target.session.id
         stack.confirmForceClose(sessionId: sessionId)
         destroyRetainedResources(for: sessionId)
+        syncProtectedResourceIds()
 
         if target.session.resource.kind == .discussionDraft {
             let key = target.session.resource.id.components(separatedBy: "draft:").last ?? target.session.resource.id
@@ -767,15 +775,20 @@ struct UnifiedViewerOverlay: View {
     private func prepareShareItems() {
         switch session.resource.kind {
         case .pdf:
-            if let pdfURL = try? DemoMediaCacheService.demoPDFURL(
-                for: session.resource,
-                cacheDirectory: viewerManager.cacheDirectoryURL
-            ) {
-                shareItems = [pdfURL]
-            } else if let url = currentExternalURL() {
-                shareItems = [url]
-            } else {
-                shareItems = [session.resource.title]
+            Task { @MainActor in
+                if let store = viewerManager.store,
+                   let pdfURL = try? await store.resolveDemoPDFURL(for: session.resource) {
+                    shareItems = [pdfURL]
+                } else if let pdfURL = try? DemoMediaCacheService.demoPDFURL(
+                    for: session.resource,
+                    cacheDirectory: viewerManager.cacheDirectoryURL
+                ) {
+                    shareItems = [pdfURL]
+                } else if let url = currentExternalURL() {
+                    shareItems = [url]
+                } else {
+                    shareItems = [session.resource.title]
+                }
             }
         case .web:
             if let url = currentExternalURL() {

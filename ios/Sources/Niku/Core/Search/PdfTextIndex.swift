@@ -104,6 +104,35 @@ public final class PdfTextIndex: @unchecked Sendable {
         }
     }
 
+    public func removeEntries(forCourseId courseId: String) {
+        lock.lock()
+        let keysToRemove = entries.filter { $0.value.courseId == courseId }.map(\.key)
+        for key in keysToRemove {
+            entries.removeValue(forKey: key)
+        }
+        let snapshot = entries
+        lock.unlock()
+        if !keysToRemove.isEmpty {
+            saveToDisk(snapshot)
+        }
+    }
+
+    public func removeEntries(forContentItemIds ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        lock.lock()
+        var changed = false
+        for id in ids {
+            if entries.removeValue(forKey: id) != nil {
+                changed = true
+            }
+        }
+        let snapshot = entries
+        lock.unlock()
+        if changed {
+            saveToDisk(snapshot)
+        }
+    }
+
     public func clear() {
         lock.lock()
         entries.removeAll()

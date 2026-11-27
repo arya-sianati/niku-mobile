@@ -19,6 +19,22 @@ import com.niku.app.data.ReminderPlanResult
 import com.niku.app.data.ReminderScheduler
 import com.niku.app.data.ScheduledNotificationSpec
 import com.niku.app.data.SnoozeEvaluation
+import com.niku.app.data.storage.CacheScopeKey
+import com.niku.app.data.storage.ClearCacheResult
+import com.niku.app.data.storage.DiskSpaceProvider
+import com.niku.app.data.storage.FakeDiskSpaceProvider
+import com.niku.app.data.storage.IntelligentResourceCacheManager
+import com.niku.app.data.storage.MutableFakeNetworkMonitor
+import com.niku.app.data.storage.NetworkMonitor
+import com.niku.app.data.storage.ResourceStreamPayload
+import com.niku.app.data.storage.ResourceTransferException
+import com.niku.app.data.storage.ResourceTransferRequest
+import com.niku.app.data.storage.ResourceTransport
+import com.niku.app.data.storage.StorageBreakdown
+import com.niku.app.data.storage.TransferFailureReason
+import com.niku.app.model.DataStorageSettings
+import com.niku.app.model.MaxCacheTier
+import com.niku.app.model.ResourceCategory
 import com.niku.app.model.AcademicNotification
 import com.niku.app.model.AcademicTask
 import com.niku.app.model.Announcement
@@ -207,6 +223,10 @@ class NikuStateHolder(
     val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     onViewerSessionRemoved: (String) -> Unit = {},
     pdfIndexStorageFile: File? = null,
+    resourceCacheRoot: File? = null,
+    networkMonitor: NetworkMonitor? = null,
+    diskSpaceProvider: DiskSpaceProvider? = null,
+    resourceTransport: ResourceTransport? = null,
     private val onSpotlightSyncRequested: ((AcademicSnapshot, Boolean) -> Unit)? = null,
     private val onRemindersReconciled: ((ReconciledReminderSchedule) -> Unit)? = null,
     private val onAcademicUpdatesToDeliver: ((List<AcademicUpdateDeliverySpec>) -> Unit)? = null,
@@ -287,12 +307,47 @@ class NikuStateHolder(
     val dropboxService: BrightspaceDropboxService = DemoBrightspaceDropboxService()
 
     val viewerManager = ViewerSessionManager(
-        onSessionRemoved = onViewerSessionRemoved
+        onSessionRemoved = { sessionId ->
+            onViewerSessionRemoved(sessionId)
+            coroutineScope.launch {
+                resourceCacheManager?.cleanupRevokedIfUnprotected()
+            }
+        }
     )
 
     val pdfSearchIndexCoordinator = PdfSearchIndexCoordinator(
         indexStorageFile = pdfIndexStorageFile
     )
+
+    val resourceCacheManager: IntelligentResourceCacheManager? = resourceCacheRoot?.let { root ->
+        IntelligentResourceCacheManager(
+            cacheRoot = root,
+            transport = resourceTransport ?: object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload {
+                    throw ResourceTransferException(
+                        TransferFailureReason.TRANSIENT,
+                        "No remote transport configured for ${request.resourceId}"
+                    )
+                }
+            },
+            networkMonitor = networkMonitor ?: MutableFakeNetworkMonitor(),
+            diskSpaceProvider = diskSpaceProvider ?: FakeDiskSpaceProvider(),
+            settingsProvider = { persisted.dataStorageSettings },
+            protectedResourceIdsProvider = ::protectedResourceIds,
+            onPdfInvalidated = { docId ->
+                pdfSearchIndexCoordinator.invalidate(docId)
+                recomputeSearchIfActive()
+            },
+            onPdfCommitted = { _, _ ->
+                recomputeSearchIfActive()
+            }
+        )
+    }
+
+    fun protectedResourceIds(): Set<String> =
+        viewerManager.sessions
+            .filter { it.kind != ViewerKind.DISCUSSION_DRAFT }
+            .mapTo(linkedSetOf()) { it.id }
 
     var searchSession by mutableStateOf(SearchSessionState())
         private set
@@ -866,7 +921,8 @@ class NikuStateHolder(
                 courseColorToken = colorToken,
                 sourceReference = item.urlOrReference,
                 summary = item.summary,
-                pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") }
+                pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") },
+                courseId = item.courseId
             )
             ContentType.DOCUMENT, ContentType.READING -> ViewerItem(
                 id = "content:${item.id}",
@@ -921,6 +977,11 @@ class NikuStateHolder(
             }
         }
         viewerManager.open(viewerItem)
+        resourceCacheManager?.let { mgr ->
+            coroutineScope.launch {
+                mgr.touch(CacheScopeKey(courseId = item.courseId), viewerItem.id)
+            }
+        }
     }
 
     fun openAttachmentInViewer(task: AcademicTask, attachment: TaskAttachment) {
@@ -932,21 +993,26 @@ class NikuStateHolder(
             ContentType.WEB_LINK, ContentType.QUIZ_LINK -> ViewerKind.WEB
             ContentType.DOCUMENT, ContentType.READING -> ViewerKind.DOCUMENT
         }
-        viewerManager.open(
-            ViewerItem(
-                id = "att:${attachment.id}",
-                title = attachment.title,
-                subtitle = "$coursePrefix • ${attachment.pagesOrDuration}",
-                kind = viewerKind,
-                courseColorToken = colorToken,
-                sourceReference = attachment.reference,
-                summary = attachment.summary,
-                documentBody = attachment.bodyText.ifBlank { attachment.summary },
-                pdfPages = attachment.pdfPages.ifEmpty { listOf("${attachment.title}\n\n${attachment.summary}") },
-                webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null,
-                simulateUnsupportedFormat = attachment.simulateUnsupportedFormat
-            )
+        val viewerItem = ViewerItem(
+            id = "att:${attachment.id}",
+            title = attachment.title,
+            subtitle = "$coursePrefix • ${attachment.pagesOrDuration}",
+            kind = viewerKind,
+            courseColorToken = colorToken,
+            sourceReference = attachment.reference,
+            summary = attachment.summary,
+            documentBody = attachment.bodyText.ifBlank { attachment.summary },
+            pdfPages = attachment.pdfPages.ifEmpty { listOf("${attachment.title}\n\n${attachment.summary}") },
+            webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null,
+            courseId = task.courseId,
+            simulateUnsupportedFormat = attachment.simulateUnsupportedFormat
         )
+        viewerManager.open(viewerItem)
+        resourceCacheManager?.let { mgr ->
+            coroutineScope.launch {
+                mgr.touch(CacheScopeKey(courseId = task.courseId ?: "general"), viewerItem.id)
+            }
+        }
     }
 
     fun openQuizWebInViewer(task: AcademicTask) {
@@ -2460,6 +2526,79 @@ class NikuStateHolder(
         pdfSearchIndexCoordinator.purgeAllBodies()
         updatePersisted { copy(cacheClearedAtMillis = nowMillis()) }
         statusBannerMessage = "Local cache cleared."
+    }
+
+    fun updateDataStorageSettings(transform: (DataStorageSettings) -> DataStorageSettings) {
+        updatePersisted {
+            copy(dataStorageSettings = transform(dataStorageSettings))
+        }
+    }
+
+    fun setWifiAutoDownloadEnabled(enabled: Boolean) {
+        updateDataStorageSettings { it.copy(wifiAutoDownloadEnabled = enabled) }
+    }
+
+    fun setMobileAutoDownloadEnabled(enabled: Boolean) {
+        updateDataStorageSettings { it.copy(mobileAutoDownloadEnabled = enabled) }
+    }
+
+    fun setCategoryLimitMB(category: ResourceCategory, onWifi: Boolean, limitMB: Int) {
+        val clamped = limitMB.coerceAtLeast(0)
+        updateDataStorageSettings { current ->
+            if (onWifi) {
+                current.copy(wifiLimitsMB = current.wifiLimitsMB + (category to clamped))
+            } else {
+                current.copy(mobileLimitsMB = current.mobileLimitsMB + (category to clamped))
+            }
+        }
+    }
+
+    fun setMaxCacheTier(tier: MaxCacheTier) {
+        updateDataStorageSettings { it.copy(maxCacheTier = tier) }
+        coroutineScope.launch {
+            resourceCacheManager?.enforceLruBudget()
+        }
+    }
+
+    suspend fun computeStorageBreakdown(): StorageBreakdown {
+        val manager = resourceCacheManager
+        if (manager != null) {
+            return manager.getBreakdown()
+        }
+        return StorageBreakdown(
+            totalBytes = estimatedDemoCacheBytes(),
+            byCategoryBytes = ResourceCategory.entries.associateWith { 0L },
+            byCourseBytes = emptyMap(),
+            protectedBytes = 0L,
+            protectedCount = 0
+        )
+    }
+
+    suspend fun clearCourseCache(courseId: String): ClearCacheResult {
+        val manager = resourceCacheManager ?: return ClearCacheResult(0L, 0, 0L, 0)
+        val result = manager.clearCourse(courseId)
+        statusBannerMessage = if (result.protectedCount > 0) {
+            "Cleared course cache (${result.protectedCount} open item(s) kept)."
+        } else {
+            "Course cache cleared."
+        }
+        return result
+    }
+
+    suspend fun clearAllManagedCache(onLegacyClear: () -> Unit = {}): ClearCacheResult {
+        val manager = resourceCacheManager
+        val result = manager?.clearAll() ?: ClearCacheResult(0L, 0, 0L, 0)
+        if (result.protectedCount == 0) {
+            withContext(Dispatchers.IO) {
+                onLegacyClear()
+            }
+            pdfSearchIndexCoordinator.purgeAllBodies()
+            updatePersisted { copy(cacheClearedAtMillis = nowMillis()) }
+            statusBannerMessage = "Local cache cleared."
+        } else {
+            statusBannerMessage = "Cleared unprotected cache (${result.protectedCount} open item(s) kept)."
+        }
+        return result
     }
 
     // --- Universal Search & Spotlight Actions ---

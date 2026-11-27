@@ -402,6 +402,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
     public var deliveredUpdateIds: Set<String>
     public var hasSeededDeliveredUpdates: Bool
     public var systemShortcutsEnabled: Bool
+    public var dataStorageSettings: DataStorageSettings
 
     public init(
         plannerSelectedSegment: PlannerSegment = .toDo,
@@ -439,7 +440,8 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         hapticsEnabled: Bool = true,
         deliveredUpdateIds: Set<String> = [],
         hasSeededDeliveredUpdates: Bool = false,
-        systemShortcutsEnabled: Bool = true
+        systemShortcutsEnabled: Bool = true,
+        dataStorageSettings: DataStorageSettings = .default
     ) {
         self.plannerSelectedSegment = plannerSelectedSegment
         self.toDoGrouping = toDoGrouping
@@ -477,6 +479,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         self.deliveredUpdateIds = deliveredUpdateIds
         self.hasSeededDeliveredUpdates = hasSeededDeliveredUpdates
         self.systemShortcutsEnabled = systemShortcutsEnabled
+        self.dataStorageSettings = dataStorageSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -517,6 +520,7 @@ public struct NikuPersistedState: Codable, Equatable, Sendable {
         deliveredUpdateIds = try container.decodeIfPresent(Set<String>.self, forKey: .deliveredUpdateIds) ?? []
         hasSeededDeliveredUpdates = try container.decodeIfPresent(Bool.self, forKey: .hasSeededDeliveredUpdates) ?? false
         systemShortcutsEnabled = try container.decodeIfPresent(Bool.self, forKey: .systemShortcutsEnabled) ?? true
+        dataStorageSettings = try container.decodeIfPresent(DataStorageSettings.self, forKey: .dataStorageSettings) ?? .default
     }
 }
 

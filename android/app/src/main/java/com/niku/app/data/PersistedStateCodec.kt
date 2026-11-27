@@ -18,6 +18,9 @@ import com.niku.app.model.TaskReminderOverride
 import com.niku.app.model.TaskSubmissionRecord
 import com.niku.app.model.TodoGrouping
 import com.niku.app.model.CourseMoreToolKind
+import com.niku.app.model.DataStorageSettings
+import com.niku.app.model.MaxCacheTier
+import com.niku.app.model.ResourceCategory
 import com.niku.app.search.RecentSearchEntry
 import com.niku.app.search.RecentlyOpenedEntry
 import com.niku.app.search.SearchEntityKind
@@ -73,7 +76,8 @@ object PersistedStateCodec {
                 "snoozedReminders" to encodeSnoozedReminders(state.snoozedReminders),
                 "hapticsEnabled" to JsonBool(state.hapticsEnabled),
                 "deliveredUpdateIds" to encodeStringSet(state.deliveredUpdateIds),
-                "deliveredUpdateIdsInitialized" to JsonBool(state.deliveredUpdateIdsInitialized)
+                "deliveredUpdateIdsInitialized" to JsonBool(state.deliveredUpdateIdsInitialized),
+                "dataStorageSettings" to encodeDataStorageSettings(state.dataStorageSettings)
             )
         )
         return root.toJsonString()
@@ -123,7 +127,8 @@ object PersistedStateCodec {
             snoozedReminders = decodeSnoozedReminders(obj.arrayOrNull("snoozedReminders")),
             hapticsEnabled = obj.boolOrNull("hapticsEnabled") ?: true,
             deliveredUpdateIds = decodeStringSet(obj.arrayOrNull("deliveredUpdateIds")),
-            deliveredUpdateIdsInitialized = obj.boolOrNull("deliveredUpdateIdsInitialized") ?: hasDeliveredKey
+            deliveredUpdateIdsInitialized = obj.boolOrNull("deliveredUpdateIdsInitialized") ?: hasDeliveredKey,
+            dataStorageSettings = decodeDataStorageSettings(obj.objectOrNull("dataStorageSettings"))
         )
     }
 
@@ -785,6 +790,42 @@ object PersistedStateCodec {
                 }
             }
             else -> null
+        }
+    }
+
+    private fun encodeDataStorageSettings(settings: DataStorageSettings): JsonObject =
+        JsonObject(
+            linkedMapOf(
+                "wifiAutoDownloadEnabled" to JsonBool(settings.wifiAutoDownloadEnabled),
+                "mobileAutoDownloadEnabled" to JsonBool(settings.mobileAutoDownloadEnabled),
+                "wifiLimitsMB" to encodeCategoryLimits(settings.wifiLimitsMB),
+                "mobileLimitsMB" to encodeCategoryLimits(settings.mobileLimitsMB),
+                "maxCacheTier" to JsonString(settings.maxCacheTier.name)
+            )
+        )
+
+    private fun decodeDataStorageSettings(obj: JsonObject?): DataStorageSettings {
+        if (obj == null) return DataStorageSettings()
+        val defaults = DataStorageSettings()
+        return DataStorageSettings(
+            wifiAutoDownloadEnabled = obj.boolOrNull("wifiAutoDownloadEnabled") ?: defaults.wifiAutoDownloadEnabled,
+            mobileAutoDownloadEnabled = obj.boolOrNull("mobileAutoDownloadEnabled") ?: defaults.mobileAutoDownloadEnabled,
+            wifiLimitsMB = decodeCategoryLimits(obj.objectOrNull("wifiLimitsMB"), defaults.wifiLimitsMB),
+            mobileLimitsMB = decodeCategoryLimits(obj.objectOrNull("mobileLimitsMB"), defaults.mobileLimitsMB),
+            maxCacheTier = enumOrDefault(obj.stringOrNull("maxCacheTier"), defaults.maxCacheTier)
+        )
+    }
+
+    private fun encodeCategoryLimits(limits: Map<ResourceCategory, Int>): JsonObject =
+        JsonObject(limits.entries.associate { (cat, mb) -> cat.name to JsonNumber(mb.coerceAtLeast(0)) })
+
+    private fun decodeCategoryLimits(
+        obj: JsonObject?,
+        fallback: Map<ResourceCategory, Int>
+    ): Map<ResourceCategory, Int> {
+        if (obj == null) return fallback
+        return ResourceCategory.entries.associateWith { cat ->
+            (obj.intOrNull(cat.name) ?: fallback[cat] ?: 0).coerceAtLeast(0)
         }
     }
 }

@@ -87,17 +87,8 @@ struct NativePDFViewer: View {
             draftSearchQuery = activeSearchQuery
             currentMatchIndex = 0
             do {
-                let url = try DemoMediaCacheService.demoPDFURL(
-                    for: session.resource,
-                    cacheDirectory: viewerManager.cacheDirectoryURL
-                )
+                let url = try await store.resolveDemoPDFURL(for: session.resource)
                 fileURL = url
-                if session.resource.id.hasPrefix("content:") {
-                    let contentId = String(session.resource.id.dropFirst("content:".count))
-                    store.handlePdfCached(contentItemId: contentId, courseId: session.resource.courseId, fileURL: url)
-                } else {
-                    store.refreshDiskCacheSize()
-                }
             } catch {
                 loadError = error.localizedDescription
             }
@@ -934,11 +925,7 @@ struct NativeVideoViewer: View {
                !rawURL.contains("example.edu") {
                 url = parsedURL
             } else {
-                url = try await DemoMediaCacheService.demoVideoURL(
-                    for: session.resource,
-                    cacheDirectory: viewerManager.cacheDirectoryURL
-                )
-                store.refreshDiskCacheSize()
+                url = try await store.resolveDemoVideoURL(for: session.resource)
             }
             // A suspended media preparation can finish after the viewer was
             // minimized or replaced. Never revive a hidden decoder.

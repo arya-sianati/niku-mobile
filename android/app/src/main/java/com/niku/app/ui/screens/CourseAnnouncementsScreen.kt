@@ -758,6 +758,7 @@ private fun openAttachmentInViewer(
                     courseColorToken = course.defaultColorToken,
                     sourceReference = attachment.url,
                     summary = "Official PDF attachment from course announcement.",
+                    courseId = course.id,
                     pdfPages = listOf(
                         "Document: ${attachment.name}\nCourse: ${course.code} - ${course.title}\nAttachment Source: ${attachment.url}\n\nContinuous PDF Viewer active."
                     )

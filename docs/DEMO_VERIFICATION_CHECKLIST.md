@@ -1,6 +1,6 @@
 # Niku Demo Verification Checklist
 
-Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.4` Siri & System Shortcuts on `feature/v0.2.4-system-shortcuts`, building on `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo`, and `v0.1.0-demo` on `main`).
+Concise presenter and QA walkthrough for verifying the **Niku** academic companion across **iOS** (`ios/Sources/Niku/`) and **Android** (`android/app/src/main/java/com/niku/app/`) in offline **Demo Mode** (`v0.2.5` Intelligent Downloads & Storage on `feature/v0.2.5-intelligent-storage`, building on `v0.2.4-demo`, `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo`, and `v0.1.0-demo` on `main`).
 
 ---
 
@@ -194,7 +194,23 @@ Test launching Task Detail from **Home**, **Course Overview / Activities**, **Pl
 
 ---
 
-## 12. Verification Status (`v0.2.4-demo`, `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+## 12. Intelligent Downloads & Storage (`v0.2.5`)
+
+- [ ] **No Manual Download UI:** Confirm NO download buttons, download-all / bulk download actions, Downloads tab, or routine download progress notifications appear anywhere in the app.
+- [ ] **`Data & Storage` Settings Subpage:** Open **Settings -> Data & Storage** (`DataStorageSettingsView` on iOS / `DataStorageSettingsScreen` on Android); verify total cache size, compact stacked category breakdown bar (**Documents**, **Videos**, **Images**, **Other**), Wi-Fi & Mobile Data auto-download toggles (Wi-Fi on, Mobile off by default) with per-type limits (`0` = Off; defaults: Wi-Fi `20/100/10/10 MB`, Mobile `5/20/5/5 MB`), **Maximum Cache Size** picker (`1/2/5/10 GB` or `Unlimited`, default `5 GB`), per-course usage & **Clear**, and **Clear All Cache** with confirmation.
+- [ ] **Protected Viewers & Safety:** Open/minimize a PDF or video in a viewer, then trigger **Clear All Cache** (or **Clear** on its course); confirm the active/minimized viewer resource is protected (`protectedBytes` / `protectedCount` reported) while student drafts, personal tasks, settings, and academic metadata remain untouched.
+- [ ] **PDF Index Invalidation & Metadata Preservation:** Clear cache for a course or all cache and verify cached PDF full-text search entries are removed while authorized document title/filename metadata remains searchable.
+- [ ] **Subtle Native Haptics:** Verify toggling switches, changing limits, and clearing cache trigger subtle native haptics (when **Haptic Feedback** is enabled).
+- [ ] **Automated & QA Verification (`v0.2.5`):**
+  - [x] **iOS Tests & Build:** `source env.sh && cd ios && swift test` (**187 tests in 20 suites passed**, including `24` deterministic tests in `IntelligentStorageTests.swift`) and `source env.sh && cd ios && xtool dev build` (**Build complete! 24.42 secs**, `ios/xtool/Niku.app`).
+  - [x] **Android Tests, Build & Emulator QA:** `source env.sh && cd android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console=plain` (**207 tests in 16 suites** in Debug & Release, `0` failures, `0` skipped, including `24` tests in `IntelligentResourceCacheTest.kt`; `app-debug.apk` **33M**, `BUILD SUCCESSFUL in 19s`), plus `Niku_Pixel8_API34` runtime QA (`Data & Storage` protected clear, 5-cycle viewer stress, widgets, and 4-slot launcher shortcuts; `docs/QA_V0.2.5_REPORT.md`).
+- [ ] **Scope Limitation (`v0.2.5`):** Uses local sample fixtures and injectable mock transports only; no live Brightspace downloads. Physical iPhone runtime testing deferred pending owner availability.
+
+---
+
+## 13. Verification Status (`v0.2.5`, `v0.2.4-demo`, `v0.2.3-demo`, `v0.2.2-demo`, `v0.2.1-demo` & `v0.1.0-demo` Baselines)
+
+- [x] **v0.2.5 (`feature/v0.2.5-intelligent-storage`, QA Verified / Pending Owner Review):** **187** Linux Swift tests (`20` suites, `0` failures), `xtool dev build` (`Niku.app`, `24.42s`), **207** Debug + **207** Release Android tests (`16` suites, `0` failures/skipped), `assembleDebug` (`app-debug.apk`, **33M**, `19s`), and `Niku_Pixel8_API34` emulator runtime QA (`docs/QA_V0.2.5_REPORT.md`). Uses local fixtures & injectable mock transports; physical iPhone runtime testing deferred.
 
 - [x] **v0.2.4-demo (`main`, PR #9, Owner-Approved):** **163** Linux Swift tests (`19` suites, `0` failures), `xtool dev build` (`Niku.app`, `12.90s`, AppIntents auth/device-lock hardened), **183** Debug + **183** Release Android tests (`0` failures/skipped), `assembleDebug` (`15s`, 4-slot static quick actions prioritized), and physical iPhone / `Niku_Pixel8_API34` verification. Deferred: Siri, Apple Shortcuts, Control Center, WidgetKit `.appex`, and Google Assistant BII runtime verification.
 

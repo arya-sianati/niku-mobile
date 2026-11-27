@@ -83,23 +83,7 @@ public struct SearchSettingsDestinationView: View {
                 }
                 .navigationTitle("Appearance")
             case .clearCache:
-                Form {
-                    Section("Downloads & Cache") {
-                        LabeledContent("Cached Offline Content", value: store.formattedCacheSize)
-                        Button("Clear Cache", role: .destructive) {
-                            store.clearCache()
-                            cacheClearedFeedback = true
-                        }
-                        .disabled(store.totalCacheBytes == 0)
-                        if cacheClearedFeedback {
-                            Text("Demo offline & viewer cache cleared.")
-                                .font(.caption)
-                                .foregroundStyle(CourseColorToken.emerald.textColor)
-                        }
-                    }
-                }
-                .navigationTitle("Downloads & Cache")
-                .onAppear { store.refreshDiskCacheSize() }
+                DataStorageSettingsView(store: store)
             case .deviceSearchIndexing:
                 Form {
                     Section {

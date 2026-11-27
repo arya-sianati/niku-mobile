@@ -1,6 +1,6 @@
 # Niku v0.2 — Master Product Specification
 
-**Status:** `v0.2.1` (`v0.2.1-demo`, PR #6), `v0.2.2` (`v0.2.2-demo`, PR #7), `v0.2.3` (`v0.2.3-demo`, PR #8), and `v0.2.4` (Siri & System Shortcuts, owner-approved, merged via PR #9, tagged `v0.2.4-demo`) are completed on `main` (with deferred runtime verification for Siri, Apple Shortcuts, Control Center, WidgetKit, and Android Google Assistant BIIs). Milestones `v0.2.5`–`v0.2.6` are approved product scope (implementation not started).  
+**Status:** `v0.2.1` (`v0.2.1-demo`, PR #6), `v0.2.2` (`v0.2.2-demo`, PR #7), `v0.2.3` (`v0.2.3-demo`, PR #8), and `v0.2.4` (`v0.2.4-demo`, PR #9) are completed on `main` (with deferred runtime verification for Siri, Apple Shortcuts, Control Center, WidgetKit, and Android Google Assistant BIIs). **`v0.2.5` (Intelligent Downloads & Storage) is implemented on `feature/v0.2.5-intelligent-storage` and verified via automated tests & native builds (pending owner UI/device review);** `v0.2.6` remains approved product scope (implementation not started).  
 **Baseline:** `v0.1.0-demo` preserved at `ec5b5ae73becf23eb9e529014fb2ee9cece4833d` (tag `1cb22b7`); `v0.2.1-demo` (PR #6), `v0.2.2-demo` (PR #7), `v0.2.3-demo` (PR #8), and `v0.2.4-demo` (PR #9) merged into `main`.  
 **Repository:** `arya-sianati/niku-mobile`  
 **Target:** Native iOS and Android, UCM-first, offline Demo Mode.  
@@ -137,6 +137,8 @@ No independent voice assistant. Use native App Intents/Shortcuts/Siri and Androi
 Acceptance: command intent tests, deep link cold/warm launch, creation confirmation/cancel, permission/lockscreen, feature disable, unsupported device fallback. No Live Activities or timer.
 
 ## 6. v0.2.5 — Intelligent Downloads & Storage
+
+> **Implementation Status (`feature/v0.2.5-intelligent-storage`, Pending Owner Review):** Implemented across iOS (`Core/Storage/ResourceCacheModels.swift`, `Core/Storage/ResourceCacheManager.swift`, `Platform/AppleStorageProviders.swift`, `UI/DataStorageSettingsView.swift`) and Android (`data/storage/IntelligentResourceCacheManager.kt`, `data/storage/AndroidStorageProviders.kt`, `ui/screens/DataStorageSettingsScreen.kt`) with **18** deterministic contract tests on each platform (**181** iOS / **201** Android total), `xtool dev build` (`Niku.app`, `18M`), and `assembleDebug` (`app-debug.apk`, `33M`). Uses local sample fixtures and injectable mock transports; live Brightspace downloads remain unimplemented until institutional authorization.
 
 Telegram-style seamless resource cache, replacing manual download workflows. No download button, download-all, module/course bulk action, or standalone progress notifications. Resource opens normally; cache hit loads locally, miss retrieves on demand when authorized provider eventually supports it. Automatically cache eligible resources under size/network rules; invisible routine process, minimal loading/error/retry indicator only when necessary. Large videos stream when supported; no forced whole-file wait. No background LMS fetch now: local sample fixtures and injected fake transport only.
 
