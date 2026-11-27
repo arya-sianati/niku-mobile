@@ -13,7 +13,7 @@ public final class ViewerManager {
     public var showSwitcherSheet: Bool = false
 
     public let cacheDirectoryURL: URL
-    private weak var store: NikuStore?
+    private(set) weak var store: NikuStore?
 
     private var webViews: [String: WKWebView] = [:]
     private var webCoordinators: [String: RetainedWebCoordinator] = [:]
@@ -775,15 +775,20 @@ struct UnifiedViewerOverlay: View {
     private func prepareShareItems() {
         switch session.resource.kind {
         case .pdf:
-            if let pdfURL = try? DemoMediaCacheService.demoPDFURL(
-                for: session.resource,
-                cacheDirectory: viewerManager.cacheDirectoryURL
-            ) {
-                shareItems = [pdfURL]
-            } else if let url = currentExternalURL() {
-                shareItems = [url]
-            } else {
-                shareItems = [session.resource.title]
+            Task { @MainActor in
+                if let store = viewerManager.store,
+                   let pdfURL = try? await store.resolveDemoPDFURL(for: session.resource) {
+                    shareItems = [pdfURL]
+                } else if let pdfURL = try? DemoMediaCacheService.demoPDFURL(
+                    for: session.resource,
+                    cacheDirectory: viewerManager.cacheDirectoryURL
+                ) {
+                    shareItems = [pdfURL]
+                } else if let url = currentExternalURL() {
+                    shareItems = [url]
+                } else {
+                    shareItems = [session.resource.title]
+                }
             }
         case .web:
             if let url = currentExternalURL() {

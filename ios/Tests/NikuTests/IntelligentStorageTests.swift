@@ -813,4 +813,352 @@ struct IntelligentStorageTests {
         #expect(store.persistedState.dataStorageSettings.mobileAutoDownloadEnabled == true)
         #expect(store.snapshot.courses.count == initialCoursesCount)
     }
+
+    @Test("19. Finding B: clearAllIntelligentCache preserves protected files in both resourceCacheManager and legacy diskCacheDirectoryURL")
+    @MainActor
+    func test19_clearAllIntelligentCachePreservesProtectedViewerFiles() async throws {
+        let tempCache = makeTempCacheDir()
+        let tempResourceCache = makeTempCacheDir()
+        defer {
+            try? FileManager.default.removeItem(at: tempCache)
+            try? FileManager.default.removeItem(at: tempResourceCache)
+        }
+
+        let store = NikuStore(
+            persistence: InMemoryPersistenceBackend(),
+            diskCacheDirectoryURL: tempCache,
+            resourceCacheDirectoryURL: tempResourceCache
+        )
+
+        // Create legacy files in diskCacheDirectoryURL (one protected, one unprotected)
+        try FileManager.default.createDirectory(at: tempCache, withIntermediateDirectories: true)
+        let protectedLegacy = tempCache.appendingPathComponent("content_pdf-open-v2.pdf")
+        let unprotectedLegacy = tempCache.appendingPathComponent("content_pdf-free-v2.pdf")
+        try Data(repeating: 0xAA, count: 512).write(to: protectedLegacy)
+        try Data(repeating: 0xBB, count: 512).write(to: unprotectedLegacy)
+
+        // Also register a protected PDF and an unprotected PDF in resourceCacheManager
+        let staging = makeTempCacheDir()
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let srcProtected = staging.appendingPathComponent("open.pdf")
+        let srcFree = staging.appendingPathComponent("free.pdf")
+        try Data(repeating: 0x11, count: 1_000).write(to: srcProtected)
+        try Data(repeating: 0x22, count: 1_000).write(to: srcFree)
+
+        let scope = store.scopeKey(forCourseId: "cs4120")
+        try await store.resourceCacheManager.registerLocalFile(
+            request: ResourceRequest(resourceId: "content:pdf-open", contentItemId: "pdf-open", scope: scope, category: .documents, fileExtension: "pdf", isPdf: true),
+            fileURL: srcProtected
+        )
+        try await store.resourceCacheManager.registerLocalFile(
+            request: ResourceRequest(resourceId: "content:pdf-free", contentItemId: "pdf-free", scope: scope, category: .documents, fileExtension: "pdf", isPdf: true),
+            fileURL: srcFree
+        )
+
+        await store.resourceCacheManager.updateProtectedResourceIds(["content:pdf-open"])
+
+        let result = await store.clearAllIntelligentCache()
+        #expect(result.deletedCount == 1)
+        #expect(result.protectedCount == 1)
+        #expect(FileManager.default.fileExists(atPath: protectedLegacy.path))
+        #expect(!FileManager.default.fileExists(atPath: unprotectedLegacy.path))
+        #expect(store.diskCacheBytes == 512)
+        #expect(await store.resourceCacheManager.entry(scope: scope, resourceId: "content:pdf-open") != nil)
+        #expect(await store.resourceCacheManager.entry(scope: scope, resourceId: "content:pdf-free") == nil)
+    }
+
+    @Test("20. Finding C: registerLocalFile validates existence, integrity, budget/headroom, and atomic replacement")
+    func test20_registerLocalFileValidationAndAtomicReplacement() async throws {
+        let root = makeTempCacheDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disk = MockDiskSpaceProvider(availableBytes: 10_000_000_000)
+        let manager = ResourceCacheManager(
+            cacheRootURL: root,
+            transport: MockResourceTransport(),
+            networkMonitor: StaticNetworkMonitor(initialStatus: .wifi),
+            diskSpaceProvider: disk,
+            minFreeHeadroomBytes: 1_000
+        )
+        let scope = CacheScopeKey(courseId: "cs4120")
+
+        // 1. Missing source file must throw and never create a manifest entry
+        let missingURL = root.appendingPathComponent("does-not-exist.pdf")
+        await #expect(throws: ResourceCacheError.integrityCheckFailed) {
+            try await manager.registerLocalFile(
+                request: ResourceRequest(resourceId: "missing-1", scope: scope, category: .documents, fileExtension: "pdf"),
+                fileURL: missingURL
+            )
+        }
+        #expect(await manager.entry(scope: scope, resourceId: "missing-1") == nil)
+
+        // 2. SHA-256 mismatch must throw and never create a manifest entry
+        let staging = makeTempCacheDir()
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let validSource = staging.appendingPathComponent("sample.pdf")
+        try Data("hello-pdf-bytes".utf8).write(to: validSource)
+
+        await #expect(throws: ResourceCacheError.integrityCheckFailed) {
+            try await manager.registerLocalFile(
+                request: ResourceRequest(
+                    resourceId: "bad-sha",
+                    scope: scope,
+                    category: .documents,
+                    fileExtension: "pdf",
+                    expectedSha256Hex: String(repeating: "0", count: 64)
+                ),
+                fileURL: validSource
+            )
+        }
+        #expect(await manager.entry(scope: scope, resourceId: "bad-sha") == nil)
+
+        // 3. Insufficient disk headroom must throw and never create a manifest entry
+        disk.setAvailableBytes(500)
+        await #expect(throws: ResourceCacheError.self) {
+            try await manager.registerLocalFile(
+                request: ResourceRequest(resourceId: "no-space", scope: scope, category: .documents, fileExtension: "pdf"),
+                fileURL: validSource
+            )
+        }
+        #expect(await manager.entry(scope: scope, resourceId: "no-space") == nil)
+
+        // 4. Valid registration succeeds with SHA-256 and exact byte count
+        disk.setAvailableBytes(10_000_000_000)
+        let destURL = try await manager.registerLocalFile(
+            request: ResourceRequest(resourceId: "good-1", scope: scope, category: .documents, fileExtension: "pdf"),
+            fileURL: validSource
+        )
+        #expect(FileManager.default.fileExists(atPath: destURL.path))
+        let entry = await manager.entry(scope: scope, resourceId: "good-1")
+        #expect(entry?.actualBytes == Int64("hello-pdf-bytes".utf8.count))
+        #expect(entry?.sha256Hex?.count == 64)
+    }
+
+    @Test("21. Revocation generation guard prevents in-flight transfer or registerLocalFile from resurrecting a revoked resource without prior manifest entry")
+    func test21_revocationGenerationGuardWithoutPriorManifestEntry() async throws {
+        actor NonCooperativeTransport: ResourceTransport {
+            var onDownloadStarted: (@Sendable () -> Void)?
+            private var continuation: CheckedContinuation<Void, Never>?
+
+            func waitForDownloadStart() async {
+                await withCheckedContinuation { cont in
+                    self.continuation = cont
+                }
+            }
+
+            func download(
+                request: ResourceRequest,
+                to destinationTmpURL: URL,
+                onChunkWritten: @Sendable (Int64) throws -> Void
+            ) async throws -> ResourceDownloadResponse {
+                continuation?.resume()
+                continuation = nil
+                // Simulate async network delay; deliberately ignore Task cancellation
+                try? await Task.sleep(for: .milliseconds(80))
+                let data = Data("resurrected-data".utf8)
+                try data.write(to: destinationTmpURL, options: .atomic)
+                return ResourceDownloadResponse(actualBytes: Int64(data.count))
+            }
+        }
+
+        let root = makeTempCacheDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = NonCooperativeTransport()
+        let manager = ResourceCacheManager(
+            cacheRootURL: root,
+            transport: transport,
+            networkMonitor: StaticNetworkMonitor(initialStatus: .wifi),
+            diskSpaceProvider: MockDiskSpaceProvider(availableBytes: 10_000_000_000),
+            minFreeHeadroomBytes: 1_000
+        )
+        let scope = CacheScopeKey(courseId: "cs4120")
+        let req = ResourceRequest(resourceId: "revoked-inflight", scope: scope, category: .documents)
+
+        // Start fetch with NO prior manifest entry
+        let fetchTask = Task {
+            try await manager.fetchResource(req, mode: .explicitOpen)
+        }
+        await transport.waitForDownloadStart()
+
+        // Revoke while transfer is in flight
+        await manager.revokeAccess(scope: scope, resourceId: "revoked-inflight")
+
+        var threwRevokedOrCancelled = false
+        do {
+            _ = try await fetchTask.value
+        } catch let err as ResourceCacheError where err == .accessRevoked || err == .cancelled {
+            threwRevokedOrCancelled = true
+        }
+        #expect(threwRevokedOrCancelled)
+        #expect(await manager.entry(scope: scope, resourceId: "revoked-inflight") == nil)
+        #expect(await manager.cachedFileURL(scope: scope, resourceId: "revoked-inflight") == nil)
+    }
+
+    @Test("22. Security: Path traversal sanitization and tampered manifest recovery")
+    func test22_pathTraversalSanitizationAndManifestRecovery() async throws {
+        let root = makeTempCacheDir()
+        let externalDir = makeTempCacheDir()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: externalDir)
+        }
+
+        let manager = ResourceCacheManager(
+            cacheRootURL: root,
+            transport: MockResourceTransport(),
+            networkMonitor: StaticNetworkMonitor(initialStatus: .wifi),
+            diskSpaceProvider: MockDiskSpaceProvider(availableBytes: 10_000_000_000),
+            minFreeHeadroomBytes: 1_000
+        )
+
+        let maliciousScope = CacheScopeKey(
+            accountId: "../../etc",
+            institutionId: "ucm/../../root",
+            courseId: "../cs4120"
+        )
+        let maliciousReq = ResourceRequest(
+            resourceId: "../../passwd",
+            scope: maliciousScope,
+            category: .documents,
+            fileExtension: "pdf/../../evil"
+        )
+        let storedURL = try await manager.fetchResource(maliciousReq, mode: .explicitOpen)
+        let rootPath = root.standardizedFileURL.path
+        #expect(storedURL.standardizedFileURL.path.hasPrefix(rootPath + "/"))
+        #expect(!storedURL.standardizedFileURL.path.contains(".."))
+
+        // Tamper with manifest.json to point outside cacheRootURL
+        try FileManager.default.createDirectory(at: externalDir, withIntermediateDirectories: true)
+        let outsideFile = externalDir.appendingPathComponent("student_secret.txt")
+        try Data("do-not-delete".utf8).write(to: outsideFile)
+        let relativeEscape = "../\(externalDir.lastPathComponent)/student_secret.txt"
+        let tamperedJSON = """
+        {
+          "entries": {
+            "evil|ucm|cs4120|escape": {
+              "resourceId": "escape",
+              "scope": { "accountId": "../evil", "institutionId": "ucm", "courseId": "cs4120" },
+              "category": "documents",
+              "versionToken": "v1",
+              "actualBytes": 13,
+              "relativePath": "\(relativeEscape)",
+              "createdAt": 1700000000000,
+              "lastAccessedAt": 1700000000000,
+              "isPdf": false
+            }
+          }
+        }
+        """
+        try Data(tamperedJSON.utf8).write(to: root.appendingPathComponent("manifest.json"), options: .atomic)
+
+        let reloaded = ResourceCacheManager(
+            cacheRootURL: root,
+            transport: MockResourceTransport(),
+            networkMonitor: StaticNetworkMonitor(initialStatus: .wifi),
+            diskSpaceProvider: MockDiskSpaceProvider(availableBytes: 10_000_000_000),
+            minFreeHeadroomBytes: 1_000
+        )
+        _ = await reloaded.clearAll()
+        #expect(await reloaded.allEntries().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: outsideFile.path))
+    }
+
+    @Test("23. Concurrent budget reservations cannot exceed maxCacheBytes or disk headroom")
+    func test23_concurrentBudgetReservationsRespectHeadroom() async throws {
+        actor SlowTransport: ResourceTransport {
+            func download(
+                request: ResourceRequest,
+                to destinationTmpURL: URL,
+                onChunkWritten: @Sendable (Int64) throws -> Void
+            ) async throws -> ResourceDownloadResponse {
+                try? await Task.sleep(for: .milliseconds(60))
+                let size = Int(request.expectedBytes ?? 1_000)
+                let data = Data(repeating: 0x44, count: size)
+                try data.write(to: destinationTmpURL, options: .atomic)
+                return ResourceDownloadResponse(actualBytes: Int64(size))
+            }
+        }
+
+        let root = makeTempCacheDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var settings = DataStorageSettings.default
+        settings.maxCacheTier = .unlimited
+
+        // Available 3_500 - headroom 2_000 = 1_500 max usable bytes
+        let manager = ResourceCacheManager(
+            cacheRootURL: root,
+            settings: settings,
+            transport: SlowTransport(),
+            networkMonitor: StaticNetworkMonitor(initialStatus: .wifi),
+            diskSpaceProvider: MockDiskSpaceProvider(availableBytes: 3_500),
+            minFreeHeadroomBytes: 2_000
+        )
+        let scope = CacheScopeKey(courseId: "cs4120")
+
+        // Two concurrent 1_000-byte requests: 1st reserves 1_000 (fits in 1_500), 2nd needs 2_000 > 1_500 -> must fail!
+        let t1 = Task<Bool, Never> {
+            do {
+                _ = try await manager.fetchResource(
+                    ResourceRequest(resourceId: "conc-1", scope: scope, category: .documents, expectedBytes: 1_000),
+                    mode: .explicitOpen
+                )
+                return true
+            } catch {
+                return false
+            }
+        }
+        let t2 = Task<Bool, Never> {
+            do {
+                _ = try await manager.fetchResource(
+                    ResourceRequest(resourceId: "conc-2", scope: scope, category: .documents, expectedBytes: 1_000),
+                    mode: .explicitOpen
+                )
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        let r1 = await t1.value
+        let r2 = await t2.value
+        #expect(r1 != r2) // Exactly one succeeds, one fails with insufficientSpace
+        #expect(await manager.storageBreakdown().totalBytes == 1_000)
+    }
+
+    @Test("24. Protected old version file is retained while viewer is open and cleaned up when closed")
+    func test24_protectedOldVersionRetainedUntilUnprotected() async throws {
+        let root = makeTempCacheDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = MockResourceTransport()
+        await transport.enqueue(resourceId: "doc-ver", versionToken: "v1", outcome: .data(Data("v1-bytes".utf8)))
+        await transport.enqueue(resourceId: "doc-ver", versionToken: "v2", outcome: .data(Data("v2-bytes".utf8)))
+
+        let manager = ResourceCacheManager(
+            cacheRootURL: root,
+            transport: transport,
+            networkMonitor: StaticNetworkMonitor(initialStatus: .wifi),
+            diskSpaceProvider: MockDiskSpaceProvider(availableBytes: 10_000_000_000),
+            minFreeHeadroomBytes: 1_000
+        )
+        let scope = CacheScopeKey(courseId: "cs4120")
+
+        let v1URL = try await manager.fetchResource(
+            ResourceRequest(resourceId: "doc-ver", scope: scope, category: .documents, versionToken: "v1"),
+            mode: .explicitOpen
+        )
+        await manager.updateProtectedResourceIds(["doc-ver"])
+
+        let v2URL = try await manager.fetchResource(
+            ResourceRequest(resourceId: "doc-ver", scope: scope, category: .documents, versionToken: "v2"),
+            mode: .explicitOpen
+        )
+        #expect(v1URL != v2URL)
+        #expect(FileManager.default.fileExists(atPath: v1URL.path))
+        #expect(FileManager.default.fileExists(atPath: v2URL.path))
+
+        await manager.updateProtectedResourceIds([])
+        #expect(!FileManager.default.fileExists(atPath: v1URL.path))
+        #expect(FileManager.default.fileExists(atPath: v2URL.path))
+    }
 }

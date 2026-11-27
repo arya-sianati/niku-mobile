@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import com.niku.app.model.ViewerItem
 import com.niku.app.search.PdfBoxTextExtractor
 import com.niku.app.search.PdfPageHighlightMatch
+import com.niku.app.data.storage.IntelligentResourceCacheManager
 import com.niku.app.search.PdfSearchIndexCoordinator
 import com.niku.app.search.PdfTextExtractionStatus
 import com.niku.app.search.PdfTextExtractor
@@ -196,6 +197,7 @@ fun PdfViewerContent(
     item: ViewerItem,
     onUpdateItem: ((ViewerItem) -> ViewerItem) -> Unit,
     pdfIndexCoordinator: PdfSearchIndexCoordinator? = null,
+    resourceCacheManager: IntelligentResourceCacheManager? = null,
     onPdfCached: (String, File, PdfTextExtractor) -> Unit = { _, _, _ -> },
     isChromeVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
@@ -248,7 +250,12 @@ fun PdfViewerContent(
 
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                val file: File = PdfDemoGenerator.ensureDemoPdfFile(context, item)
+                val file: File = PdfDemoGenerator.resolveOrGenerateManagedPdf(
+                    context = context,
+                    item = item,
+                    courseId = item.courseId ?: "general",
+                    resourceCacheManager = resourceCacheManager
+                )
                 val extractor = PdfBoxTextExtractor(context)
                 onPdfCached(item.id, file, extractor)
                 val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

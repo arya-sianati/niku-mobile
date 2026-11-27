@@ -88,6 +88,8 @@ import com.niku.app.ui.theme.onSolidColor
 import com.niku.app.ui.theme.toColor
 import com.niku.app.ui.viewers.WebViewPool
 import com.niku.app.util.DateMath
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class ActiveTimePickerTarget {
     PREFERRED_REMINDER,
@@ -111,13 +113,16 @@ fun SettingsScreen(
     var showDataStorageSubpage by remember { mutableStateOf(false) }
     var activeTimePicker by remember { mutableStateOf<ActiveTimePickerTarget?>(null) }
     val haptics = rememberNikuHaptics(state.persisted.hapticsEnabled)
-    var diskCacheBytes by remember {
-        mutableLongStateOf(NikuCacheManager.computeLocalCacheBytes(context))
-    }
+    var cacheRefreshNonce by remember { mutableLongStateOf(0L) }
+    var diskCacheBytes by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(state.persisted.cacheClearedAtMillis, state.viewerManager.sessions.size) {
-        diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
+    LaunchedEffect(cacheRefreshNonce, state.persisted.cacheClearedAtMillis, state.viewerManager.sessions.size) {
+        diskCacheBytes = if (state.resourceCacheManager != null) {
+            state.computeStorageBreakdown().totalBytes
+        } else {
+            withContext(Dispatchers.IO) { NikuCacheManager.computeLocalCacheBytes(context) }
+        }
     }
 
     LaunchedEffect(state.activeSettingsDestination) {
@@ -401,7 +406,11 @@ fun SettingsScreen(
 
         // 8. Data & Storage
         item(key = "section-cache") {
-            val totalCache = state.estimatedDemoCacheBytes(diskCacheBytes)
+            val totalCache = if (state.resourceCacheManager != null) {
+                diskCacheBytes
+            } else {
+                state.estimatedDemoCacheBytes(diskCacheBytes)
+            }
             SettingsSection(title = "Data & Storage") {
                 SettingsActionRow(
                     title = "Data & Storage",
@@ -497,7 +506,7 @@ fun SettingsScreen(
         DataStorageSettingsDialog(
             state = state,
             onCacheChanged = {
-                diskCacheBytes = NikuCacheManager.computeLocalCacheBytes(context)
+                cacheRefreshNonce++
             },
             onDismiss = { showDataStorageSubpage = false }
         )

@@ -74,10 +74,27 @@ public struct CacheScopeKey: Codable, Equatable, Hashable, Sendable {
         self.courseId = Self.sanitizeSegment(courseId.isEmpty ? "general" : courseId)
     }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawAccount = try container.decode(String.self, forKey: .accountId)
+        let rawInstitution = try container.decode(String.self, forKey: .institutionId)
+        let rawCourse = try container.decode(String.self, forKey: .courseId)
+        self.accountId = Self.sanitizeSegment(rawAccount.isEmpty ? "default" : rawAccount)
+        self.institutionId = Self.sanitizeSegment(rawInstitution.isEmpty ? "default" : rawInstitution)
+        self.courseId = Self.sanitizeSegment(rawCourse.isEmpty ? "general" : rawCourse)
+    }
+
     public static func sanitizeSegment(_ raw: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         let mapped = raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }.map(String.init).joined()
         return mapped.isEmpty ? "default" : mapped
+    }
+
+    public static func sanitizeExtension(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let allowed = CharacterSet.alphanumerics
+        let mapped = trimmed.unicodeScalars.filter { allowed.contains($0) }.map(String.init).joined()
+        return mapped.isEmpty ? "bin" : mapped.lowercased()
     }
 }
 
@@ -321,7 +338,7 @@ public struct ResourceRequest: Equatable, Hashable, Sendable {
         self.contentItemId = contentItemId
         self.scope = scope
         self.category = category
-        self.fileExtension = fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: ".")).isEmpty ? "bin" : fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        self.fileExtension = CacheScopeKey.sanitizeExtension(fileExtension)
         self.versionToken = versionToken
         self.expectedBytes = expectedBytes
         self.expectedSha256Hex = expectedSha256Hex

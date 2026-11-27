@@ -54,6 +54,9 @@ object PdfDemoGenerator {
     ) {
         if (cacheClearedAtMillis != null) {
             pdfIndexCoordinator.purgeAllBodies()
+            if (resourceCacheManager != null) {
+                runCatching { cacheDirectory(context).deleteRecursively() }
+            }
             return
         }
         val extractor = PdfBoxTextExtractor(context)
@@ -76,27 +79,16 @@ object PdfDemoGenerator {
                     courseColorToken = token,
                     sourceReference = item.urlOrReference,
                     summary = item.summary,
-                    pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") }
+                    pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") },
+                    courseId = mod.courseId
                 )
-                val file = ensureDemoPdfFile(context, viewerItem)
+                val file = resolveOrGenerateManagedPdf(
+                    context = context,
+                    item = viewerItem,
+                    courseId = mod.courseId,
+                    resourceCacheManager = resourceCacheManager
+                )
                 existingFiles[viewerItem.id] = file
-                if (resourceCacheManager != null) {
-                    runCatching {
-                        runBlocking {
-                            resourceCacheManager.registerExistingFile(
-                                request = ResourceTransferRequest(
-                                    resourceId = viewerItem.id,
-                                    scope = CacheScopeKey(courseId = mod.courseId),
-                                    category = ResourceCategory.DOCUMENTS,
-                                    versionToken = "v2",
-                                    fileExtension = "pdf",
-                                    isPdf = true
-                                ),
-                                sourceFile = file
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -105,6 +97,7 @@ object PdfDemoGenerator {
             val course = task.courseId?.let { courseMap[it] }
             val prefix = task.courseCode ?: course?.code ?: "UCM"
             val token = course?.defaultColorToken ?: CourseColorToken.COBALT
+            val scopeCourseId = task.courseId ?: "general"
             for (att in task.attachments) {
                 if (att.type != ContentType.PDF) continue
                 val viewerItem = ViewerItem(
@@ -115,14 +108,69 @@ object PdfDemoGenerator {
                     courseColorToken = token,
                     sourceReference = att.reference,
                     summary = att.summary,
-                    pdfPages = att.pdfPages.ifEmpty { listOf("${att.title}\n\n${att.summary}") }
+                    pdfPages = att.pdfPages.ifEmpty { listOf("${att.title}\n\n${att.summary}") },
+                    courseId = scopeCourseId
                 )
-                val file = ensureDemoPdfFile(context, viewerItem)
+                val file = resolveOrGenerateManagedPdf(
+                    context = context,
+                    item = viewerItem,
+                    courseId = scopeCourseId,
+                    resourceCacheManager = resourceCacheManager
+                )
                 existingFiles[viewerItem.id] = file
             }
         }
 
+        if (resourceCacheManager != null) {
+            // Remove any legacy unmanaged copies in cacheDir/niku_pdfs so eviction/clear is authoritative
+            runCatching { cacheDirectory(context).deleteRecursively() }
+        }
+
         pdfIndexCoordinator.syncWithDiskFiles(existingFiles, extractor)
+    }
+
+    /**
+     * Resolves a PDF from [IntelligentResourceCacheManager] (cache hit) or generates and registers it
+     * into the managed cache without leaving duplicate unmanaged copies in cacheDir/niku_pdfs.
+     */
+    fun resolveOrGenerateManagedPdf(
+        context: Context,
+        item: ViewerItem,
+        courseId: String,
+        resourceCacheManager: IntelligentResourceCacheManager?
+    ): File {
+        if (resourceCacheManager == null) {
+            return ensureDemoPdfFile(context, item)
+        }
+        val scope = CacheScopeKey(courseId = courseId.ifBlank { "general" })
+        val cached = runCatching {
+            runBlocking { resourceCacheManager.getCachedFile(scope, item.id) }
+        }.getOrNull()
+        if (cached != null && cached.exists() && cached.length() > 0L) {
+            return cached
+        }
+        val tempGenerated = ensureDemoPdfFile(context, item)
+        val registered = runCatching {
+            runBlocking {
+                resourceCacheManager.registerExistingFile(
+                    request = ResourceTransferRequest(
+                        resourceId = item.id,
+                        scope = scope,
+                        category = ResourceCategory.DOCUMENTS,
+                        versionToken = "v2",
+                        fileExtension = "pdf",
+                        isPdf = true
+                    ),
+                    sourceFile = tempGenerated
+                )
+                resourceCacheManager.getCachedFile(scope, item.id)
+            }
+        }.getOrNull()
+        if (registered != null && registered.exists() && registered.length() > 0L) {
+            runCatching { tempGenerated.delete() }
+            return registered
+        }
+        return tempGenerated
     }
 
     fun resolveCachedPdfFileIfExists(context: Context, item: ViewerItem): File? {

@@ -15,6 +15,7 @@ public actor ResourceCacheManager {
         let category: ResourceCategory
         let expectedBytes: Int64?
         let resourceKey: String
+        var reservedBytes: Int64
     }
 
     public let cacheRootURL: URL
@@ -32,6 +33,8 @@ public actor ResourceCacheManager {
     private var inFlightTransfers: [String: InFlightTransfer] = [:] // keyed by "\(resourceKey)|\(versionToken)"
     private var inFlightResourceKeys: Set<String> = []
     private var protectedResourceIds: Set<String> = []
+    private var revocationGenerations: [String: UInt64] = [:]
+    private var retiredProtectedFiles: [String: [URL]] = [:]
     private var networkObserverTask: Task<Void, Never>?
 
     private var onPdfInvalidated: (@Sendable (String) -> Void)?
@@ -60,14 +63,18 @@ public actor ResourceCacheManager {
         self.fileManager = fileManager
 
         try? fileManager.createDirectory(at: cacheRootURL, withIntermediateDirectories: true)
-        let loaded = Self.loadManifest(from: manifestURL, fileManager: fileManager)
+        let (loaded, wasCorrupted) = Self.loadManifest(from: manifestURL, fileManager: fileManager)
         Self.cleanupStaleTempFiles(in: cacheRootURL, fileManager: fileManager)
         self.entries = Self.reconcileLoadedEntries(
             loaded,
+            wasCorrupted: wasCorrupted,
             cacheRootURL: cacheRootURL,
             manifestURL: manifestURL,
             fileManager: fileManager
         )
+        if wasCorrupted {
+            Self.cleanupOrphanedFiles(in: cacheRootURL, validEntries: self.entries, manifestURL: manifestURL, fileManager: fileManager)
+        }
     }
 
     deinit {
@@ -114,18 +121,50 @@ public actor ResourceCacheManager {
 
     public func updateProtectedResourceIds(_ ids: Set<String>) {
         self.protectedResourceIds = ids
+        cleanupUnprotectedRetiredFiles()
+    }
+
+    public func protectedResourceIdsSnapshot() -> Set<String> {
+        protectedResourceIds
+    }
+
+    private func cleanupUnprotectedRetiredFiles() {
+        guard !retiredProtectedFiles.isEmpty else { return }
+        var remaining: [String: [URL]] = [:]
+        for (resourceId, urls) in retiredProtectedFiles {
+            let stillProtected = protectedResourceIds.contains(resourceId)
+            if stillProtected {
+                remaining[resourceId] = urls
+            } else {
+                for url in urls where Self.isContained(url, inside: cacheRootURL) {
+                    try? fileManager.removeItem(at: url)
+                }
+            }
+        }
+        retiredProtectedFiles = remaining
     }
 
     // MARK: - Key & Path Helpers
 
     private func manifestKey(scope: CacheScopeKey, resourceId: String) -> String {
-        "\(scope.accountId)|\(scope.institutionId)|\(scope.courseId)|\(resourceId)"
+        "\(CacheScopeKey.sanitizeSegment(scope.accountId))|\(CacheScopeKey.sanitizeSegment(scope.institutionId))|\(CacheScopeKey.sanitizeSegment(scope.courseId))|\(resourceId)"
     }
 
     private func relativeFilePath(for request: ResourceRequest) -> String {
+        let safeAccount = CacheScopeKey.sanitizeSegment(request.scope.accountId)
+        let safeInstitution = CacheScopeKey.sanitizeSegment(request.scope.institutionId)
+        let safeCourse = CacheScopeKey.sanitizeSegment(request.scope.courseId)
         let safeId = CacheScopeKey.sanitizeSegment(request.resourceId)
+        let safeExt = CacheScopeKey.sanitizeExtension(request.fileExtension)
         let versionHash = String(SHA256Hasher.hexDigest(data: Data(request.versionToken.utf8)).prefix(12))
-        return "\(request.scope.accountId)/\(request.scope.institutionId)/\(request.scope.courseId)/\(request.category.rawValue)/\(safeId)_\(versionHash).\(request.fileExtension)"
+        return "\(safeAccount)/\(safeInstitution)/\(safeCourse)/\(request.category.rawValue)/\(safeId)_\(versionHash).\(safeExt)"
+    }
+
+    private static func isContained(_ url: URL, inside rootURL: URL) -> Bool {
+        let rootPath = rootURL.standardizedFileURL.path
+        let targetPath = url.standardizedFileURL.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        return targetPath.hasPrefix(prefix)
     }
 
     private func fileURL(forRelativePath relativePath: String) -> URL {
@@ -215,15 +254,24 @@ public actor ResourceCacheManager {
         entries.values.reduce(0) { $0 + $1.actualBytes }
     }
 
+    private func totalReservedBytes(excluding excludedDedupKey: String? = nil) -> Int64 {
+        inFlightTransfers.reduce(0) { sum, pair in
+            if pair.key == excludedDedupKey { return sum }
+            return sum + max(0, pair.value.reservedBytes)
+        }
+    }
+
     // MARK: - Fetch / Prefetch (Automatic & Explicit Open)
 
     public func fetchResource(_ request: ResourceRequest, mode: CacheFetchMode) async throws -> URL {
         let mKey = manifestKey(scope: request.scope, resourceId: request.resourceId)
+        let startGeneration = revocationGenerations[mKey, default: 0]
 
         // 1. Return existing valid cached version if versionToken matches
         if var existing = entries[mKey], existing.versionToken == request.versionToken {
             let existingURL = fileURL(forRelativePath: existing.relativePath)
-            if fileManager.fileExists(atPath: existingURL.path) {
+            if Self.isContained(existingURL, inside: cacheRootURL),
+               fileManager.fileExists(atPath: existingURL.path) {
                 existing.lastAccessedAt = clock()
                 entries[mKey] = existing
                 saveManifest()
@@ -254,25 +302,38 @@ public actor ResourceCacheManager {
             return try await existingFlight.task.value
         }
 
-        // 4. Pre-flight headroom & capacity check for known sizes
-        if let expected = request.expectedBytes, expected > 0 {
-            let canFit = await ensureCapacityForIncoming(bytes: expected)
+        // 4. Pre-flight headroom & capacity check for known sizes (accounting for active reservations)
+        let initialReservation = max(Int64(0), request.expectedBytes ?? 0)
+        if initialReservation > 0 {
+            let canFit = await ensureCapacityForIncoming(bytes: initialReservation)
             if !canFit {
                 let available = diskSpaceProvider.availableBytes(at: cacheRootURL)
-                throw ResourceCacheError.insufficientSpace(requiredBytes: expected + minFreeHeadroomBytes, availableBytes: available)
+                throw ResourceCacheError.insufficientSpace(requiredBytes: initialReservation + minFreeHeadroomBytes, availableBytes: available)
             }
+        }
+
+        // Check if revoked while awaiting network/capacity checks
+        guard revocationGenerations[mKey, default: 0] == startGeneration else {
+            throw ResourceCacheError.accessRevoked
         }
 
         inFlightResourceKeys.insert(mKey)
         let transferTask = Task<URL, Error> {
-            try await self.performTransferWithRetry(request: request, mode: mode, manifestKey: mKey)
+            try await self.performTransferWithRetry(
+                request: request,
+                mode: mode,
+                manifestKey: mKey,
+                dedupKey: dedupKey,
+                startGeneration: startGeneration
+            )
         }
         inFlightTransfers[dedupKey] = InFlightTransfer(
             task: transferTask,
             mode: mode,
             category: request.category,
             expectedBytes: request.expectedBytes,
-            resourceKey: mKey
+            resourceKey: mKey,
+            reservedBytes: initialReservation
         )
 
         defer {
@@ -289,10 +350,15 @@ public actor ResourceCacheManager {
     private func performTransferWithRetry(
         request: ResourceRequest,
         mode: CacheFetchMode,
-        manifestKey mKey: String
+        manifestKey mKey: String,
+        dedupKey: String,
+        startGeneration: UInt64
     ) async throws -> URL {
         let relPath = relativeFilePath(for: request)
         let finalURL = fileURL(forRelativePath: relPath)
+        guard Self.isContained(finalURL, inside: cacheRootURL) else {
+            throw ResourceCacheError.integrityCheckFailed
+        }
         let parentDir = finalURL.deletingLastPathComponent()
         try? fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
 
@@ -300,6 +366,9 @@ public actor ResourceCacheManager {
         for attempt in 0...maxTransientRetries {
             if Task.isCancelled {
                 throw ResourceCacheError.cancelled
+            }
+            guard revocationGenerations[mKey, default: 0] == startGeneration else {
+                throw ResourceCacheError.accessRevoked
             }
 
             let tmpURL = parentDir.appendingPathComponent(".\(UUID().uuidString).tmp", isDirectory: false)
@@ -326,6 +395,13 @@ public actor ResourceCacheManager {
                     if let cap = byteCap, bytesSoFar > cap {
                         throw ResourceCacheError.sizeLimitExceeded(limitBytes: cap, observedBytes: bytesSoFar)
                     }
+                }
+
+                if Task.isCancelled {
+                    throw ResourceCacheError.cancelled
+                }
+                guard revocationGenerations[mKey, default: 0] == startGeneration else {
+                    throw ResourceCacheError.accessRevoked
                 }
 
                 // Verify file exists and is non-empty
@@ -359,14 +435,27 @@ public actor ResourceCacheManager {
                     throw ResourceCacheError.integrityCheckFailed
                 }
 
-                // Ensure headroom & capacity before committing (skip if already reserved for known expectedBytes)
-                if request.expectedBytes == nil || diskSize > (request.expectedBytes ?? 0) {
-                    let canFit = await ensureCapacityForIncoming(bytes: diskSize)
+                // Ensure headroom & capacity before committing for any unreserved delta
+                let alreadyReserved = inFlightTransfers[dedupKey]?.reservedBytes ?? 0
+                let additionalBytes = max(Int64(0), diskSize - alreadyReserved)
+                if request.expectedBytes == nil || additionalBytes > 0 {
+                    let canFit = await ensureCapacityForIncoming(bytes: additionalBytes)
                     if !canFit {
                         let available = diskSpaceProvider.availableBytes(at: cacheRootURL)
                         throw ResourceCacheError.insufficientSpace(requiredBytes: diskSize + minFreeHeadroomBytes, availableBytes: available)
                     }
                 }
+
+                // Re-check revocation & cancellation after any await before atomic commit
+                if Task.isCancelled {
+                    throw ResourceCacheError.cancelled
+                }
+                guard revocationGenerations[mKey, default: 0] == startGeneration else {
+                    throw ResourceCacheError.accessRevoked
+                }
+
+                // Clear this flight's reservation so it isn't double-counted once committed
+                inFlightTransfers[dedupKey]?.reservedBytes = 0
 
                 // Atomic move: replace destination if needed, preserving old version until this point
                 let previousEntry = entries[mKey]
@@ -375,11 +464,16 @@ public actor ResourceCacheManager {
                 }
                 try fileManager.moveItem(at: tmpURL, to: finalURL)
 
-                // Clean up old version file if path changed
+                // Clean up old version file if path changed (defer if protected by an active/minimized viewer)
                 if let prev = previousEntry, prev.relativePath != relPath {
                     let oldURL = fileURL(forRelativePath: prev.relativePath)
-                    if fileManager.fileExists(atPath: oldURL.path) {
-                        try? fileManager.removeItem(at: oldURL)
+                    if Self.isContained(oldURL, inside: cacheRootURL),
+                       fileManager.fileExists(atPath: oldURL.path) {
+                        if isViewerProtected(entry: prev) {
+                            retiredProtectedFiles[prev.resourceId, default: []].append(oldURL)
+                        } else {
+                            try? fileManager.removeItem(at: oldURL)
+                        }
                     }
                     if prev.isPdf, let contentItemId = prev.contentItemId {
                         onPdfInvalidated?(contentItemId)
@@ -437,39 +531,107 @@ public actor ResourceCacheManager {
 
     // MARK: - Local Demo Registration
 
-    /// Registers a locally generated file (e.g. Demo PDF/Video) into the cache manifest.
+    /// Registers a locally generated file (e.g. Demo PDF/Video) into the cache manifest atomically
+    /// with integrity, capacity/headroom, and revocation checks.
+    @discardableResult
     public func registerLocalFile(
         request: ResourceRequest,
         fileURL sourceURL: URL
-    ) async {
+    ) async throws -> URL {
+        let mKey = manifestKey(scope: request.scope, resourceId: request.resourceId)
+        let startGeneration = revocationGenerations[mKey, default: 0]
+
         guard fileManager.fileExists(atPath: sourceURL.path),
-              let attrs = try? fileManager.attributesOfItem(atPath: sourceURL.path),
-              let diskSize = (attrs[.size] as? NSNumber)?.int64Value,
-              diskSize > 0 else {
-            return
+              let sourceAttrs = try? fileManager.attributesOfItem(atPath: sourceURL.path),
+              let sourceSize = (sourceAttrs[.size] as? NSNumber)?.int64Value,
+              sourceSize > 0 else {
+            throw ResourceCacheError.integrityCheckFailed
         }
 
         let relPath = relativeFilePath(for: request)
         let destURL = fileURL(forRelativePath: relPath)
-        try? fileManager.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard Self.isContained(destURL, inside: cacheRootURL) else {
+            throw ResourceCacheError.integrityCheckFailed
+        }
+        let parentDir = destURL.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
 
-        if sourceURL.standardizedFileURL != destURL.standardizedFileURL {
-            if fileManager.fileExists(atPath: destURL.path) {
-                try? fileManager.removeItem(at: destURL)
+        let tmpURL = parentDir.appendingPathComponent(".\(UUID().uuidString).tmp", isDirectory: false)
+        defer {
+            if fileManager.fileExists(atPath: tmpURL.path) {
+                try? fileManager.removeItem(at: tmpURL)
             }
-            try? fileManager.copyItem(at: sourceURL, to: destURL)
         }
 
-        let sha = try? SHA256Hasher.hexDigest(forFileAt: destURL)
+        do {
+            try fileManager.copyItem(at: sourceURL, to: tmpURL)
+        } catch {
+            throw ResourceCacheError.transportFailed(error.localizedDescription)
+        }
+
+        guard fileManager.fileExists(atPath: tmpURL.path),
+              let tmpAttrs = try? fileManager.attributesOfItem(atPath: tmpURL.path),
+              let diskSize = (tmpAttrs[.size] as? NSNumber)?.int64Value,
+              diskSize > 0 else {
+            throw ResourceCacheError.integrityCheckFailed
+        }
+
+        if let expected = request.expectedBytes, diskSize != expected {
+            throw ResourceCacheError.integrityCheckFailed
+        }
+
+        let sha = try SHA256Hasher.hexDigest(forFileAt: tmpURL)
+        if let expectedSha = request.expectedSha256Hex?.lowercased(), !expectedSha.isEmpty,
+           sha.lowercased() != expectedSha {
+            throw ResourceCacheError.integrityCheckFailed
+        }
+
+        let canFit = await ensureCapacityForIncoming(bytes: diskSize)
+        if !canFit {
+            let available = diskSpaceProvider.availableBytes(at: cacheRootURL)
+            throw ResourceCacheError.insufficientSpace(requiredBytes: diskSize + minFreeHeadroomBytes, availableBytes: available)
+        }
+
+        if Task.isCancelled {
+            throw ResourceCacheError.cancelled
+        }
+        guard revocationGenerations[mKey, default: 0] == startGeneration else {
+            throw ResourceCacheError.accessRevoked
+        }
+
+        let previousEntry = entries[mKey]
+        if sourceURL.standardizedFileURL != destURL.standardizedFileURL {
+            if fileManager.fileExists(atPath: destURL.path) {
+                try fileManager.removeItem(at: destURL)
+            }
+            try fileManager.moveItem(at: tmpURL, to: destURL)
+        } else {
+            try? fileManager.removeItem(at: tmpURL)
+        }
+
+        if let prev = previousEntry, prev.relativePath != relPath {
+            let oldURL = fileURL(forRelativePath: prev.relativePath)
+            if Self.isContained(oldURL, inside: cacheRootURL),
+               fileManager.fileExists(atPath: oldURL.path) {
+                if isViewerProtected(entry: prev) {
+                    retiredProtectedFiles[prev.resourceId, default: []].append(oldURL)
+                } else {
+                    try? fileManager.removeItem(at: oldURL)
+                }
+            }
+            if prev.isPdf, let contentItemId = prev.contentItemId {
+                onPdfInvalidated?(contentItemId)
+            }
+        }
+
         let now = clock()
-        let mKey = manifestKey(scope: request.scope, resourceId: request.resourceId)
         let newEntry = CachedResourceEntry(
             resourceId: request.resourceId,
             contentItemId: request.contentItemId,
             scope: request.scope,
             category: request.category,
             versionToken: request.versionToken,
-            expectedBytes: diskSize,
+            expectedBytes: request.expectedBytes ?? diskSize,
             actualBytes: diskSize,
             sha256Hex: sha,
             relativePath: relPath,
@@ -481,6 +643,7 @@ public actor ResourceCacheManager {
         saveManifest()
         _ = await enforceCapacityAndHeadroom(incomingBytes: 0)
         onCacheChanged?()
+        return destURL
     }
 
     // MARK: - Network Change Handling
@@ -509,15 +672,23 @@ public actor ResourceCacheManager {
 
     public func revokeAccess(scope: CacheScopeKey, resourceId: String) async {
         let mKey = manifestKey(scope: scope, resourceId: resourceId)
+        revocationGenerations[mKey, default: 0] &+= 1
         for (dedupKey, flight) in inFlightTransfers where flight.resourceKey == mKey {
             flight.task.cancel()
             inFlightTransfers.removeValue(forKey: dedupKey)
         }
         inFlightResourceKeys.remove(mKey)
 
+        if let retired = retiredProtectedFiles.removeValue(forKey: resourceId) {
+            for url in retired where Self.isContained(url, inside: cacheRootURL) {
+                try? fileManager.removeItem(at: url)
+            }
+        }
+
         if let existing = entries.removeValue(forKey: mKey) {
             let url = fileURL(forRelativePath: existing.relativePath)
-            if fileManager.fileExists(atPath: url.path) {
+            if Self.isContained(url, inside: cacheRootURL),
+               fileManager.fileExists(atPath: url.path) {
                 try? fileManager.removeItem(at: url)
             }
             saveManifest()
@@ -528,11 +699,18 @@ public actor ResourceCacheManager {
         }
     }
 
-    private func isEntryProtected(manifestKey: String, entry: CachedResourceEntry) -> Bool {
+    private func isViewerProtected(entry: CachedResourceEntry) -> Bool {
         if protectedResourceIds.contains(entry.resourceId) {
             return true
         }
         if let contentItemId = entry.contentItemId, protectedResourceIds.contains("content:\(contentItemId)") {
+            return true
+        }
+        return false
+    }
+
+    private func isEntryProtected(manifestKey: String, entry: CachedResourceEntry) -> Bool {
+        if isViewerProtected(entry: entry) {
             return true
         }
         if inFlightResourceKeys.contains(manifestKey) {
@@ -546,15 +724,25 @@ public actor ResourceCacheManager {
         return ok
     }
 
-    /// True LRU eviction: evicts strictly by lowest `lastAccessedAt` only when total cache exceeds
-    /// effective max cache bytes or headroom floor. Never evicts protected resources.
+    /// True LRU eviction: evicts strictly by lowest `lastAccessedAt` only when total cache
+    /// (including active in-flight reservations) exceeds effective max cache bytes or headroom floor.
+    /// Never evicts protected resources.
     @discardableResult
     public func enforceCapacityAndHeadroom(incomingBytes: Int64 = 0) async -> Bool {
         let currentTotal = totalCachedBytes()
+        let reserved = totalReservedBytes()
         let available = diskSpaceProvider.availableBytes(at: cacheRootURL)
-        let headroomNeeded = (available - incomingBytes) < minFreeHeadroomBytes
-        let maxBytes = effectiveMaxCacheBytes()
-        let overLimit = (currentTotal + incomingBytes) > maxBytes
+        let effectiveTotal = currentTotal + reserved
+        let effectiveAvailable = max(Int64(0), available - reserved)
+
+        let headroomNeeded = (effectiveAvailable - incomingBytes) < minFreeHeadroomBytes
+        let maxBytes: Int64
+        if let tierLimit = settings.maxCacheTier.byteLimit {
+            maxBytes = min(tierLimit, max(Int64(0), effectiveAvailable - minFreeHeadroomBytes + effectiveTotal))
+        } else {
+            maxBytes = max(Int64(0), effectiveAvailable - minFreeHeadroomBytes + effectiveTotal)
+        }
+        let overLimit = (effectiveTotal + incomingBytes) > maxBytes
 
         guard overLimit || headroomNeeded else {
             return true
@@ -573,8 +761,8 @@ public actor ResourceCacheManager {
                 return lhs.value.relativePath < rhs.value.relativePath
             }
 
-        var runningTotal = currentTotal
-        var runningAvailable = available
+        var runningTotal = effectiveTotal
+        var runningAvailable = effectiveAvailable
         var evictedAny = false
 
         for (key, entry) in candidates {
@@ -591,7 +779,8 @@ public actor ResourceCacheManager {
             }
 
             let url = fileURL(forRelativePath: entry.relativePath)
-            if fileManager.fileExists(atPath: url.path) {
+            if Self.isContained(url, inside: cacheRootURL),
+               fileManager.fileExists(atPath: url.path) {
                 try? fileManager.removeItem(at: url)
             }
             entries.removeValue(forKey: key)
@@ -609,7 +798,7 @@ public actor ResourceCacheManager {
             onCacheChanged?()
         }
 
-        let finalTotal = totalCachedBytes()
+        let finalTotal = totalCachedBytes() + reserved
         let finalMax: Int64
         if let tierLimit = settings.maxCacheTier.byteLimit {
             finalMax = min(tierLimit, max(0, runningAvailable - minFreeHeadroomBytes + finalTotal))
@@ -637,7 +826,8 @@ public actor ResourceCacheManager {
                 continue
             }
             let url = fileURL(forRelativePath: entry.relativePath)
-            if fileManager.fileExists(atPath: url.path) {
+            if Self.isContained(url, inside: cacheRootURL),
+               fileManager.fileExists(atPath: url.path) {
                 try? fileManager.removeItem(at: url)
             }
             entries.removeValue(forKey: key)
@@ -674,7 +864,8 @@ public actor ResourceCacheManager {
                 continue
             }
             let url = fileURL(forRelativePath: entry.relativePath)
-            if fileManager.fileExists(atPath: url.path) {
+            if Self.isContained(url, inside: cacheRootURL),
+               fileManager.fileExists(atPath: url.path) {
                 try? fileManager.removeItem(at: url)
             }
             entries.removeValue(forKey: key)
@@ -700,17 +891,19 @@ public actor ResourceCacheManager {
 
     // MARK: - Manifest Persistence & Startup Reconciliation
 
-    private static func loadManifest(from url: URL, fileManager: FileManager) -> [String: CachedResourceEntry] {
-        guard fileManager.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url) else {
-            return [:]
+    private static func loadManifest(from url: URL, fileManager: FileManager) -> (entries: [String: CachedResourceEntry], wasCorrupted: Bool) {
+        guard fileManager.fileExists(atPath: url.path) else {
+            return ([:], false)
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            return ([:], true)
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         guard let payload = try? decoder.decode(ManifestPayload.self, from: data) else {
-            return [:]
+            return ([:], true)
         }
-        return payload.entries
+        return (payload.entries, false)
     }
 
     private func saveManifest() {
@@ -747,17 +940,47 @@ public actor ResourceCacheManager {
         }
     }
 
+    private static func cleanupOrphanedFiles(
+        in rootURL: URL,
+        validEntries: [String: CachedResourceEntry],
+        manifestURL: URL,
+        fileManager: FileManager
+    ) {
+        let validPaths = Set(validEntries.values.map {
+            rootURL.appendingPathComponent($0.relativePath, isDirectory: false).standardizedFileURL.path
+        })
+        let manifestPath = manifestURL.standardizedFileURL.path
+        guard let enumerator = fileManager.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: []
+        ) else {
+            return
+        }
+        for case let url as URL in enumerator {
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            let path = url.standardizedFileURL.path
+            if path != manifestPath && !validPaths.contains(path) {
+                try? fileManager.removeItem(at: url)
+            }
+        }
+    }
+
     private static func reconcileLoadedEntries(
         _ loaded: [String: CachedResourceEntry],
+        wasCorrupted: Bool,
         cacheRootURL: URL,
         manifestURL: URL,
         fileManager: FileManager
     ) -> [String: CachedResourceEntry] {
         var reconciled = loaded
-        var changed = false
+        var changed = wasCorrupted
         for (key, entry) in loaded {
             let url = cacheRootURL.appendingPathComponent(entry.relativePath, isDirectory: false)
-            if !fileManager.fileExists(atPath: url.path) {
+            if !isContained(url, inside: cacheRootURL) || !fileManager.fileExists(atPath: url.path) {
                 reconciled.removeValue(forKey: key)
                 changed = true
             }

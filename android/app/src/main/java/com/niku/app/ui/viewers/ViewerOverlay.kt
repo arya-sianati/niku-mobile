@@ -160,6 +160,7 @@ fun ViewerOverlay(
                     item = viewer,
                     onUpdateItem = updater,
                     pdfIndexCoordinator = state.pdfSearchIndexCoordinator,
+                    resourceCacheManager = state.resourceCacheManager,
                     onPdfCached = { docId, file, extractor ->
                         state.onPdfFileCached(docId, file, extractor)
                     },

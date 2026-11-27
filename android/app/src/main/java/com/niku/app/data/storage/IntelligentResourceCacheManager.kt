@@ -47,10 +47,13 @@ class IntelligentResourceCacheManager(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val mutex = Mutex()
+    private val canonicalCacheRoot: File by lazy { cacheRoot.canonicalFile }
     private val manifestFile = File(cacheRoot, MANIFEST_FILE_NAME)
     private val entries = linkedMapOf<String, CachedResourceEntry>()
     private val inFlightTransfers = mutableMapOf<String, CompletableDeferred<CachedResourceEntry>>()
     private val inFlightResourceRefCounts = mutableMapOf<String, Int>()
+    private val revocationGenerations = mutableMapOf<String, Long>()
+    private val reservedBytesByAttempt = mutableMapOf<String, Long>()
 
     init {
         cacheRoot.mkdirs()
@@ -62,16 +65,16 @@ class IntelligentResourceCacheManager(
         val key = entryKey(scope, resourceId)
         val entry = entries[key] ?: return@withLock null
         if (entry.revoked) return@withLock null
-        val file = File(cacheRoot, entry.relativePath)
-        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+        val file = resolveSafeCacheFile(entry.relativePath)
+        if (file == null || !file.exists() || !file.isFile || file.length() <= 0L) {
             entries.remove(key)
-            persistManifest()
+            persistManifestOnIo()
             if (entry.isPdf) onPdfInvalidated(resourceId)
             return@withLock null
         }
         val now = clock.nowMillis()
         entries[key] = entry.copy(lastAccessedAtMillis = now)
-        persistManifest()
+        persistManifestOnIo()
         file
     }
 
@@ -80,7 +83,7 @@ class IntelligentResourceCacheManager(
         val existing = entries[key] ?: return@withLock false
         if (existing.revoked) return@withLock false
         entries[key] = existing.copy(lastAccessedAtMillis = clock.nowMillis())
-        persistManifest()
+        persistManifestOnIo()
         true
     }
 
@@ -89,18 +92,18 @@ class IntelligentResourceCacheManager(
         val scopeKey = entryKey(request.scope, request.resourceId)
         val settings = settingsProvider()
 
-        val (immediate, deferred, isOwner) = mutex.withLock {
+        val (immediate, deferred, isOwner, startRevGen) = mutex.withLock {
             val existing = entries[scopeKey]
             if (existing != null && !existing.revoked && existing.versionToken == request.versionToken) {
-                val file = File(cacheRoot, existing.relativePath)
-                if (file.exists() && file.isFile && file.length() > 0L) {
+                val file = resolveSafeCacheFile(existing.relativePath)
+                if (file != null && file.exists() && file.isFile && file.length() > 0L) {
                     val touched = existing.copy(lastAccessedAtMillis = clock.nowMillis())
                     entries[scopeKey] = touched
-                    persistManifest()
-                    return@withLock Triple(touched, null, false)
+                    persistManifestOnIo()
+                    return@withLock Quad(touched, null, false, 0L)
                 } else {
                     entries.remove(scopeKey)
-                    persistManifest()
+                    persistManifestOnIo()
                     if (existing.isPdf) onPdfInvalidated(existing.resourceId)
                 }
             }
@@ -116,13 +119,14 @@ class IntelligentResourceCacheManager(
 
             val existingInFlight = inFlightTransfers[dedupeKey]
             if (existingInFlight != null) {
-                return@withLock Triple(null, existingInFlight, false)
+                return@withLock Quad(null, existingInFlight, false, 0L)
             }
 
             val created = CompletableDeferred<CachedResourceEntry>()
             inFlightTransfers[dedupeKey] = created
             inFlightResourceRefCounts[request.resourceId] = (inFlightResourceRefCounts[request.resourceId] ?: 0) + 1
-            Triple(null, created, true)
+            val revGen = revocationGenerations[scopeKey] ?: 0L
+            Quad(null, created, true, revGen)
         }
 
         if (immediate != null) return immediate
@@ -132,7 +136,7 @@ class IntelligentResourceCacheManager(
         }
 
         return try {
-            val committed = executeWithRetries(request)
+            val committed = executeWithRetries(request, startRevGen)
             activeDeferred.complete(committed)
             committed
         } catch (t: Throwable) {
@@ -140,6 +144,7 @@ class IntelligentResourceCacheManager(
             throw t
         } finally {
             mutex.withLock {
+                reservedBytesByAttempt.remove(dedupeKey)
                 if (inFlightTransfers[dedupeKey] === activeDeferred) {
                     inFlightTransfers.remove(dedupeKey)
                 }
@@ -153,11 +158,16 @@ class IntelligentResourceCacheManager(
         }
     }
 
-    private suspend fun executeWithRetries(request: ResourceTransferRequest): CachedResourceEntry {
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private suspend fun executeWithRetries(
+        request: ResourceTransferRequest,
+        startRevocationGen: Long
+    ): CachedResourceEntry {
         var attempt = 0
         while (true) {
             try {
-                return executeSingleAttempt(request)
+                return executeSingleAttempt(request, startRevocationGen)
             } catch (e: ResourceTransferException) {
                 if (e.reason == TransferFailureReason.ACCESS_REVOKED) {
                     revokeAccess(request.scope, request.resourceId)
@@ -169,40 +179,87 @@ class IntelligentResourceCacheManager(
         }
     }
 
-    private suspend fun executeSingleAttempt(request: ResourceTransferRequest): CachedResourceEntry {
-        val settings = settingsProvider()
-        val currentTotal = mutex.withLock { entries.values.sumOf { it.actualBytes } }
-        val avail = diskSpaceProvider.availableBytes()
-        val effectiveMax = CachePolicyEvaluator.effectiveMaxCacheBytes(
-            tier = settings.maxCacheTier,
-            availableDiskBytes = avail,
-            currentCacheBytes = currentTotal,
-            minHeadroomBytes = minFreeHeadroomBytes
-        )
+    private suspend fun reserveBudgetOrThrow(reserveKey: String, neededBytes: Long) {
+        val invalidatedPdfs = mutableListOf<String>()
+        mutex.withLock {
+            val settings = settingsProvider()
+            var avail = diskSpaceProvider.availableBytes()
+            var currentCommitted = entries.values.sumOf { it.actualBytes }
+            val otherReserved = reservedBytesByAttempt.entries.sumOf { (k, v) -> if (k == reserveKey) 0L else v }
+            var effectiveMax = CachePolicyEvaluator.effectiveMaxCacheBytes(
+                tier = settings.maxCacheTier,
+                availableDiskBytes = avail,
+                currentCacheBytes = currentCommitted,
+                minHeadroomBytes = minFreeHeadroomBytes
+            )
 
-        val neededEstimate = request.expectedBytes ?: 1L
-        if (avail - neededEstimate < minFreeHeadroomBytes && neededEstimate > 0L) {
-            // Try evicting unprotected entries first
-            evictToFit(requiredAdditionalBytes = neededEstimate, effectiveMaxBytes = effectiveMax)
-            val availAfter = diskSpaceProvider.availableBytes()
-            if (availAfter - neededEstimate < minFreeHeadroomBytes) {
+            val needsEviction = (currentCommitted + otherReserved + neededBytes > effectiveMax) ||
+                (neededBytes > 0L && (avail - otherReserved - neededBytes) < minFreeHeadroomBytes)
+
+            if (needsEviction) {
+                val requiredAdditional = otherReserved + neededBytes
+                val evicted = evictToFitLocked(
+                    requiredAdditionalBytes = requiredAdditional,
+                    effectiveMaxBytes = effectiveMax,
+                    otherReservedBytes = otherReserved,
+                    neededBytesForAttempt = neededBytes,
+                    invalidatedPdfsOut = invalidatedPdfs
+                )
+                if (evicted > 0) {
+                    persistManifestOnIo()
+                }
+                avail = diskSpaceProvider.availableBytes()
+                currentCommitted = entries.values.sumOf { it.actualBytes }
+                effectiveMax = CachePolicyEvaluator.effectiveMaxCacheBytes(
+                    tier = settings.maxCacheTier,
+                    availableDiskBytes = avail,
+                    currentCacheBytes = currentCommitted,
+                    minHeadroomBytes = minFreeHeadroomBytes
+                )
+            }
+
+            if (currentCommitted + otherReserved + neededBytes > effectiveMax ||
+                (neededBytes > 0L && (avail - otherReserved - neededBytes) < minFreeHeadroomBytes)
+            ) {
                 throw ResourceTransferException(
                     TransferFailureReason.INSUFFICIENT_SPACE,
-                    "Insufficient disk headroom for transfer."
+                    "Insufficient cache budget or disk headroom for transfer."
+                )
+            }
+            reservedBytesByAttempt[reserveKey] = neededBytes
+        }
+        invalidatedPdfs.forEach(onPdfInvalidated)
+    }
+
+    private suspend fun executeSingleAttempt(
+        request: ResourceTransferRequest,
+        startRevocationGen: Long
+    ): CachedResourceEntry {
+        val dedupeKey = request.dedupeKey()
+        val scopeKey = entryKey(request.scope, request.resourceId)
+
+        // Pre-flight revocation check
+        mutex.withLock {
+            if ((revocationGenerations[scopeKey] ?: 0L) != startRevocationGen || entries[scopeKey]?.revoked == true) {
+                throw ResourceTransferException(
+                    TransferFailureReason.ACCESS_REVOKED,
+                    "Access revoked before transfer started."
                 )
             }
         }
 
+        val neededEstimate = request.expectedBytes ?: 1L
+        reserveBudgetOrThrow(dedupeKey, neededEstimate)
+
         val relativeFinal = buildRelativePath(request)
-        val finalFile = File(cacheRoot, relativeFinal)
+        val finalFile = resolveSafeCacheFile(relativeFinal)
+            ?: throw ResourceTransferException(TransferFailureReason.CANCELLED, "Invalid cache path.")
         val tmpFile = File(finalFile.parentFile, "${finalFile.name}.tmp")
         finalFile.parentFile?.mkdirs()
 
-        var transferJob: Job? = null
         try {
             return coroutineScope {
                 val job = coroutineContext[Job]
-                transferJob = job
                 val monitorJob = if (request.isAutoDownload) {
                     launch {
                         networkMonitor.stateFlow.collect { netState ->
@@ -268,13 +325,19 @@ class IntelligentResourceCacheManager(
                         )
                     }
 
-                    // Re-check disk headroom before commit
-                    val availBeforeCommit = diskSpaceProvider.availableBytes()
-                    if (availBeforeCommit < minFreeHeadroomBytes) {
-                        throw ResourceTransferException(
-                            TransferFailureReason.INSUFFICIENT_SPACE,
-                            "Insufficient disk headroom before commit."
-                        )
+                    // Update reservation with exact writtenBytes and enforce budget/headroom before commit
+                    reserveBudgetOrThrow(dedupeKey, writtenBytes)
+
+                    // Check revocation BEFORE moving tmp -> final
+                    mutex.withLock {
+                        if ((revocationGenerations[scopeKey] ?: 0L) != startRevocationGen ||
+                            entries[scopeKey]?.revoked == true
+                        ) {
+                            throw ResourceTransferException(
+                                TransferFailureReason.ACCESS_REVOKED,
+                                "Access revoked before commit."
+                            )
+                        }
                     }
 
                     withContext(ioDispatcher) {
@@ -298,17 +361,33 @@ class IntelligentResourceCacheManager(
                     )
 
                     val previousEntry = mutex.withLock {
-                        val key = entryKey(request.scope, request.resourceId)
-                        val prev = entries[key]
-                        entries[key] = newEntry
-                        persistManifest()
+                        if ((revocationGenerations[scopeKey] ?: 0L) != startRevocationGen ||
+                            entries[scopeKey]?.revoked == true
+                        ) {
+                            // Revocation raced between moveAtomically and commit lock!
+                            val existingPath = entries[scopeKey]?.relativePath
+                            if (existingPath != relativeFinal) {
+                                withContext(ioDispatcher) { runCatching { finalFile.delete() } }
+                            }
+                            throw ResourceTransferException(
+                                TransferFailureReason.ACCESS_REVOKED,
+                                "Access revoked inside commit critical section."
+                            )
+                        }
+                        reservedBytesByAttempt.remove(dedupeKey)
+                        val prev = entries[scopeKey]
+                        entries[scopeKey] = newEntry
+                        persistManifestOnIo()
                         prev
                     }
 
-                    // Delete old version file only AFTER new version is committed
+                    // Delete old version file only AFTER new version is committed and only if not active in viewer
                     if (previousEntry != null && previousEntry.relativePath != relativeFinal) {
-                        val oldFile = File(cacheRoot, previousEntry.relativePath)
-                        withContext(ioDispatcher) { runCatching { oldFile.delete() } }
+                        val isProtected = previousEntry.resourceId in protectedResourceIdsProvider()
+                        if (!isProtected) {
+                            val oldFile = resolveSafeCacheFile(previousEntry.relativePath)
+                            withContext(ioDispatcher) { runCatching { oldFile?.delete() } }
+                        }
                         if (previousEntry.isPdf) {
                             onPdfInvalidated(previousEntry.resourceId)
                         }
@@ -329,6 +408,10 @@ class IntelligentResourceCacheManager(
         } catch (t: Throwable) {
             withContext(ioDispatcher) { runCatching { tmpFile.delete() } }
             throw t
+        } finally {
+            mutex.withLock {
+                reservedBytesByAttempt.remove(dedupeKey)
+            }
         }
     }
 
@@ -377,55 +460,153 @@ class IntelligentResourceCacheManager(
 
     /**
      * Registers or updates an already-generated local file (e.g., demo PDF) into the managed cache.
+     * Validates source existence, non-empty size, optional byte/SHA-256 integrity, budget/headroom,
+     * and atomic .tmp -> final replacement. Never creates a manifest entry on failure.
      */
     suspend fun registerExistingFile(
         request: ResourceTransferRequest,
         sourceFile: File
-    ): CachedResourceEntry = mutex.withLock {
+    ): CachedResourceEntry {
         val relativeFinal = buildRelativePath(request)
-        val finalFile = File(cacheRoot, relativeFinal)
-        if (sourceFile.absolutePath != finalFile.absolutePath) {
-            finalFile.parentFile?.mkdirs()
-            val tmpFile = File(finalFile.parentFile, "${finalFile.name}.tmp")
-            withContext(ioDispatcher) {
-                sourceFile.inputStream().use { input ->
-                    FileOutputStream(tmpFile, false).use { output ->
-                        input.copyTo(output)
-                        output.fd.sync()
+        val finalFile = resolveSafeCacheFile(relativeFinal)
+            ?: throw ResourceTransferException(TransferFailureReason.CANCELLED, "Invalid cache path.")
+        val key = entryKey(request.scope, request.resourceId)
+
+        // Validate source file before touching cache
+        val sourceSize = withContext(ioDispatcher) {
+            if (!sourceFile.exists() || !sourceFile.isFile) {
+                throw ResourceTransferException(
+                    TransferFailureReason.INTEGRITY_MISMATCH,
+                    "Source file does not exist: ${sourceFile.name}"
+                )
+            }
+            val len = sourceFile.length()
+            if (len <= 0L) {
+                throw ResourceTransferException(
+                    TransferFailureReason.INTEGRITY_MISMATCH,
+                    "Source file is empty: ${sourceFile.name}"
+                )
+            }
+            len
+        }
+
+        if (request.expectedBytes != null && sourceSize != request.expectedBytes) {
+            throw ResourceTransferException(
+                TransferFailureReason.INTEGRITY_MISMATCH,
+                "Source size $sourceSize does not match expected ${request.expectedBytes}."
+            )
+        }
+
+        val reserveKey = "register::${request.dedupeKey()}"
+        reserveBudgetOrThrow(reserveKey, sourceSize)
+
+        val tmpFile = File(finalFile.parentFile, "${finalFile.name}.tmp")
+        return try {
+            val (actualSize, sha) = withContext(ioDispatcher) {
+                if (sourceFile.canonicalPath != finalFile.canonicalPath) {
+                    finalFile.parentFile?.mkdirs()
+                    try {
+                        sourceFile.inputStream().use { input ->
+                            FileOutputStream(tmpFile, false).use { output ->
+                                input.copyTo(output)
+                                output.fd.sync()
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        runCatching { tmpFile.delete() }
+                        throw ResourceTransferException(
+                            TransferFailureReason.TRANSIENT,
+                            "Failed copying local file into cache: ${t.message}",
+                            t
+                        )
                     }
+                    val copiedLen = tmpFile.length()
+                    if (copiedLen <= 0L || copiedLen != sourceSize) {
+                        runCatching { tmpFile.delete() }
+                        throw ResourceTransferException(
+                            TransferFailureReason.INTEGRITY_MISMATCH,
+                            "Copied file size mismatch: expected $sourceSize, got $copiedLen."
+                        )
+                    }
+                    val computedSha = computeSha256(tmpFile)
+                    if (request.expectedSha256Hex != null &&
+                        !computedSha.equals(request.expectedSha256Hex, ignoreCase = true)
+                    ) {
+                        runCatching { tmpFile.delete() }
+                        throw ResourceTransferException(
+                            TransferFailureReason.INTEGRITY_MISMATCH,
+                            "SHA-256 mismatch on local file registration."
+                        )
+                    }
+                    copiedLen to computedSha
+                } else {
+                    val computedSha = computeSha256(finalFile)
+                    if (request.expectedSha256Hex != null &&
+                        !computedSha.equals(request.expectedSha256Hex, ignoreCase = true)
+                    ) {
+                        throw ResourceTransferException(
+                            TransferFailureReason.INTEGRITY_MISMATCH,
+                            "SHA-256 mismatch on local file registration."
+                        )
+                    }
+                    sourceSize to computedSha
                 }
-                moveAtomically(tmpFile, finalFile)
+            }
+
+            val previousEntry = mutex.withLock {
+                val existing = entries[key]
+                if (existing?.revoked == true) {
+                    if (tmpFile.exists()) runCatching { tmpFile.delete() }
+                    throw ResourceTransferException(
+                        TransferFailureReason.ACCESS_REVOKED,
+                        "Cannot register revoked resource."
+                    )
+                }
+                if (tmpFile.exists()) {
+                    withContext(ioDispatcher) { moveAtomically(tmpFile, finalFile) }
+                }
+                reservedBytesByAttempt.remove(reserveKey)
+                val now = clock.nowMillis()
+                val entry = CachedResourceEntry(
+                    resourceId = request.resourceId,
+                    scope = request.scope,
+                    category = request.category,
+                    versionToken = request.versionToken,
+                    expectedBytes = request.expectedBytes ?: actualSize,
+                    actualBytes = actualSize,
+                    sha256Hex = sha,
+                    relativePath = relativeFinal,
+                    createdAtMillis = now,
+                    lastAccessedAtMillis = now,
+                    isPdf = request.isPdf,
+                    revoked = false
+                )
+                entries[key] = entry
+                persistManifestOnIo()
+                existing to entry
+            }
+
+            val (prev, entry) = previousEntry
+            if (prev != null && prev.relativePath != relativeFinal) {
+                if (prev.resourceId !in protectedResourceIdsProvider()) {
+                    val oldFile = resolveSafeCacheFile(prev.relativePath)
+                    withContext(ioDispatcher) { runCatching { oldFile?.delete() } }
+                }
+                if (prev.isPdf) onPdfInvalidated(prev.resourceId)
+            }
+            if (entry.isPdf) {
+                onPdfCommitted(entry.resourceId, finalFile)
+            }
+            enforceLruBudget()
+            entry
+        } catch (t: Throwable) {
+            withContext(ioDispatcher) { runCatching { tmpFile.delete() } }
+            throw t
+        } finally {
+            mutex.withLock {
+                reservedBytesByAttempt.remove(reserveKey)
             }
         }
-        val size = finalFile.length()
-        val sha = withContext(ioDispatcher) { computeSha256(finalFile) }
-        val now = clock.nowMillis()
-        val entry = CachedResourceEntry(
-            resourceId = request.resourceId,
-            scope = request.scope,
-            category = request.category,
-            versionToken = request.versionToken,
-            expectedBytes = size,
-            actualBytes = size,
-            sha256Hex = sha,
-            relativePath = relativeFinal,
-            createdAtMillis = now,
-            lastAccessedAtMillis = now,
-            isPdf = request.isPdf,
-            revoked = false
-        )
-        val key = entryKey(request.scope, request.resourceId)
-        val prev = entries[key]
-        entries[key] = entry
-        persistManifest()
-        if (prev != null && prev.relativePath != relativeFinal) {
-            withContext(ioDispatcher) { runCatching { File(cacheRoot, prev.relativePath).delete() } }
-            if (prev.isPdf) onPdfInvalidated(prev.resourceId)
-        }
-        if (entry.isPdf) {
-            onPdfCommitted(entry.resourceId, finalFile)
-        }
-        entry
     }
 
     suspend fun revokeAccess(scope: CacheScopeKey, resourceId: String) {
@@ -433,19 +614,22 @@ class IntelligentResourceCacheManager(
         val key = entryKey(scope, resourceId)
         var shouldNotifyPdf = false
         mutex.withLock {
-            val entry = entries[key] ?: run {
-                onPdfInvalidated(resourceId)
-                return
-            }
-            shouldNotifyPdf = entry.isPdf
-            val isProtected = resourceId in protectedIds || (inFlightResourceRefCounts[resourceId] ?: 0) > 0
-            if (isProtected) {
-                entries[key] = entry.copy(revoked = true)
+            revocationGenerations[key] = (revocationGenerations[key] ?: 0L) + 1L
+            val entry = entries[key]
+            if (entry == null) {
+                shouldNotifyPdf = true
             } else {
-                entries.remove(key)
-                withContext(ioDispatcher) { runCatching { File(cacheRoot, entry.relativePath).delete() } }
+                shouldNotifyPdf = entry.isPdf
+                val isProtected = resourceId in protectedIds || (inFlightResourceRefCounts[resourceId] ?: 0) > 0
+                if (isProtected) {
+                    entries[key] = entry.copy(revoked = true)
+                } else {
+                    entries.remove(key)
+                    val fileToDelete = resolveSafeCacheFile(entry.relativePath)
+                    withContext(ioDispatcher) { runCatching { fileToDelete?.delete() } }
+                }
+                persistManifestOnIo()
             }
-            persistManifest()
         }
         if (shouldNotifyPdf) {
             onPdfInvalidated(resourceId)
@@ -454,6 +638,7 @@ class IntelligentResourceCacheManager(
 
     suspend fun cleanupRevokedIfUnprotected() {
         val protectedIds = protectedResourceIdsProvider()
+        val invalidatedPdfs = mutableListOf<String>()
         mutex.withLock {
             val toDelete = entries.entries.filter { (_, entry) ->
                 entry.revoked &&
@@ -463,67 +648,83 @@ class IntelligentResourceCacheManager(
             if (toDelete.isEmpty()) return@withLock
             for ((k, entry) in toDelete) {
                 entries.remove(k)
-                withContext(ioDispatcher) { runCatching { File(cacheRoot, entry.relativePath).delete() } }
-                if (entry.isPdf) onPdfInvalidated(entry.resourceId)
+                val fileToDelete = resolveSafeCacheFile(entry.relativePath)
+                withContext(ioDispatcher) { runCatching { fileToDelete?.delete() } }
+                if (entry.isPdf) invalidatedPdfs.add(entry.resourceId)
             }
-            persistManifest()
+            persistManifestOnIo()
         }
+        invalidatedPdfs.forEach(onPdfInvalidated)
     }
 
     suspend fun enforceLruBudget(): Int {
-        val settings = settingsProvider()
-        val avail = diskSpaceProvider.availableBytes()
-        val currentTotal = mutex.withLock { entries.values.sumOf { it.actualBytes } }
-        val effectiveMax = CachePolicyEvaluator.effectiveMaxCacheBytes(
-            tier = settings.maxCacheTier,
-            availableDiskBytes = avail,
-            currentCacheBytes = currentTotal,
-            minHeadroomBytes = minFreeHeadroomBytes
-        )
-        return evictToFit(requiredAdditionalBytes = 0L, effectiveMaxBytes = effectiveMax)
+        val invalidatedPdfs = mutableListOf<String>()
+        val evictedCount = mutex.withLock {
+            val settings = settingsProvider()
+            val avail = diskSpaceProvider.availableBytes()
+            val currentTotal = entries.values.sumOf { it.actualBytes }
+            val otherReserved = reservedBytesByAttempt.values.sum()
+            val effectiveMax = CachePolicyEvaluator.effectiveMaxCacheBytes(
+                tier = settings.maxCacheTier,
+                availableDiskBytes = avail,
+                currentCacheBytes = currentTotal,
+                minHeadroomBytes = minFreeHeadroomBytes
+            )
+            val count = evictToFitLocked(
+                requiredAdditionalBytes = otherReserved,
+                effectiveMaxBytes = effectiveMax,
+                otherReservedBytes = otherReserved,
+                neededBytesForAttempt = 0L,
+                invalidatedPdfsOut = invalidatedPdfs
+            )
+            if (count > 0) {
+                persistManifestOnIo()
+            }
+            count
+        }
+        invalidatedPdfs.forEach(onPdfInvalidated)
+        return evictedCount
     }
 
-    private suspend fun evictToFit(requiredAdditionalBytes: Long, effectiveMaxBytes: Long): Int {
+    private suspend fun evictToFitLocked(
+        requiredAdditionalBytes: Long,
+        effectiveMaxBytes: Long,
+        otherReservedBytes: Long,
+        neededBytesForAttempt: Long,
+        invalidatedPdfsOut: MutableList<String>
+    ): Int {
         val protectedIds = protectedResourceIdsProvider()
-        val invalidatedPdfs = mutableListOf<String>()
         var evictedCount = 0
+        var totalBytes = entries.values.sumOf { it.actualBytes }
+        var avail = diskSpaceProvider.availableBytes()
+        val needsBudgetEviction = { (totalBytes + otherReservedBytes + neededBytesForAttempt) > effectiveMaxBytes }
+        val needsHeadroomEviction = { requiredAdditionalBytes > 0L && (avail - requiredAdditionalBytes) < minFreeHeadroomBytes }
 
-        mutex.withLock {
-            var totalBytes = entries.values.sumOf { it.actualBytes }
-            var avail = diskSpaceProvider.availableBytes()
-            val needsBudgetEviction = { totalBytes > effectiveMaxBytes }
-            val needsHeadroomEviction = { requiredAdditionalBytes > 0L && (avail - requiredAdditionalBytes) < minFreeHeadroomBytes }
-
-            if (!needsBudgetEviction() && !needsHeadroomEviction()) {
-                return@withLock
-            }
-
-            val candidates = entries.entries
-                .filter { (_, e) ->
-                    e.resourceId !in protectedIds &&
-                        (inFlightResourceRefCounts[e.resourceId] ?: 0) == 0
-                }
-                .sortedWith(
-                    compareBy<Map.Entry<String, CachedResourceEntry>> { it.value.lastAccessedAtMillis }
-                        .thenBy { it.value.createdAtMillis }
-                        .thenBy { it.value.resourceId }
-                )
-
-            for ((k, entry) in candidates) {
-                if (!needsBudgetEviction() && !needsHeadroomEviction()) break
-                entries.remove(k)
-                withContext(ioDispatcher) { runCatching { File(cacheRoot, entry.relativePath).delete() } }
-                totalBytes = max(0L, totalBytes - entry.actualBytes)
-                avail += entry.actualBytes
-                evictedCount++
-                if (entry.isPdf) invalidatedPdfs.add(entry.resourceId)
-            }
-            if (evictedCount > 0) {
-                persistManifest()
-            }
+        if (!needsBudgetEviction() && !needsHeadroomEviction()) {
+            return 0
         }
 
-        invalidatedPdfs.forEach(onPdfInvalidated)
+        val candidates = entries.entries
+            .filter { (_, e) ->
+                e.resourceId !in protectedIds &&
+                    (inFlightResourceRefCounts[e.resourceId] ?: 0) == 0
+            }
+            .sortedWith(
+                compareBy<Map.Entry<String, CachedResourceEntry>> { it.value.lastAccessedAtMillis }
+                    .thenBy { it.value.createdAtMillis }
+                    .thenBy { it.value.resourceId }
+            )
+
+        for ((k, entry) in candidates) {
+            if (!needsBudgetEviction() && !needsHeadroomEviction()) break
+            entries.remove(k)
+            val fileToDelete = resolveSafeCacheFile(entry.relativePath)
+            withContext(ioDispatcher) { runCatching { fileToDelete?.delete() } }
+            totalBytes = max(0L, totalBytes - entry.actualBytes)
+            avail += entry.actualBytes
+            evictedCount++
+            if (entry.isPdf) invalidatedPdfsOut.add(entry.resourceId)
+        }
         return evictedCount
     }
 
@@ -551,14 +752,15 @@ class IntelligentResourceCacheManager(
                     protectedCount++
                 } else {
                     entries.remove(k)
-                    withContext(ioDispatcher) { runCatching { File(cacheRoot, entry.relativePath).delete() } }
+                    val fileToDelete = resolveSafeCacheFile(entry.relativePath)
+                    withContext(ioDispatcher) { runCatching { fileToDelete?.delete() } }
                     deletedBytes += entry.actualBytes
                     deletedCount++
                     if (entry.isPdf) invalidatedPdfs.add(entry.resourceId)
                 }
             }
             if (deletedCount > 0) {
-                persistManifest()
+                persistManifestOnIo()
             }
         }
 
@@ -603,13 +805,24 @@ class IntelligentResourceCacheManager(
     }
 
     private fun entryKey(scope: CacheScopeKey, resourceId: String): String =
-        "${scope.relativeDirectory()}::$resourceId"
+        "${scope.relativeDirectory()}::${CacheScopeKey.sanitizeSegment(resourceId)}"
 
     private fun buildRelativePath(request: ResourceTransferRequest): String {
         val safeId = CacheScopeKey.sanitizeSegment(request.resourceId)
         val safeVer = CacheScopeKey.sanitizeSegment(request.versionToken)
-        val ext = request.fileExtension.trim().trimStart('.').ifEmpty { "bin" }
+        val ext = CacheScopeKey.sanitizeExtension(request.fileExtension)
         return "${request.scope.relativeDirectory()}/${request.category.dirName}/${safeId}_${safeVer}.$ext"
+    }
+
+    private fun resolveSafeCacheFile(relativePath: String): File? {
+        if (relativePath.isBlank() || relativePath.startsWith("/") || relativePath.startsWith("\\")) return null
+        val candidate = File(cacheRoot, relativePath).canonicalFile
+        val rootPath = canonicalCacheRoot.path
+        val candidatePath = candidate.path
+        if (candidatePath == rootPath || !candidatePath.startsWith(rootPath + File.separator)) {
+            return null
+        }
+        return candidate
     }
 
     private fun moveAtomically(tmpFile: File, finalFile: File) {
@@ -654,57 +867,94 @@ class IntelligentResourceCacheManager(
     }
 
     private fun loadAndReconcileManifest() {
-        if (!manifestFile.exists() || !manifestFile.isFile) return
-        val raw = runCatching { manifestFile.readText() }.getOrNull() ?: return
-        val root = JsonCodec.parseObjectOrNull(raw) ?: return
-        val arr = root.arrayOrNull("entries") ?: return
-        var dirty = false
-        for (item in arr.items) {
-            val obj = item as? JsonObject ?: continue
-            val resourceId = obj.stringOrNull("resourceId") ?: continue
-            val accountId = obj.stringOrNull("accountId") ?: CacheScopeKey.DEFAULT_ACCOUNT_ID
-            val institutionId = obj.stringOrNull("institutionId") ?: CacheScopeKey.DEFAULT_INSTITUTION_ID
-            val courseId = obj.stringOrNull("courseId") ?: continue
-            val catStr = obj.stringOrNull("category") ?: ResourceCategory.OTHER.name
-            val category = ResourceCategory.entries.firstOrNull { it.name == catStr } ?: ResourceCategory.OTHER
-            val versionToken = obj.stringOrNull("versionToken") ?: "v1"
-            val expectedBytes = obj.longOrNull("expectedBytes")
-            val actualBytes = obj.longOrNull("actualBytes") ?: continue
-            val sha256Hex = obj.stringOrNull("sha256Hex")
-            val relativePath = obj.stringOrNull("relativePath") ?: continue
-            val createdAt = obj.longOrNull("createdAtMillis") ?: 0L
-            val lastAccessedAt = obj.longOrNull("lastAccessedAtMillis") ?: createdAt
-            val isPdf = obj.boolOrNull("isPdf") ?: false
-            val revoked = obj.boolOrNull("revoked") ?: false
+        val referencedCanonicalPaths = hashSetOf<String>()
+        if (manifestFile.exists() && manifestFile.isFile) {
+            val raw = runCatching { manifestFile.readText() }.getOrNull()
+            val root = raw?.let { JsonCodec.parseObjectOrNull(it) }
+            val arr = root?.arrayOrNull("entries")
+            if (arr == null) {
+                // Manifest is corrupted; remove it and clean orphaned files below
+                runCatching { manifestFile.delete() }
+            } else {
+                var dirty = false
+                for (item in arr.items) {
+                    val obj = item as? JsonObject ?: continue
+                    val resourceId = obj.stringOrNull("resourceId") ?: continue
+                    val accountId = obj.stringOrNull("accountId") ?: CacheScopeKey.DEFAULT_ACCOUNT_ID
+                    val institutionId = obj.stringOrNull("institutionId") ?: CacheScopeKey.DEFAULT_INSTITUTION_ID
+                    val courseId = obj.stringOrNull("courseId") ?: continue
+                    val catStr = obj.stringOrNull("category") ?: ResourceCategory.OTHER.name
+                    val category = ResourceCategory.entries.firstOrNull { it.name == catStr } ?: ResourceCategory.OTHER
+                    val versionToken = obj.stringOrNull("versionToken") ?: "v1"
+                    val expectedBytes = obj.longOrNull("expectedBytes")
+                    val actualBytes = obj.longOrNull("actualBytes") ?: continue
+                    val sha256Hex = obj.stringOrNull("sha256Hex")
+                    val relativePath = obj.stringOrNull("relativePath") ?: continue
+                    val createdAt = obj.longOrNull("createdAtMillis") ?: 0L
+                    val lastAccessedAt = obj.longOrNull("lastAccessedAtMillis") ?: createdAt
+                    val isPdf = obj.boolOrNull("isPdf") ?: false
+                    val revoked = obj.boolOrNull("revoked") ?: false
 
-            val diskFile = File(cacheRoot, relativePath)
-            if (revoked || !diskFile.exists() || !diskFile.isFile || diskFile.length() <= 0L) {
-                runCatching { diskFile.delete() }
-                dirty = true
-                continue
+                    val diskFile = resolveSafeCacheFile(relativePath)
+                    if (diskFile == null) {
+                        dirty = true
+                        continue
+                    }
+                    if (revoked || !diskFile.exists() || !diskFile.isFile || diskFile.length() <= 0L) {
+                        runCatching { diskFile.delete() }
+                        dirty = true
+                        continue
+                    }
+                    val scope = CacheScopeKey(accountId, institutionId, courseId)
+                    referencedCanonicalPaths.add(diskFile.canonicalPath)
+                    entries[entryKey(scope, resourceId)] = CachedResourceEntry(
+                        resourceId = resourceId,
+                        scope = scope,
+                        category = category,
+                        versionToken = versionToken,
+                        expectedBytes = expectedBytes,
+                        actualBytes = diskFile.length().takeIf { it > 0L } ?: actualBytes,
+                        sha256Hex = sha256Hex,
+                        relativePath = relativePath,
+                        createdAtMillis = createdAt,
+                        lastAccessedAtMillis = lastAccessedAt,
+                        isPdf = isPdf,
+                        revoked = false
+                    )
+                }
+                if (dirty) {
+                    persistManifestSync()
+                }
             }
-            val scope = CacheScopeKey(accountId, institutionId, courseId)
-            entries[entryKey(scope, resourceId)] = CachedResourceEntry(
-                resourceId = resourceId,
-                scope = scope,
-                category = category,
-                versionToken = versionToken,
-                expectedBytes = expectedBytes,
-                actualBytes = diskFile.length().takeIf { it > 0L } ?: actualBytes,
-                sha256Hex = sha256Hex,
-                relativePath = relativePath,
-                createdAtMillis = createdAt,
-                lastAccessedAtMillis = lastAccessedAt,
-                isPdf = isPdf,
-                revoked = false
-            )
         }
-        if (dirty) {
-            persistManifest()
+        cleanupOrphanedFiles(cacheRoot, referencedCanonicalPaths)
+    }
+
+    private fun cleanupOrphanedFiles(dir: File, referencedCanonicalPaths: Set<String>) {
+        if (!dir.exists()) return
+        val manifestCanonical = runCatching { manifestFile.canonicalPath }.getOrNull()
+        dir.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                cleanupOrphanedFiles(child, referencedCanonicalPaths)
+                if (child.listFiles()?.isEmpty() == true) {
+                    runCatching { child.delete() }
+                }
+            } else {
+                val path = runCatching { child.canonicalPath }.getOrNull() ?: return@forEach
+                if (path != manifestCanonical && path !in referencedCanonicalPaths) {
+                    runCatching { child.delete() }
+                }
+            }
         }
     }
 
-    private fun persistManifest() {
+    private suspend fun persistManifestOnIo() {
+        withContext(ioDispatcher) {
+            persistManifestSync()
+        }
+    }
+
+    private fun persistManifestSync() {
         runCatching {
             cacheRoot.mkdirs()
             val tmp = File(cacheRoot, "$MANIFEST_FILE_NAME.tmp")

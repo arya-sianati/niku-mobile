@@ -335,7 +335,7 @@ def build_section_4():
 │           │   │   ├── data/storage/                      # v0.2.5 IntelligentResourceCacheManager & AndroidStorageProviders
 │           │   │   └── ui/screens/DataStorageSettingsScreen.kt # v0.2.5 Data & Storage Settings subpage
 │           │   ├── res/xml/shortcuts.xml              # v0.2.4 4 static quick actions + BII <capability> bindings
-│           └── test/java/com/niku/app/                      # 201 JUnit tests across 16 test files:
+│           └── test/java/com/niku/app/                      # 207 JUnit tests across 16 test files:
 │               ├── AcademicDataTest.kt (5)
 │               ├── AdvancedRemindersV022Test.kt (26)        # v0.2.2 deterministic fake-clock, delivery validation, migration & haptics tests
 │               ├── CourseDetailsAndMoreTest.kt (14)
@@ -351,7 +351,7 @@ def build_section_4():
 │               ├── ViewerSessionAndCacheTest.kt (6)
 │               ├── WidgetsV023Test.kt (21)                  # v0.2.3 snapshot, projection, privacy, empty states & deep-link tests
 │               ├── SystemShortcutsV024Test.kt (15)          # v0.2.4 8 actions, confirmation/idempotency, disambiguation, privacy & forbidden guards
-│               └── IntelligentResourceCacheTest.kt (18)     # v0.2.5 18 contract tests (LRU, protection, network cancel, PDF index, safety)
+│               └── IntelligentResourceCacheTest.kt (24)     # v0.2.5 24 contract tests (LRU, protection, network cancel, revocation, PDF index, safety)
 ├── ios/                                 # Native iOS Project (SwiftPM / SwiftUI / xtool)
 │   ├── Package.swift                    # SwiftPM manifest (swift-tools-version: 6.0, iOS 17+, macOS 14+)
 │   ├── xtool.yml                        # xtool build manifest (bundleID: com.niku.app)
@@ -441,7 +441,7 @@ def build_section_4():
 │       ├── AdvancedRemindersTests.swift # 1 @Suite, 25 @Tests (v0.2.2 deterministic fake-clock, serialization & haptics tests)
 │       ├── WidgetTests.swift            # 1 @Suite, 18 @Tests (v0.2.3 snapshot, projection, privacy, empty states & deep links)
 │       ├── SystemShortcutsTests.swift   # 1 @Suite, 15 @Tests (v0.2.4 deterministic fake-clock shortcut, intent & privacy tests)
-│       └── IntelligentStorageTests.swift # 1 @Suite, 18 @Tests (v0.2.5 18 contract tests: LRU, protection, network cancel, PDF index)
+│       └── IntelligentStorageTests.swift # 1 @Suite, 24 @Tests (v0.2.5 24 contract tests: LRU, protection, network cancel, revocation, PDF index)
 ├── docs/                                # 16 technical specifications, audits, demo docs & screenshots/
 │   ├── NIKU_V0.2_MASTER_PRODUCT_SPEC.md # Approved v0.2.1–v0.2.6 product specification & evidence standard
 │   ├── BUILD_RESULTS.md                 # Cross-platform build/test verification & historical runs
@@ -780,21 +780,22 @@ All commands below were executed sequentially after the final code edits under `
 #### 1. iOS Linux Swift Unit Tests (`swift test`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && swift test`
 - **Exit Code:** `0` (`x86_64-unknown-linux-gnu`)
-- **Result:** **181 tests in 20 suites passed, 0 failures** (`5.298s`; `163` baseline across `19` suites + `18` deterministic `v0.2.5` contract tests in `IntelligentStorageTests.swift`).
+- **Result:** **187 tests in 20 suites passed, 0 failures** (`5.013s`; `163` baseline across `19` suites + `24` deterministic `v0.2.5` contract tests in `IntelligentStorageTests.swift`).
 - **Platform-Gated Tests & Targets (`#if os(iOS)`):** `AppleStorageProviders.swift` (`NWPathMonitor` / `URLSessionResourceTransport`), `NikuWidget` (`#if canImport(WidgetKit) && canImport(SwiftUI) && os(iOS)`), `NikuAppIntents.swift`, `SystemShortcutsAdapter.swift`, `NotificationCenterAdapter.swift`, `UIKitHapticDriver`, `PdfTextExtractor.swift`, `SpotlightIndexer.swift`, and the **6** `#if os(iOS)` `ViewerManager` lifecycle tests do not execute on Linux.
 
 #### 2. iOS Native Mach-O Build (`xtool dev build`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/ios && xtool dev build`
-- **Exit Code:** `0` (**Build complete! (28.56 secs)**, `0` errors)
-- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (**18M** bundle; `Niku` arm64 executable `18,393,832` bytes; `AppIcon.png`, `Info.plist`).
+- **Exit Code:** `0` (**Build complete! (24.42 secs)**, `0` errors)
+- **Output Bundle:** `/home/arya/projects/niku-mobile/ios/xtool/Niku.app` (`AppIcon.png`, `Info.plist`).
 - **Provisioning Note:** `com.niku.app` free-provisioning workflow (`23M99R2PN2`) is preserved via `ios/xtool.yml` (and `ios/xtool.widget-enabled.yml` preserved).
 
-#### 3. Android Unit Tests & Debug APK (`./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`)
+#### 3. Android Unit Tests, Debug APK & Emulator QA (`./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`)
 - **Command:** `source env.sh && cd /home/arya/projects/niku-mobile/android && ./gradlew testDebugUnitTest testReleaseUnitTest assembleDebug --console-plain`
-- **Exit Code:** `0` (`BUILD SUCCESSFUL in 30s`, `0` failures, `0` errors, `0` skipped)
-- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **201 Debug tests + 201 Release tests passed across 16 suites, 0 failures, 0 errors, 0 skipped** (`183` baseline + `18` deterministic `v0.2.5` contract tests in `IntelligentResourceCacheTest.kt`).
+- **Exit Code:** `0` (`BUILD SUCCESSFUL in 19s`, `0` failures, `0` errors, `0` skipped)
+- **Result (`testDebugUnitTest` & `testReleaseUnitTest`):** **207 Debug tests + 207 Release tests passed across 16 suites, 0 failures, 0 errors, 0 skipped** (`183` baseline + `24` deterministic `v0.2.5` contract tests in `IntelligentResourceCacheTest.kt`).
 - **Output Artifact:** `/home/arya/projects/niku-mobile/android/app/build/outputs/apk/debug/app-debug.apk` (**33M**).
-- **Scope Note:** Uses local sample fixtures & injectable mock transports only; no live Brightspace downloads.
+- **Android Emulator QA (`Niku_Pixel8_API34`):** Verified cold (`2686 ms`) / hot (`167 ms`) launch, `Data & Storage` Settings (`449 KB`, `75 KB` protected during Clear All Cache), 5-cycle viewer stress (`0` leaks), Dark Mode, `1.3x` font scale, Home Screen widgets (`3` active), and all `4` static Pixel Launcher shortcuts (`docs/QA_V0.2.5_REPORT.md`).
+- **Scope Note:** Uses local sample fixtures & injectable mock transports only; no live Brightspace downloads. Physical iPhone runtime testing deferred pending owner availability.
 
 ---
 
@@ -913,7 +914,7 @@ def build_section_11():
 - **`v0.2.2-demo` Advanced Reminders & Native Haptics Foundation (Merged into `main` via PR #7, Tagged `166a604`, Owner-Approved):** Local scheduling & reconciliation (`ReminderEngine.swift` / `ReminderScheduler.kt`), platform notification adapters, `NotificationsSettingsView` / `NotificationsSettingsScreen`, `TaskDetail` Reminder Override + Snooze, and semantic `HapticManager`, verified with **130** Linux Swift tests, **147** Android Debug/Release tests, and owner device review.
 - **`v0.2.3-demo` Home & Lock Screen Widgets (Merged into `main` via PR #8, Android Widgets Owner-Approved):** 5 read-only widgets (`DailySummary`, `NextDeadline`, `UpcomingDeadlines`, `IndividualCourse`, `Updates`), Small/Medium/Large + iOS Lock Screen families, native configuration (`WidgetIntents.swift` / `WidgetConfigureActivity.kt` + mutable `PendingIntent` template + `widget_config_btn` bypassing Android 14 `BAL_BLOCK`), local-day `Completed Today` accuracy (`manualCompletedAt`/`submittedAt`), `+N more` Small/Medium parity, boundary/midnight/timezone refresh, privacy redaction, 7 `WidgetEmptyState` values, and `niku://` deep-link routing, verified with **148** Linux Swift tests (`18` suites, `3.338s`), `Niku.app` (**17M**, `9.45s`), **168** Android Debug/Release tests (`14` suites), `app-debug.apk` (**33M**, `16s`), and live placement/reconfiguration/row navigation on `Niku_Pixel8_API34`. Deferred: iOS WidgetKit signing/App Group provisioning, `Metadata.appintents`, and physical `.appex` deployment.
 - **`v0.2.4-demo` Siri & System Shortcuts (Merged into `main` via PR #9, Owner-Approved):** Cross-platform `SystemActionEngine` supporting all 8 academic actions, 4 app-icon quick actions (`Search`, `Planner`, `Updates`, `New Task`), personal task Tomorrow 5 PM default + confirmation + bounded 64-token idempotency, course disambiguation, `niku://` cold/warm routing (`flushPendingDrafts()` + active lockdown/quiz guard), Settings `System Shortcuts` toggle, lock-screen privacy redaction, and hard-blocked forbidden actions, verified with **163** Linux Swift tests (`19` suites), `xtool dev build` (`Niku.app`), **183** Android Debug/Release tests (`0` failures/skipped), and `assembleDebug`.
-- **`v0.2.5` Intelligent Downloads & Storage (`feature/v0.2.5-intelligent-storage`, Pending Owner Review):** Cross-platform Telegram-style seamless resource cache (`ResourceCacheManager` / `IntelligentResourceCacheManager`) with `Account/Institution/Course` isolation, atomic `.tmp` -> final rename, SHA-256 & byte-size integrity checks, concurrent deduplication, bounded transient retries, unknown-size byte cap, live network-transition cancellation, true LRU eviction by `lastAccessedAt` protecting active/minimized viewers & in-flight transfers, archived-course prefetch skip, offline revocation cleanup, PDF index invalidation, `Settings -> Data & Storage` subpage, and subtle native haptics, verified with **181** Linux Swift tests (`20` suites, `5.298s`), `xtool dev build` (`Niku.app`, **18M**, `28.56s`), **201** Android Debug/Release tests (`16` suites, `0` failures/skipped), and `assembleDebug` (`app-debug.apk`, **33M**, `30s`). Uses local fixtures & injectable mock transports only; no live Brightspace downloads.
+- **`v0.2.5` Intelligent Downloads & Storage (`feature/v0.2.5-intelligent-storage`, QA Verified / Pending Owner Review):** Cross-platform Telegram-style seamless resource cache (`ResourceCacheManager` / `IntelligentResourceCacheManager`) with `Account/Institution/Course` isolation, atomic `.tmp` -> final rename, SHA-256 & byte-size integrity checks, concurrent deduplication, bounded transient retries, unknown-size byte cap, live network-transition cancellation, true LRU eviction by `lastAccessedAt` protecting active/minimized viewers & in-flight transfers, archived-course prefetch skip, offline revocation cleanup, PDF index invalidation, `Settings -> Data & Storage` subpage, and subtle native haptics, verified with **187** Linux Swift tests (`20` suites, `5.013s`), `xtool dev build` (`Niku.app`, `24.42s`), **207** Android Debug/Release tests (`16` suites, `0` failures/skipped), `assembleDebug` (`app-debug.apk`, **33M**, `19s`), and `Niku_Pixel8_API34` emulator runtime QA (`docs/QA_V0.2.5_REPORT.md`). Uses local fixtures & injectable mock transports only; no live Brightspace downloads; physical iPhone runtime testing deferred.
 
 ---
 
@@ -1030,7 +1031,7 @@ def build_section_14():
 | **Technical Architecture** | **Verified** | `NikuStore.swift`, `NikuStateHolder.kt`, `ReminderEngine.swift`, `ReminderScheduler.kt`, `HapticManager`, `WidgetSnapshot` / `WidgetProjection` / `WidgetSyncCoordinator`, `SystemActionEngine`, `ResourceCacheManager` / `IntelligentResourceCacheManager` |
 | **Development Toolchain** | **Verified** | `env.sh`, `libs.versions.toml` (`pdfbox-android`, `appsearch`), `gradle-wrapper.properties`, `Package.swift`, `ld64.lld`, `usbmuxd` |
 | **Development History** | **Verified** | Git commit history from `40eb659` through `ec5b5ae` (`v0.1.0-demo`), `8f28c2f` (`v0.2.1-demo`), `166a604` (`v0.2.2-demo`), `v0.2.3-demo`, `v0.2.4-demo`, and `feature/v0.2.5-intelligent-storage` |
-| **Current Build & Test State** | **Verified** | iOS `181/20` suites (`swift test`, `5.298s`) + `xtool dev build` (`Niku.app`, `18M`, `28.56s`); Android `201/16` suites (`testDebugUnitTest` & `testReleaseUnitTest`, `0` failures/skipped), `assembleDebug` (`33M`, `30s`) |
+| **Current Build & Test State** | **Verified** | iOS `187/20` suites (`swift test`, `5.013s`) + `xtool dev build` (`Niku.app`, `24.42s`); Android `207/16` suites (`testDebugUnitTest` & `testReleaseUnitTest`, `0` failures/skipped), `assembleDebug` (`33M`, `19s`), and `Niku_Pixel8_API34` emulator QA (`docs/QA_V0.2.5_REPORT.md`) |
 | **Performance & Limitations** | **Verified** | Phase 2B.1 baselines, 2B.2.1–2B.2.4 benchmarks, `v0.2.5` local fixtures & mock transports only (no live Brightspace downloads), iOS `23M99R2PN2` free-provisioning `.appex`/App Group/`Metadata.appintents` limits, Android `widgetCategory="home_screen"` & Play Console App Actions verification, and `#if os(iOS)` Linux execution caveats explicitly noted |
 
 ---

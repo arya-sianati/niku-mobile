@@ -728,4 +728,266 @@ class IntelligentResourceCacheTest {
         assertEquals(MaxCacheTier.GB_2, state.persisted.dataStorageSettings.maxCacheTier)
         assertTrue(state.snapshot.courses.isNotEmpty())
     }
+
+    // Test 19: Finding A — In-flight transfer commit is blocked after revokeAccess even with NO prior manifest entry
+    @Test
+    fun test19_inFlightCommitBlockedAfterRevokeAccessWithNoPriorEntry() = runBlocking {
+        val streamStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val allowStreamFinish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val mgr = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload {
+                    streamStarted.complete(Unit)
+                    allowStreamFinish.await()
+                    val bytes = "secret-payload".toByteArray()
+                    return ResourceStreamPayload(ByteArrayInputStream(bytes), expectedBytes = bytes.size.toLong())
+                }
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = FakeDiskSpaceProvider()
+        )
+        val scope = CacheScopeKey(courseId = "c1")
+        val req = ResourceTransferRequest("doc_inflight", scope, ResourceCategory.DOCUMENTS, "v1", "pdf", isPdf = true)
+
+        val job = async {
+            runCatching { mgr.getOrFetch(req) }
+        }
+        streamStarted.await()
+        // Revoke BEFORE any manifest entry exists
+        mgr.revokeAccess(scope, "doc_inflight")
+        allowStreamFinish.complete(Unit)
+
+        val result = job.await()
+        assertTrue(result.isFailure)
+        val ex = result.exceptionOrNull() as? ResourceTransferException
+        assertEquals(TransferFailureReason.ACCESS_REVOKED, ex?.reason)
+        assertNull(mgr.getCachedFile(scope, "doc_inflight"))
+        assertTrue(mgr.snapshotEntries().isEmpty())
+        assertFalse(hasAnyTmpFiles(tempRoot))
+    }
+
+    // Test 20: Finding C — Failed registerExistingFile never creates a valid manifest entry or leaves .tmp files
+    @Test
+    fun test20_failedRegisterExistingFileNeverCreatesManifestEntry() = runBlocking {
+        val mgr = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload {
+                    throw UnsupportedOperationException()
+                }
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = FakeDiskSpaceProvider()
+        )
+        val scope = CacheScopeKey(courseId = "c1")
+
+        // 1. Missing source file
+        val missing = File(tempRoot, "does_not_exist.pdf")
+        val missingRes = runCatching {
+            mgr.registerExistingFile(
+                ResourceTransferRequest("doc_missing", scope, ResourceCategory.DOCUMENTS, "v1", "pdf"),
+                missing
+            )
+        }
+        assertTrue(missingRes.isFailure)
+        assertTrue(mgr.snapshotEntries().isEmpty())
+
+        // 2. Empty source file
+        val emptyFile = File(tempRoot, "empty.pdf").apply { writeBytes(ByteArray(0)) }
+        val emptyRes = runCatching {
+            mgr.registerExistingFile(
+                ResourceTransferRequest("doc_empty", scope, ResourceCategory.DOCUMENTS, "v1", "pdf"),
+                emptyFile
+            )
+        }
+        assertTrue(emptyRes.isFailure)
+        assertTrue(mgr.snapshotEntries().isEmpty())
+
+        // 3. SHA-256 mismatch
+        val validSource = File(tempRoot, "source.pdf").apply { writeText("valid-pdf-bytes") }
+        val shaMismatchRes = runCatching {
+            mgr.registerExistingFile(
+                ResourceTransferRequest(
+                    resourceId = "doc_bad_sha",
+                    scope = scope,
+                    category = ResourceCategory.DOCUMENTS,
+                    versionToken = "v1",
+                    fileExtension = "pdf",
+                    expectedSha256Hex = "0000000000000000000000000000000000000000000000000000000000000000"
+                ),
+                validSource
+            )
+        }
+        assertTrue(shaMismatchRes.isFailure)
+        assertEquals(
+            TransferFailureReason.INTEGRITY_MISMATCH,
+            (shaMismatchRes.exceptionOrNull() as? ResourceTransferException)?.reason
+        )
+        assertTrue(mgr.snapshotEntries().isEmpty())
+        assertFalse(hasAnyTmpFiles(tempRoot))
+    }
+
+    // Test 21: Security — Path traversal sanitization & manifest tamper/corruption recovery
+    @Test
+    fun test21_pathTraversalSanitizationAndManifestTamperRecovery() = runBlocking {
+        // Segment sanitization blocks "..", ".", "/", "\"
+        assertFalse(CacheScopeKey.sanitizeSegment("..").contains(".."))
+        assertFalse(CacheScopeKey.sanitizeSegment(".").equals("."))
+        assertFalse(CacheScopeKey.sanitizeSegment("../etc/passwd").contains(".."))
+        assertFalse(CacheScopeKey.sanitizeSegment("..\\windows\\system32").contains("\\"))
+        assertFalse(CacheScopeKey.sanitizeExtension("pdf/../../evil").contains("/"))
+
+        val payload = "safe-content".toByteArray()
+        val mgr = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload =
+                    ResourceStreamPayload(ByteArrayInputStream(payload), expectedBytes = payload.size.toLong())
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = FakeDiskSpaceProvider()
+        )
+        val evilScope = CacheScopeKey(accountId = "../..", institutionId = "..", courseId = "../course")
+        val entry = mgr.getOrFetch(
+            ResourceTransferRequest(
+                resourceId = "../../secret",
+                scope = evilScope,
+                category = ResourceCategory.DOCUMENTS,
+                versionToken = "..",
+                fileExtension = "pdf/../../sh"
+            )
+        )
+        val resolved = File(tempRoot, entry.relativePath).canonicalFile
+        assertTrue(resolved.path.startsWith(tempRoot.canonicalFile.path + File.separator))
+
+        // Corrupt manifest recovery: write invalid JSON and reload
+        val manifest = File(tempRoot, "manifest_v1.json")
+        manifest.writeText("{corrupt_json!!!")
+        val reloaded = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload =
+                    ResourceStreamPayload(ByteArrayInputStream(payload), expectedBytes = payload.size.toLong())
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = FakeDiskSpaceProvider()
+        )
+        assertTrue(reloaded.snapshotEntries().isEmpty())
+        assertFalse(manifest.exists())
+    }
+
+    // Test 22: Concurrency — Parallel reservations cannot exceed disk headroom or maxCacheBytes
+    @Test
+    fun test22_concurrentBudgetAndHeadroomReservationStress() = runBlocking {
+        // Available disk = 250MB + 200 bytes => only 200 bytes of headroom available!
+        val minHeadroom = 250L * 1024L * 1024L
+        val disk = FakeDiskSpaceProvider(bytes = minHeadroom + 200L)
+        val payload = ByteArray(100) { 0x42 }
+        val mgr = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload {
+                    delay(40)
+                    return ResourceStreamPayload(ByteArrayInputStream(payload), expectedBytes = payload.size.toLong())
+                }
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = disk,
+            minFreeHeadroomBytes = minHeadroom
+        )
+
+        // Launch 5 concurrent 100-byte downloads (500 bytes total > 200 bytes available headroom)
+        val results = (1..5).map { idx ->
+            async {
+                runCatching {
+                    mgr.getOrFetch(
+                        ResourceTransferRequest(
+                            resourceId = "res_$idx",
+                            scope = CacheScopeKey(courseId = "c1"),
+                            category = ResourceCategory.DOCUMENTS,
+                            versionToken = "v1",
+                            fileExtension = "pdf",
+                            expectedBytes = 100L
+                        )
+                    )
+                }
+            }
+        }.awaitAll()
+
+        val successes = results.count { it.isSuccess }
+        val failures = results.count { it.isFailure }
+        assertTrue("Expected at most 2 successes within 200B headroom, got $successes", successes <= 2)
+        assertTrue("Expected at least 3 headroom failures, got $failures", failures >= 3)
+        assertTrue(mgr.getBreakdown().totalBytes <= 200L)
+    }
+
+    // Test 23: clearAll preserves protected viewer and invalidates only deleted PDFs
+    @Test
+    fun test23_clearAllPreservesProtectedViewerAndInvalidatesOnlyDeletedPdfs() = runBlocking {
+        val pdfIndex = PdfSearchIndexCoordinator()
+        val extractor = object : PdfTextExtractor {
+            override fun extract(filePath: String): ExtractedPdfResult {
+                val text = File(filePath).readText()
+                return ExtractedPdfResult(PdfTextExtractionStatus.READY, listOf(PdfPageTextRecord(0, text, emptyList())))
+            }
+        }
+        val protectedIds = mutableSetOf("pdf_open")
+        val mgr = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload {
+                    val bytes = "content-${request.resourceId}".toByteArray()
+                    return ResourceStreamPayload(ByteArrayInputStream(bytes), expectedBytes = bytes.size.toLong())
+                }
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = FakeDiskSpaceProvider(),
+            protectedResourceIdsProvider = { protectedIds },
+            onPdfInvalidated = { pdfIndex.invalidate(it) },
+            onPdfCommitted = { id, file -> pdfIndex.indexFileIfNeeded(id, file, extractor) }
+        )
+        val scope = CacheScopeKey(courseId = "c1")
+        mgr.getOrFetch(ResourceTransferRequest("pdf_open", scope, ResourceCategory.DOCUMENTS, "v1", "pdf", isPdf = true))
+        mgr.getOrFetch(ResourceTransferRequest("pdf_idle", scope, ResourceCategory.DOCUMENTS, "v1", "pdf", isPdf = true))
+
+        assertTrue(pdfIndex.hasIndexedBody("pdf_open"))
+        assertTrue(pdfIndex.hasIndexedBody("pdf_idle"))
+
+        val clearRes = mgr.clearAll()
+        assertEquals(1, clearRes.deletedCount)
+        assertEquals(1, clearRes.protectedCount)
+        assertNotNull(mgr.getCachedFile(scope, "pdf_open"))
+        assertNull(mgr.getCachedFile(scope, "pdf_idle"))
+        assertTrue(pdfIndex.hasIndexedBody("pdf_open"))
+        assertFalse(pdfIndex.hasIndexedBody("pdf_idle"))
+    }
+
+    // Test 24: Old version file is preserved on disk while an active viewer is using it
+    @Test
+    fun test24_oldVersionPreservedWhileActiveViewerUsesIt() = runBlocking {
+        val protectedIds = mutableSetOf("doc_v")
+        val mgr = IntelligentResourceCacheManager(
+            cacheRoot = tempRoot,
+            transport = object : ResourceTransport {
+                override suspend fun openStream(request: ResourceTransferRequest): ResourceStreamPayload {
+                    val bytes = "payload-${request.versionToken}".toByteArray()
+                    return ResourceStreamPayload(ByteArrayInputStream(bytes), expectedBytes = bytes.size.toLong())
+                }
+            },
+            networkMonitor = MutableFakeNetworkMonitor(),
+            diskSpaceProvider = FakeDiskSpaceProvider(),
+            protectedResourceIdsProvider = { protectedIds }
+        )
+        val scope = CacheScopeKey(courseId = "c1")
+        val e1 = mgr.getOrFetch(ResourceTransferRequest("doc_v", scope, ResourceCategory.DOCUMENTS, "v1", "pdf"))
+        val v1File = File(tempRoot, e1.relativePath)
+        assertTrue(v1File.exists())
+
+        val e2 = mgr.getOrFetch(ResourceTransferRequest("doc_v", scope, ResourceCategory.DOCUMENTS, "v2", "pdf"))
+        val v2File = File(tempRoot, e2.relativePath)
+        assertTrue(v2File.exists())
+        // Because doc_v is protected (open in viewer), v1File is NOT deleted out from under it
+        assertTrue(v1File.exists())
+    }
 }

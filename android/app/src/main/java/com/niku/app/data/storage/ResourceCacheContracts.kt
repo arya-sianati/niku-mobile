@@ -22,8 +22,17 @@ data class CacheScopeKey(
         const val DEFAULT_ACCOUNT_ID = "demo_jordan_patel"
         const val DEFAULT_INSTITUTION_ID = "ucm"
 
-        fun sanitizeSegment(raw: String): String =
-            raw.trim().ifEmpty { "default" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        fun sanitizeSegment(raw: String): String {
+            var cleaned = raw.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            while (cleaned.contains("..")) {
+                cleaned = cleaned.replace("..", "_")
+            }
+            cleaned = cleaned.trimStart('.')
+            return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") "default" else cleaned
+        }
+
+        fun sanitizeExtension(raw: String): String =
+            raw.trim().trimStart('.').replace(Regex("[^a-zA-Z0-9]"), "").ifEmpty { "bin" }
     }
 }
 

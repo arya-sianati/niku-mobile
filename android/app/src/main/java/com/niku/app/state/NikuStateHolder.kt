@@ -921,7 +921,8 @@ class NikuStateHolder(
                 courseColorToken = colorToken,
                 sourceReference = item.urlOrReference,
                 summary = item.summary,
-                pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") }
+                pdfPages = item.pdfPages.ifEmpty { listOf("${item.title}\n\n${item.summary}") },
+                courseId = item.courseId
             )
             ContentType.DOCUMENT, ContentType.READING -> ViewerItem(
                 id = "content:${item.id}",
@@ -992,21 +993,26 @@ class NikuStateHolder(
             ContentType.WEB_LINK, ContentType.QUIZ_LINK -> ViewerKind.WEB
             ContentType.DOCUMENT, ContentType.READING -> ViewerKind.DOCUMENT
         }
-        viewerManager.open(
-            ViewerItem(
-                id = "att:${attachment.id}",
-                title = attachment.title,
-                subtitle = "$coursePrefix • ${attachment.pagesOrDuration}",
-                kind = viewerKind,
-                courseColorToken = colorToken,
-                sourceReference = attachment.reference,
-                summary = attachment.summary,
-                documentBody = attachment.bodyText.ifBlank { attachment.summary },
-                pdfPages = attachment.pdfPages.ifEmpty { listOf("${attachment.title}\n\n${attachment.summary}") },
-                webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null,
-                simulateUnsupportedFormat = attachment.simulateUnsupportedFormat
-            )
+        val viewerItem = ViewerItem(
+            id = "att:${attachment.id}",
+            title = attachment.title,
+            subtitle = "$coursePrefix • ${attachment.pagesOrDuration}",
+            kind = viewerKind,
+            courseColorToken = colorToken,
+            sourceReference = attachment.reference,
+            summary = attachment.summary,
+            documentBody = attachment.bodyText.ifBlank { attachment.summary },
+            pdfPages = attachment.pdfPages.ifEmpty { listOf("${attachment.title}\n\n${attachment.summary}") },
+            webCurrentUrl = if (viewerKind == ViewerKind.WEB) attachment.reference else null,
+            courseId = task.courseId,
+            simulateUnsupportedFormat = attachment.simulateUnsupportedFormat
         )
+        viewerManager.open(viewerItem)
+        resourceCacheManager?.let { mgr ->
+            coroutineScope.launch {
+                mgr.touch(CacheScopeKey(courseId = task.courseId ?: "general"), viewerItem.id)
+            }
+        }
     }
 
     fun openQuizWebInViewer(task: AcademicTask) {
@@ -2583,7 +2589,9 @@ class NikuStateHolder(
         val manager = resourceCacheManager
         val result = manager?.clearAll() ?: ClearCacheResult(0L, 0, 0L, 0)
         if (result.protectedCount == 0) {
-            onLegacyClear()
+            withContext(Dispatchers.IO) {
+                onLegacyClear()
+            }
             pdfSearchIndexCoordinator.purgeAllBodies()
             updatePersisted { copy(cacheClearedAtMillis = nowMillis()) }
             statusBannerMessage = "Local cache cleared."
